@@ -3,5 +3,11 @@ import { siteUrl } from "@/lib/site";
 
 // Only pages that exist and should be found. Design previews stay out.
 export default function sitemap(): MetadataRoute.Sitemap {
-  return [{ url: siteUrl(), changeFrequency: "weekly", priority: 1 }];
+  const base = siteUrl();
+  return [
+    { url: base, changeFrequency: "weekly", priority: 1 },
+    { url: `${base}/visit`, changeFrequency: "weekly", priority: 0.9 },
+    { url: `${base}/contact`, changeFrequency: "monthly", priority: 0.7 },
+    { url: `${base}/privacy`, changeFrequency: "yearly", priority: 0.3 },
+  ];
 }

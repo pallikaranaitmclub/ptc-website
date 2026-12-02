@@ -2,9 +2,9 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ImageResponse } from "next/og";
 import { getSiteSettings } from "@/lib/content";
+import { shareImageSize } from "@/lib/share-image-meta";
 
-export const shareImageSize = { width: 1200, height: 630 };
-export const shareImageAlt = "Pallikaranai Toastmasters Club, meeting every Sunday in Pallikaranai, Chennai";
+export { shareImageAlt, shareImageSize } from "@/lib/share-image-meta";
 
 // The official colour logo, used as it is: scaled in proportion, on white, with clear space.
 const logo = readFile(join(process.cwd(), "public/brand/ToastmastersLogoColor.png")).then(
