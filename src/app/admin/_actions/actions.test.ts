@@ -20,6 +20,7 @@ vi.mock("next/navigation", () => ({
 
 import * as club from "./club";
 import * as inbox from "./inbox";
+import * as media from "./media";
 import * as meetings from "./meetings";
 import * as people from "./people";
 import * as settings from "./settings";
@@ -34,7 +35,7 @@ function trapData(): AdminData {
   });
 }
 
-const ACTIONS = Object.entries({ ...club, ...inbox, ...meetings, ...people, ...settings, ...team }).filter(
+const ACTIONS = Object.entries({ ...club, ...inbox, ...media, ...meetings, ...people, ...settings, ...team }).filter(
   (e): e is [string, (prev: typeof IDLE, fd: FormData) => Promise<typeof IDLE>] => typeof e[1] === "function",
 );
 
@@ -70,6 +71,15 @@ function fullForm(): FormData {
     role: "President",
     term_label: "2026-27",
     sort_order: "0",
+    group: "105",
+    content_type: "image/webp",
+    meeting_id: id,
+    name: "photos/105/a1b2c3d4-0001.webp",
+    caption: "A caption",
+    alt_text: "Members on stage",
+    issue_number: "7",
+    month: "2026-11",
+    pdf_name: "newsletters/7/a1b2c3d4-0002.pdf",
   })) {
     fd.set(k, v);
   }
@@ -101,6 +111,13 @@ describe("admin Server Actions refuse without an admin session", () => {
         "moveTestimonial",
         "saveOfficer",
         "deleteOfficer",
+        // Gallery and newsletters
+        "prepareUpload",
+        "addPhotos",
+        "savePhoto",
+        "deletePhoto",
+        "saveNewsletter",
+        "deleteNewsletter",
       ].sort(),
     );
   });

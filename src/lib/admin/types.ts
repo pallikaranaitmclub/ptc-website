@@ -167,6 +167,46 @@ export type OfficerInput = { personId: string; role: string; termLabel: string; 
 /** One admin as public.admin_list_admins() returns it. */
 export type AdminRow = { userId: string; email: string | null; addedByEmail: string | null; createdAt: string };
 
+/** The two storage buckets (supabase/migrations/20261202090400_storage.sql). */
+export type MediaBucket = "public-media" | "private-media";
+
+/** What the store knows about one file. */
+export type StoredFile = { size: number; contentType: string | null };
+
+/** A place the browser can send one file to: a signed upload URL into private-media (valid for 2 hours). */
+export type UploadTarget = { url: string; name: string };
+
+/** public.photos with the meeting number, for the gallery screen. */
+export type AdminPhoto = {
+  id: string;
+  meetingId: string | null;
+  meetingNumber: number | null;
+  /** "<bucket>/<file>" */
+  storagePath: string;
+  caption: string | null;
+  altText: string | null;
+  consentConfirmed: boolean;
+  published: boolean;
+  sortOrder: number;
+  createdAt: string;
+};
+
+export type PhotoPatch = Partial<Pick<AdminPhoto, "storagePath" | "caption" | "altText" | "consentConfirmed" | "published" | "sortOrder">>;
+
+/** public.newsletters. */
+export type AdminNewsletter = {
+  id: string;
+  issueNumber: number;
+  title: string;
+  /** YYYY-MM-DD, the first day of the issue's month; null when not set. */
+  publishedOn: string | null;
+  pdfPath: string | null;
+  coverPath: string | null;
+  published: boolean;
+};
+
+export type NewsletterPatch = Partial<Omit<AdminNewsletter, "id">>;
+
 export type DashboardCounts = {
   pendingWishes: number;
   newGuests: number;
@@ -236,6 +276,34 @@ export interface AdminData {
   saveOfficer(id: string | null, input: OfficerInput): Promise<string>;
   deleteOfficer(id: string): Promise<void>;
 
+  // Storage (both buckets; RLS and the storage policies decide) ---------------
+  /** A signed upload URL for one new file in private-media. Uploads never go straight to public-media. */
+  createUploadUrl(name: string): Promise<UploadTarget>;
+  /** Size and type of a file, or null when there is no such file. */
+  fileInfo(bucket: MediaBucket, name: string): Promise<StoredFile | null>;
+  /** The first bytes of a file (to check what it really is), or null when there is no such file. */
+  readFileStart(bucket: MediaBucket, name: string, bytes: number): Promise<Uint8Array | null>;
+  /** Moves a file between the buckets, keeping its name. Into public-media only while a consented row points at it. */
+  moveFile(name: string, from: MediaBucket, to: MediaBucket): Promise<void>;
+  /** Deletes a file. No such file is not an error. */
+  removeFile(bucket: MediaBucket, name: string): Promise<void>;
+  /** A short-lived link for an admin preview of a file (any bucket), or null when there is no such file. */
+  signedFileUrl(bucket: MediaBucket, name: string, seconds: number): Promise<string | null>;
+
+  /** Newest meeting first, then sort order. */
+  listPhotos(meetingId?: string): Promise<AdminPhoto[]>;
+  getPhoto(id: string): Promise<AdminPhoto | null>;
+  insertPhoto(input: { meetingId: string; storagePath: string; caption: string | null; altText: string | null }): Promise<string>;
+  updatePhoto(id: string, patch: PhotoPatch): Promise<void>;
+  deletePhoto(id: string): Promise<void>;
+
+  /** Newest issue first. */
+  listNewsletters(): Promise<AdminNewsletter[]>;
+  getNewsletter(id: string): Promise<AdminNewsletter | null>;
+  insertNewsletter(input: Omit<AdminNewsletter, "id">): Promise<string>;
+  updateNewsletter(id: string, patch: NewsletterPatch): Promise<void>;
+  deleteNewsletter(id: string): Promise<void>;
+
   /** public.admin_list_admins(): admins only (not_allowed otherwise). */
   listAdmins(): Promise<AdminRow[]>;
   /**
@@ -253,7 +321,9 @@ export interface AdminData {
  * (detail names it). invalid: a database check failed. last_admin: the last
  * admin cannot be removed. not_found: no such row or login (detail
  * no_confirmed_user: no confirmed login has that email). public_file:
- * PT409 move_or_delete_public_file_first. unavailable: timeout or network.
+ * PT409 move_or_delete_public_file_first (detail: photo or newsletter when
+ * known). storage_refused: a storage policy said no (for example a file into
+ * public-media without a consented row). unavailable: timeout or network.
  */
 export type AdminErrorCode =
   | "not_allowed"
@@ -262,6 +332,7 @@ export type AdminErrorCode =
   | "last_admin"
   | "not_found"
   | "public_file"
+  | "storage_refused"
   | "unavailable"
   | "unexpected";
 

@@ -44,6 +44,8 @@ test("sitemap lists home and not the preview", async ({ request }) => {
   const xml = await res.text();
   expect(xml).toMatch(/<loc>http:\/\/localhost:3000\/?<\/loc>/);
   expect(xml).not.toContain("/preview");
+  expect(xml).toContain("<loc>http://localhost:3000/gallery</loc>");
+  expect(xml).toContain("<loc>http://localhost:3000/newsletter</loc>");
 });
 
 test("robots.txt exists and points to the sitemap", async ({ request }) => {

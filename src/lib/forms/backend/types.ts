@@ -187,6 +187,17 @@ export type PhotoDoorRow = {
   sort_order: number;
 };
 
+/** One row of public_newsletters(): published issues, newest first; a path only when it is in public-media. */
+export type NewsletterDoorRow = {
+  id: string;
+  issue_number: number;
+  title: string;
+  /** YYYY-MM-DD */
+  published_on: string | null;
+  pdf_path: string | null;
+  cover_path: string | null;
+};
+
 /** Every door the site calls: the form doors above plus the celebration and guestbook doors. */
 export interface DoorsBackend extends FormsBackend {
   /** Returns the new RSVP id. Throws DoorError, including PT400 rsvp_closed. */
@@ -207,6 +218,7 @@ export interface DoorsBackend extends FormsBackend {
   publicExcom(): Promise<ExcomDoorRow[]>;
   /** All public photos, or those of one published meeting. */
   publicPhotos(meetingNumber: number | null): Promise<PhotoDoorRow[]>;
+  publicNewsletters(): Promise<NewsletterDoorRow[]>;
 }
 
 /** PT403 gate, PT400 input, PT429 rate limit; UNKNOWN for anything else (network, PostgREST). */

@@ -1,11 +1,20 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { MEDIA_LIMITS } from "@/lib/media/files";
+import { joinPath } from "@/lib/media/paths";
 import { agendaFromJson } from "./fake-data";
 import {
   AdminError,
   type AdminAward,
   type AdminFaq,
   type AdminMilestone,
+  type AdminNewsletter,
+  type AdminPhoto,
+  type MediaBucket,
+  type NewsletterPatch,
+  type PhotoPatch,
+  type StoredFile,
+  type UploadTarget,
   type AdminOfficer,
   type AdminTestimonial,
   type AwardInput,
@@ -59,6 +68,24 @@ export function toAdminError(error: PgError): AdminError {
   }
   if (code === "PGRST116") return new AdminError("not_found");
   return new AdminError("unexpected", code || null);
+}
+
+type StorageErr = { message?: string; status?: number; statusCode?: string | number } | null;
+
+/**
+ * Storage API errors as AdminError
+ * (https://supabase.com/docs/guides/storage/debugging/error-codes): a policy
+ * refusal is 403 "new row violates row-level security policy"; a missing file
+ * is 404 / not_found; an existing one 409 / Duplicate.
+ */
+export function storageError(error: StorageErr): AdminError {
+  const status = Number(error?.status ?? error?.statusCode ?? 0);
+  const message = error?.message ?? "";
+  if (/row-level security|unauthorized|403/i.test(message) || status === 403) return new AdminError("storage_refused");
+  if (status === 404 || /not.?found/i.test(message)) return new AdminError("not_found", "file");
+  if (status === 409 || /duplicate|already exists/i.test(message)) return new AdminError("duplicate", "file");
+  if (/^(TimeoutError|AbortError|TypeError)\b|fetch failed/.test(message)) return new AdminError("unavailable");
+  return new AdminError("unexpected", status ? String(status) : null);
 }
 
 function check<T>(result: { data: T; error: PgError }): T {
@@ -269,6 +296,77 @@ const toOfficer = (o: OfficerRow): AdminOfficer => ({
 });
 
 type ClubTable = "awards" | "milestones" | "faqs" | "testimonials" | "officer_terms";
+
+type PhotoRow = {
+  id: string;
+  meeting_id: string | null;
+  storage_path: string;
+  caption: string | null;
+  alt_text: string | null;
+  consent_confirmed: boolean;
+  published: boolean;
+  sort_order: number;
+  created_at: string;
+  meetings: { number: number; starts_at: string } | null;
+};
+
+type NewsletterRow = {
+  id: string;
+  issue_number: number;
+  title: string;
+  published_on: string | null;
+  pdf_path: string | null;
+  cover_path: string | null;
+  published: boolean;
+};
+
+const PHOTO_COLUMNS = "id, meeting_id, storage_path, caption, alt_text, consent_confirmed, published, sort_order, created_at, meetings(number, starts_at)";
+const NEWSLETTER_COLUMNS = "id, issue_number, title, published_on, pdf_path, cover_path, published";
+
+const toPhoto = (p: PhotoRow): AdminPhoto => ({
+  id: p.id,
+  meetingId: p.meeting_id,
+  meetingNumber: p.meetings?.number ?? null,
+  storagePath: p.storage_path,
+  caption: p.caption,
+  altText: p.alt_text,
+  consentConfirmed: p.consent_confirmed,
+  published: p.published,
+  sortOrder: p.sort_order,
+  createdAt: iso(p.created_at),
+});
+
+const toNewsletter = (n: NewsletterRow): AdminNewsletter => ({
+  id: n.id,
+  issueNumber: n.issue_number,
+  title: n.title,
+  publishedOn: n.published_on,
+  pdfPath: n.pdf_path,
+  coverPath: n.cover_path,
+  published: n.published,
+});
+
+function photoValues(p: PhotoPatch): Record<string, unknown> {
+  const v: Record<string, unknown> = {};
+  if (p.storagePath !== undefined) v.storage_path = p.storagePath;
+  if (p.caption !== undefined) v.caption = p.caption;
+  if (p.altText !== undefined) v.alt_text = p.altText;
+  if (p.consentConfirmed !== undefined) v.consent_confirmed = p.consentConfirmed;
+  if (p.published !== undefined) v.published = p.published;
+  if (p.sortOrder !== undefined) v.sort_order = p.sortOrder;
+  return v;
+}
+
+function newsletterValues(n: NewsletterPatch): Record<string, unknown> {
+  const v: Record<string, unknown> = {};
+  if (n.issueNumber !== undefined) v.issue_number = n.issueNumber;
+  if (n.title !== undefined) v.title = n.title;
+  if (n.publishedOn !== undefined) v.published_on = n.publishedOn;
+  if (n.pdfPath !== undefined) v.pdf_path = n.pdfPath;
+  if (n.coverPath !== undefined) v.cover_path = n.coverPath;
+  if (n.published !== undefined) v.published = n.published;
+  return v;
+}
 
 const MEETING_COLUMNS = "id, number, title, theme, starts_at, ends_at, status, kind, agenda, recap, venue_override";
 const PERSON_COLUMNS = "id, full_name, kind, bio, phone, email, photo_path, consent_profile, consent_photo, consent_phone, consent_email";
@@ -667,6 +765,136 @@ export class SupabaseAdminData implements AdminData {
 
   deleteOfficer(id: string): Promise<void> {
     return this.remove("officer_terms", id);
+  }
+
+  // Storage --------------------------------------------------------------------
+  // supabase-js storage with the admin's own session; the storage policies
+  // (20261202090400_storage.sql) decide. https://supabase.com/docs/reference/javascript/storage-from-upload
+
+  async createUploadUrl(name: string): Promise<UploadTarget> {
+    joinPath("private-media", name);
+    // Needs the insert policy now; the link then works for 2 hours without a session
+    // (node_modules/@supabase/storage-js/src/packages/StorageFileApi.ts, createSignedUploadUrl).
+    const { data, error } = await this.db.storage.from("private-media").createSignedUploadUrl(name);
+    if (error || !data) throw storageError(error);
+    return { url: data.signedUrl, name };
+  }
+
+  async fileInfo(bucket: MediaBucket, name: string): Promise<StoredFile | null> {
+    const { data, error } = await this.db.storage.from(bucket).info(name);
+    if (error) {
+      const e = storageError(error);
+      if (e.code === "not_found") return null;
+      throw e;
+    }
+    const meta = (data?.metadata ?? {}) as { size?: unknown; mimetype?: unknown };
+    const size = typeof data?.size === "number" ? data.size : Number(meta.size ?? 0);
+    const type = typeof data?.contentType === "string" ? data.contentType : typeof meta.mimetype === "string" ? meta.mimetype : null;
+    return { size, contentType: type };
+  }
+
+  async readFileStart(bucket: MediaBucket, name: string, bytes: number): Promise<Uint8Array | null> {
+    // A short signed link, then only the first bytes (HTTP Range), so a 10 MB PDF is not downloaded to check it.
+    const url = await this.signedFileUrl(bucket, name, 60);
+    if (!url) return null;
+    const res = await fetch(url, { headers: { Range: `bytes=0-${bytes - 1}` }, signal: AbortSignal.timeout(8000) });
+    if (res.status === 404 || res.status === 400) return null;
+    if (!res.ok) throw new AdminError("unavailable");
+    return new Uint8Array(await res.arrayBuffer()).subarray(0, bytes);
+  }
+
+  async moveFile(name: string, from: MediaBucket, to: MediaBucket): Promise<void> {
+    if (from === to) return;
+    // Needs update and select; into public-media only while a consented row points at it.
+    const { error } = await this.db.storage.from(from).move(name, name, { destinationBucket: to });
+    if (error) throw storageError(error);
+  }
+
+  async removeFile(bucket: MediaBucket, name: string): Promise<void> {
+    const { error } = await this.db.storage.from(bucket).remove([name]);
+    if (error) throw storageError(error);
+  }
+
+  async signedFileUrl(bucket: MediaBucket, name: string, seconds: number): Promise<string | null> {
+    const { data, error } = await this.db.storage.from(bucket).createSignedUrl(name, Math.min(seconds, MEDIA_LIMITS.previewSeconds));
+    if (error) {
+      const e = storageError(error);
+      if (e.code === "not_found") return null;
+      throw e;
+    }
+    return data?.signedUrl ?? null;
+  }
+
+  // Photos -----------------------------------------------------------------------
+
+  async listPhotos(meetingId?: string): Promise<AdminPhoto[]> {
+    let query = this.db.from("photos").select(PHOTO_COLUMNS);
+    if (meetingId) query = query.eq("meeting_id", meetingId);
+    const rows = check(await query.order("sort_order").order("created_at").limit(LIST_LIMIT)) as unknown as PhotoRow[];
+    const start = (p: PhotoRow) => p.meetings?.starts_at ?? "";
+    return rows.sort((a, b) => (start(b) < start(a) ? -1 : start(b) > start(a) ? 1 : 0)).map(toPhoto);
+  }
+
+  async getPhoto(id: string): Promise<AdminPhoto | null> {
+    const row = check(await this.db.from("photos").select(PHOTO_COLUMNS).eq("id", id).maybeSingle()) as unknown as PhotoRow | null;
+    return row ? toPhoto(row) : null;
+  }
+
+  async insertPhoto(input: { meetingId: string; storagePath: string; caption: string | null; altText: string | null }): Promise<string> {
+    const last = check(
+      await this.db.from("photos").select("sort_order").eq("meeting_id", input.meetingId).order("sort_order", { ascending: false }).limit(1),
+    ) as { sort_order: number }[];
+    const row = check(
+      await this.db
+        .from("photos")
+        .insert({
+          meeting_id: input.meetingId,
+          storage_path: input.storagePath,
+          caption: input.caption,
+          alt_text: input.altText,
+          sort_order: last.length > 0 ? last[0].sort_order + 1 : 0,
+        })
+        .select("id")
+        .single(),
+    ) as { id: string };
+    return row.id;
+  }
+
+  async updatePhoto(id: string, patch: PhotoPatch): Promise<void> {
+    const rows = check(await this.db.from("photos").update(photoValues(patch)).eq("id", id).select("id")) as { id: string }[];
+    if (rows.length === 0) throw new AdminError("not_found");
+  }
+
+  async deletePhoto(id: string): Promise<void> {
+    const rows = check(await this.db.from("photos").delete().eq("id", id).select("id")) as { id: string }[];
+    if (rows.length === 0) throw new AdminError("not_found");
+  }
+
+  // Newsletters --------------------------------------------------------------------
+
+  async listNewsletters(): Promise<AdminNewsletter[]> {
+    const rows = check(await this.db.from("newsletters").select(NEWSLETTER_COLUMNS).order("issue_number", { ascending: false }).limit(LIST_LIMIT)) as NewsletterRow[];
+    return rows.map(toNewsletter);
+  }
+
+  async getNewsletter(id: string): Promise<AdminNewsletter | null> {
+    const row = check(await this.db.from("newsletters").select(NEWSLETTER_COLUMNS).eq("id", id).maybeSingle()) as NewsletterRow | null;
+    return row ? toNewsletter(row) : null;
+  }
+
+  async insertNewsletter(input: Omit<AdminNewsletter, "id">): Promise<string> {
+    const row = check(await this.db.from("newsletters").insert(newsletterValues(input)).select("id").single()) as { id: string };
+    return row.id;
+  }
+
+  async updateNewsletter(id: string, patch: NewsletterPatch): Promise<void> {
+    const rows = check(await this.db.from("newsletters").update(newsletterValues(patch)).eq("id", id).select("id")) as { id: string }[];
+    if (rows.length === 0) throw new AdminError("not_found");
+  }
+
+  async deleteNewsletter(id: string): Promise<void> {
+    const rows = check(await this.db.from("newsletters").delete().eq("id", id).select("id")) as { id: string }[];
+    if (rows.length === 0) throw new AdminError("not_found");
   }
 
   async listAdmins(): Promise<AdminRow[]> {

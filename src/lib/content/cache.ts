@@ -15,6 +15,7 @@ export const CONTENT_TAGS = {
   faqs: "content-faqs",
   excom: "content-excom",
   photos: "content-photos",
+  newsletters: "content-newsletters",
 } as const;
 
 export type ContentTag = (typeof CONTENT_TAGS)[keyof typeof CONTENT_TAGS];

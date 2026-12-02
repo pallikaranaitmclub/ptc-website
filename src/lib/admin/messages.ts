@@ -32,10 +32,15 @@ export function adminErrorMessage(error: unknown): string {
       return "You cannot remove the last admin. Add another admin first.";
     case "not_found":
       if (error.detail === "no_confirmed_user") return ADMIN_MESSAGES.noConfirmedUser;
+      if (error.detail === "file") return "That file was not found. It may have been removed. Please reload the page.";
       if (error.detail === "person") return "One of the chief guests is no longer on the People list. Choose again.";
       return "That item was not found. It may have been removed. Please reload the page.";
     case "public_file":
+      if (error.detail === "photo") return "This photo is still on the public website, so it was not changed. Reload the page and try again.";
+      if (error.detail === "newsletter") return "This issue's files are still on the public website, so it was not changed. Reload the page and try again.";
       return "This person's photo is on the public website. Move or delete the public file first.";
+    case "storage_refused":
+      return "The website would not make this file public. Check that the consent box is ticked (or the issue is published) and try again.";
     default:
       return ADMIN_MESSAGES.unavailable;
   }

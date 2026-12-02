@@ -16,6 +16,8 @@ export const ADMIN_NAV = [
   { href: "/admin/faqs", label: "FAQs" },
   { href: "/admin/testimonials", label: "Testimonials" },
   { href: "/admin/excom", label: "ExCom" },
+  { href: "/admin/gallery", label: "Gallery" },
+  { href: "/admin/newsletters", label: "Newsletters" },
   { href: "/admin/people", label: "People" },
   { href: "/admin/settings", label: "Settings" },
   { href: "/admin/team", label: "Team" },

@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
 import { adminErrorMessage } from "./messages";
-import { SupabaseAdminData, toAdminError } from "./supabase-data";
+import { SupabaseAdminData, storageError, toAdminError } from "./supabase-data";
 
 describe("toAdminError (database refusals in plain words)", () => {
   it.each([
@@ -73,5 +73,55 @@ describe("adding and listing admins by email (admin_add_by_email, admin_list_adm
       { userId: "u2", email: "two@example.com", addedByEmail: "one@example.com", createdAt: "2026-12-02T05:30:00.000Z" },
     ]);
     expect(calls).toEqual([{ fn: "admin_list_admins", args: undefined }]);
+  });
+});
+
+describe("storageError (Storage API refusals in plain words)", () => {
+  it.each([
+    [{ message: "new row violates row-level security policy", status: 400, statusCode: "403" }, "storage_refused"],
+    [{ message: "Unauthorized", status: 403 }, "storage_refused"],
+    [{ message: "Object not found", status: 400, statusCode: "404" }, "not_found"],
+    [{ message: "The resource already exists", status: 409 }, "duplicate"],
+    [{ message: "TypeError: fetch failed" }, "unavailable"],
+    [{ message: "Internal", status: 500 }, "unexpected"],
+  ])("%o -> %s", (error, code) => {
+    expect(storageError(error).code).toBe(code);
+  });
+
+  it("explains a refused move into public-media", () => {
+    expect(adminErrorMessage(storageError({ message: "new row violates row-level security policy", statusCode: "403" }))).toMatch(/would not make this file public/);
+  });
+});
+
+describe("gallery storage calls use the admin's session and keep files private first", () => {
+  function storageStub() {
+    const calls: { bucket: string; fn: string; args: unknown[] }[] = [];
+    const from = (bucket: string) =>
+      new Proxy(
+        {},
+        {
+          get: (_t, fn: string) =>
+            async (...args: unknown[]) => {
+              calls.push({ bucket, fn, args });
+              if (fn === "createSignedUploadUrl") return { data: { signedUrl: `https://x.supabase.co/storage/v1/object/upload/sign/${bucket}/${args[0]}?token=t`, token: "t", path: args[0] }, error: null };
+              if (fn === "move") return { data: { message: "Successfully moved" }, error: null };
+              return { data: [], error: null };
+            },
+        },
+      );
+    return { db: { storage: { from } } as unknown as SupabaseClient, calls };
+  }
+
+  it("asks for upload links in private-media only, and moves between buckets keeping the name", async () => {
+    const { db, calls } = storageStub();
+    const data = new SupabaseAdminData(db, "00000000-0000-4000-a000-00000000a001");
+    const target = await data.createUploadUrl("photos/105/abcdef12-3456.webp");
+    expect(target.url).toContain("/object/upload/sign/private-media/photos/105/abcdef12-3456.webp");
+    await data.moveFile("photos/105/abcdef12-3456.webp", "private-media", "public-media");
+    expect(calls).toEqual([
+      { bucket: "private-media", fn: "createSignedUploadUrl", args: ["photos/105/abcdef12-3456.webp"] },
+      { bucket: "private-media", fn: "move", args: ["photos/105/abcdef12-3456.webp", "photos/105/abcdef12-3456.webp", { destinationBucket: "public-media" }] },
+    ]);
+    await expect(data.createUploadUrl("../people/x.webp")).rejects.toThrow();
   });
 });

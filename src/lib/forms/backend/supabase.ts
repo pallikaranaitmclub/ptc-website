@@ -19,6 +19,7 @@ import {
   type FaqDoorRow,
   type MeetingDetailDoorRow,
   type MilestoneDoorRow,
+  type NewsletterDoorRow,
   type PhotoDoorRow,
 } from "./types";
 
@@ -138,5 +139,9 @@ export class SupabaseFormsBackend implements DoorsBackend {
 
   async publicPhotos(meetingNumber: number | null): Promise<PhotoDoorRow[]> {
     return (await this.call<PhotoDoorRow[] | null>("public_photos", { p_meeting_number: meetingNumber })) ?? [];
+  }
+
+  async publicNewsletters(): Promise<NewsletterDoorRow[]> {
+    return (await this.call<NewsletterDoorRow[] | null>("public_newsletters", {})) ?? [];
   }
 }

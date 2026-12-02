@@ -209,7 +209,7 @@ export default async function MeetingPage({ params }: PageProps<"/meetings/[numb
           {meeting.recap && <p className="mt-6 max-w-3xl whitespace-pre-line">{meeting.recap}</p>}
           {photoCount > 0 && (
             <p className="mt-6">
-              <Link href="/gallery" className={linkClass}>
+              <Link href={`/gallery/${meeting.number}`} className={linkClass}>
                 See {photoCount === 1 ? "the photo" : `${photoCount} photos`} from this meeting
               </Link>
             </p>

@@ -10,6 +10,7 @@ import {
   type FaqDoorRow,
   type MeetingDetailDoorRow,
   type MilestoneDoorRow,
+  type NewsletterDoorRow,
   type PhotoDoorRow,
   type CelebrationJson,
   type MeetingDoorRow,
@@ -172,6 +173,43 @@ export type FakePhotoRow = {
   consent_confirmed: boolean;
   published: boolean;
   sort_order: number;
+  created_at?: string;
+};
+
+/** public.newsletters. */
+export type FakeNewsletterRow = {
+  id: string;
+  issue_number: number;
+  title: string;
+  /** YYYY-MM-DD */
+  published_on: string | null;
+  pdf_path: string | null;
+  cover_path: string | null;
+  published: boolean;
+};
+
+/** storage.objects in the two buckets, with the file itself (base64) so the fake can serve it. */
+export type FakeStorageObject = {
+  bucket_id: "public-media" | "private-media";
+  name: string;
+  content_type: string | null;
+  size: number;
+  /** base64 */
+  data: string;
+  cache_control: string | null;
+  created_at: string;
+};
+
+/** A signed upload or read link the fake storage has handed out. */
+export type FakeStorageToken = {
+  token: string;
+  kind: "upload" | "read";
+  bucket_id: "public-media" | "private-media";
+  name: string;
+  /** ISO UTC */
+  expires_at: string;
+  /** Who asked for it (the signed-in admin). */
+  actor: string;
 };
 
 /** public.audit_log: column names only, never values. */
@@ -202,6 +240,9 @@ export type FakeState = {
   faqs: FakeFaqRow[];
   officer_terms: FakeOfficerRow[];
   photos: FakePhotoRow[];
+  newsletters: FakeNewsletterRow[];
+  storage_objects: FakeStorageObject[];
+  storage_tokens: FakeStorageToken[];
   audit_log: FakeAuditRow[];
 };
 
@@ -224,6 +265,9 @@ export function emptyFakeState(): FakeState {
     faqs: [],
     officer_terms: [],
     photos: [],
+    newsletters: [],
+    storage_objects: [],
+    storage_tokens: [],
     audit_log: [],
   };
 }
@@ -616,7 +660,7 @@ export class FakeFormsBackend implements DoorsBackend {
         if (meetingNumber !== null && m?.number !== meetingNumber) return [];
         return [{ ph, number: m?.number ?? null }];
       })
-      .sort((a, b) => a.ph.sort_order - b.ph.sort_order)
+      .sort((a, b) => a.ph.sort_order - b.ph.sort_order || byText(a.ph.created_at ?? "", b.ph.created_at ?? ""))
       .map(({ ph, number }) => ({
         id: ph.id,
         meeting_number: number,
@@ -625,6 +669,15 @@ export class FakeFormsBackend implements DoorsBackend {
         alt_text: ph.alt_text,
         sort_order: ph.sort_order,
       }));
+  }
+
+  /** As public_newsletters(): published issues, newest first; a file path only when it is in public-media. */
+  async publicNewsletters(): Promise<NewsletterDoorRow[]> {
+    const pub = (p: string | null) => (p?.startsWith("public-media/") ? p : null);
+    return this.store.state.newsletters
+      .filter((n) => n.published)
+      .sort((a, b) => b.issue_number - a.issue_number)
+      .map((n) => ({ id: n.id, issue_number: n.issue_number, title: n.title, published_on: n.published_on, pdf_path: pub(n.pdf_path), cover_path: pub(n.cover_path) }));
   }
 
   async publicCelebration(): Promise<CelebrationJson | null> {

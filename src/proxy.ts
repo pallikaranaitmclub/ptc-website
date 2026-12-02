@@ -14,7 +14,7 @@ const isPublishedMeeting = meetingGate(async () => {
 });
 
 /**
- * /meetings/<n>: an unknown or draft number gets the site's 404 page with a
+ * /meetings/<n> and /gallery/<n>: an unknown or draft number gets the site's 404 page with a
  * real 404 status (see src/lib/content/meeting-gate.ts). Rewriting to a path
  * with no route renders app/not-found.tsx with status 404. Anything else goes on.
  */
@@ -37,7 +37,7 @@ async function meetingProxy(request: NextRequest): Promise<NextResponse> {
  * the session and is_admin() again on the server.
  */
 export async function proxy(request: NextRequest) {
-  if (request.nextUrl.pathname.startsWith("/meetings/")) return meetingProxy(request);
+  if (request.nextUrl.pathname.startsWith("/meetings/") || request.nextUrl.pathname.startsWith("/gallery/")) return meetingProxy(request);
   let response = NextResponse.next({ request });
   let signedIn = false;
 
@@ -91,5 +91,5 @@ function noStore(response: NextResponse): NextResponse {
 }
 
 export const config = {
-  matcher: ["/admin", "/admin/:path*", "/meetings/:number"],
+  matcher: ["/admin", "/admin/:path*", "/meetings/:number", "/gallery/:number"],
 };

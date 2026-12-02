@@ -1,10 +1,20 @@
-import type { FakeMeetingRow, FakePersonRow, FakeStore } from "@/lib/forms/backend/fake";
+import type { FakeMeetingRow, FakeNewsletterRow, FakePersonRow, FakePhotoRow, FakeStore } from "@/lib/forms/backend/fake";
+import { MEDIA_LIMITS } from "@/lib/media/files";
+import { fakeSignedReadUrl, fakeUploadUrl, findObject, publicFileAllowed, publicFileExists } from "@/lib/media/fake-storage";
+import { isStoredPath, joinPath } from "@/lib/media/paths";
 import { FAKE_USERS } from "./fake-users";
 import {
   AdminError,
   type AdminAward,
   type AdminFaq,
   type AdminMilestone,
+  type AdminNewsletter,
+  type AdminPhoto,
+  type MediaBucket,
+  type NewsletterPatch,
+  type PhotoPatch,
+  type StoredFile,
+  type UploadTarget,
   type AdminOfficer,
   type AdminTestimonial,
   type AwardInput,
@@ -553,6 +563,245 @@ export class FakeAdminData implements AdminData {
   }
 
   /** public.admin_list_admins(): refuses a non-admin (42501), like the function. */
+  // Storage ---------------------------------------------------------------------
+  // As Supabase Storage with the policies in 20261202090400_storage.sql (admins only).
+
+  private token(kind: "upload" | "read", bucket: MediaBucket, name: string, seconds: number): string {
+    const token = this.newId();
+    const expires = new Date(this.now().getTime() + seconds * 1000).toISOString();
+    this.s.storage_tokens = this.s.storage_tokens.filter((t) => Date.parse(t.expires_at) > this.now().getTime());
+    this.s.storage_tokens.push({ token, kind, bucket_id: bucket, name, expires_at: expires, actor: this.userId });
+    return token;
+  }
+
+  async createUploadUrl(name: string): Promise<UploadTarget> {
+    this.mustBeAdmin();
+    joinPath("private-media", name);
+    if (findObject(this.s, "private-media", name)) throw new AdminError("duplicate", "file");
+    // Supabase signed upload URLs are valid for 2 hours.
+    const token = this.token("upload", "private-media", name, 2 * 3600);
+    this.save();
+    return { url: fakeUploadUrl(name, token), name };
+  }
+
+  async fileInfo(bucket: MediaBucket, name: string): Promise<StoredFile | null> {
+    const o = this.admin() ? findObject(this.s, bucket, name) : undefined;
+    return o ? { size: o.size, contentType: o.content_type } : null;
+  }
+
+  async readFileStart(bucket: MediaBucket, name: string, bytes: number): Promise<Uint8Array | null> {
+    const o = this.admin() ? findObject(this.s, bucket, name) : undefined;
+    return o ? new Uint8Array(Buffer.from(o.data, "base64").subarray(0, bytes)) : null;
+  }
+
+  async moveFile(name: string, from: MediaBucket, to: MediaBucket): Promise<void> {
+    this.mustBeAdmin();
+    const o = findObject(this.s, from, name);
+    if (!o) throw new AdminError("not_found", "file");
+    if (from === to) return;
+    if (findObject(this.s, to, name)) throw new AdminError("duplicate", "file");
+    // ptc_admin_update: the new bucket and name must pass the same rule as an upload
+    if (to === "public-media" && !publicFileAllowed(this.s, name)) throw new AdminError("storage_refused");
+    o.bucket_id = to;
+    this.audit("storage.objects", `${to}/${name}`, "update", ["bucket_id"]);
+    this.save();
+  }
+
+  async removeFile(bucket: MediaBucket, name: string): Promise<void> {
+    this.mustBeAdmin();
+    const o = findObject(this.s, bucket, name);
+    if (!o) return;
+    this.s.storage_objects = this.s.storage_objects.filter((x) => x !== o);
+    this.audit("storage.objects", `${bucket}/${name}`, "delete", ["bucket_id", "name"]);
+    this.save();
+  }
+
+  async signedFileUrl(bucket: MediaBucket, name: string, seconds: number): Promise<string | null> {
+    if (!this.admin() || !findObject(this.s, bucket, name)) return null;
+    const token = this.token("read", bucket, name, Math.min(seconds, MEDIA_LIMITS.previewSeconds));
+    this.save();
+    return fakeSignedReadUrl(bucket, name, token);
+  }
+
+  // Photos ----------------------------------------------------------------------
+
+  private toPhoto(p: FakePhotoRow): AdminPhoto {
+    return {
+      id: p.id,
+      meetingId: p.meeting_id,
+      meetingNumber: this.meetingNumber(p.meeting_id),
+      storagePath: p.storage_path,
+      caption: p.caption,
+      altText: p.alt_text,
+      consentConfirmed: p.consent_confirmed,
+      published: p.published,
+      sortOrder: p.sort_order,
+      createdAt: p.created_at ?? "1970-01-01T00:00:00.000Z",
+    };
+  }
+
+  async listPhotos(meetingId?: string): Promise<AdminPhoto[]> {
+    const start = (id: string | null) => this.s.meetings.find((m) => m.id === id)?.starts_at ?? "";
+    return this.rows(this.s.photos)
+      .filter((p) => meetingId === undefined || p.meeting_id === meetingId)
+      .sort((a, b) => (start(b.meeting_id) < start(a.meeting_id) ? -1 : start(b.meeting_id) > start(a.meeting_id) ? 1 : a.sort_order - b.sort_order))
+      .map((p) => this.toPhoto(p));
+  }
+
+  async getPhoto(id: string): Promise<AdminPhoto | null> {
+    const p = this.rows(this.s.photos).find((x) => x.id === id);
+    return p ? this.toPhoto(p) : null;
+  }
+
+  /** The table checks: path rule, photos_public_needs_consent, text limits. */
+  private checkPhoto(row: FakePhotoRow): void {
+    if (!isStoredPath(row.storage_path)) throw new AdminError("invalid", "storage_path");
+    if (!row.storage_path.startsWith("private-media/") && !row.consent_confirmed) throw new AdminError("invalid", "photos_public_needs_consent");
+    if ((row.caption?.length ?? 0) > 300 || (row.alt_text?.length ?? 0) > 300) throw new AdminError("invalid");
+    if (this.s.photos.some((p) => p.storage_path === row.storage_path && p.id !== row.id)) throw new AdminError("duplicate", "file");
+  }
+
+  async insertPhoto(input: { meetingId: string; storagePath: string; caption: string | null; altText: string | null }): Promise<string> {
+    this.mustBeAdmin();
+    if (!this.s.meetings.some((m) => m.id === input.meetingId)) throw new AdminError("not_found", "reference");
+    const inMeeting = this.s.photos.filter((p) => p.meeting_id === input.meetingId);
+    const row: FakePhotoRow = {
+      id: this.newId(),
+      meeting_id: input.meetingId,
+      storage_path: input.storagePath,
+      caption: input.caption,
+      alt_text: input.altText,
+      consent_confirmed: false,
+      published: false,
+      sort_order: inMeeting.reduce((max, p) => Math.max(max, p.sort_order + 1), 0),
+      created_at: this.now().toISOString(),
+    };
+    this.checkPhoto(row);
+    this.s.photos.push(row);
+    this.audit("photos", row.id, "insert", ["meeting_id", "storage_path", "caption", "alt_text", "sort_order"]);
+    this.save();
+    return row.id;
+  }
+
+  async updatePhoto(id: string, patch: PhotoPatch): Promise<void> {
+    this.mustBeAdmin();
+    const row = this.s.photos.find((p) => p.id === id);
+    if (!row) throw new AdminError("not_found");
+    const next: FakePhotoRow = {
+      ...row,
+      ...(patch.storagePath !== undefined && { storage_path: patch.storagePath }),
+      ...(patch.caption !== undefined && { caption: patch.caption }),
+      ...(patch.altText !== undefined && { alt_text: patch.altText }),
+      ...(patch.consentConfirmed !== undefined && { consent_confirmed: patch.consentConfirmed }),
+      ...(patch.published !== undefined && { published: patch.published }),
+      ...(patch.sortOrder !== undefined && { sort_order: patch.sortOrder }),
+    };
+    // private.guard_public_file('storage_path', 'consent_confirmed') runs before the checks
+    const lost = next.storage_path !== row.storage_path || (row.consent_confirmed && !next.consent_confirmed);
+    if (lost && publicFileExists(this.s, row.storage_path)) throw new AdminError("public_file", "photo");
+    this.checkPhoto(next);
+    const cols = (Object.keys(next) as (keyof FakePhotoRow)[]).filter((k) => next[k] !== row[k]);
+    Object.assign(row, next);
+    if (cols.length > 0) this.audit("photos", id, "update", cols);
+    this.save();
+  }
+
+  async deletePhoto(id: string): Promise<void> {
+    this.mustBeAdmin();
+    const row = this.s.photos.find((p) => p.id === id);
+    if (!row) throw new AdminError("not_found");
+    if (publicFileExists(this.s, row.storage_path)) throw new AdminError("public_file", "photo");
+    this.s.photos = this.s.photos.filter((p) => p !== row);
+    // milestones.photo_id on delete set null
+    for (const m of this.s.milestones) if (m.photo_id === id) m.photo_id = null;
+    this.audit("photos", id, "delete", ["id"]);
+    this.save();
+  }
+
+  // Newsletters -----------------------------------------------------------------
+
+  private toNewsletter(n: FakeNewsletterRow): AdminNewsletter {
+    return { id: n.id, issueNumber: n.issue_number, title: n.title, publishedOn: n.published_on, pdfPath: n.pdf_path, coverPath: n.cover_path, published: n.published };
+  }
+
+  async listNewsletters(): Promise<AdminNewsletter[]> {
+    return this.rows(this.s.newsletters)
+      .sort((a, b) => b.issue_number - a.issue_number)
+      .map((n) => this.toNewsletter(n));
+  }
+
+  async getNewsletter(id: string): Promise<AdminNewsletter | null> {
+    const n = this.rows(this.s.newsletters).find((x) => x.id === id);
+    return n ? this.toNewsletter(n) : null;
+  }
+
+  /** The table checks: unique issue number, title, path rule, newsletters_public_needs_published. */
+  private checkNewsletter(row: FakeNewsletterRow): void {
+    if (!Number.isInteger(row.issue_number) || row.issue_number < 1) throw new AdminError("invalid", "issue_number");
+    const title = row.title.trim();
+    if (title.length < 1 || title.length > 200) throw new AdminError("invalid", "title");
+    for (const p of [row.pdf_path, row.cover_path]) {
+      if (p !== null && !isStoredPath(p)) throw new AdminError("invalid", "path");
+      if (p !== null && !row.published && !p.startsWith("private-media/")) throw new AdminError("invalid", "newsletters_public_needs_published");
+    }
+    if (this.s.newsletters.some((n) => n.issue_number === row.issue_number && n.id !== row.id)) throw new AdminError("duplicate", "issue_number");
+  }
+
+  async insertNewsletter(input: Omit<AdminNewsletter, "id">): Promise<string> {
+    this.mustBeAdmin();
+    const row: FakeNewsletterRow = {
+      id: this.newId(),
+      issue_number: input.issueNumber,
+      title: input.title,
+      published_on: input.publishedOn,
+      pdf_path: input.pdfPath,
+      cover_path: input.coverPath,
+      published: input.published,
+    };
+    this.checkNewsletter(row);
+    this.s.newsletters.push(row);
+    this.audit("newsletters", row.id, "insert", ["issue_number", "title", "published_on", "pdf_path", "cover_path", "published"]);
+    this.save();
+    return row.id;
+  }
+
+  async updateNewsletter(id: string, patch: NewsletterPatch): Promise<void> {
+    this.mustBeAdmin();
+    const row = this.s.newsletters.find((n) => n.id === id);
+    if (!row) throw new AdminError("not_found");
+    const next: FakeNewsletterRow = {
+      ...row,
+      ...(patch.issueNumber !== undefined && { issue_number: patch.issueNumber }),
+      ...(patch.title !== undefined && { title: patch.title }),
+      ...(patch.publishedOn !== undefined && { published_on: patch.publishedOn }),
+      ...(patch.pdfPath !== undefined && { pdf_path: patch.pdfPath }),
+      ...(patch.coverPath !== undefined && { cover_path: patch.coverPath }),
+      ...(patch.published !== undefined && { published: patch.published }),
+    };
+    // private.guard_newsletter_files() runs before the checks
+    const unpublished = row.published && !next.published;
+    const watched = [
+      unpublished || next.pdf_path !== row.pdf_path ? row.pdf_path : null,
+      unpublished || next.cover_path !== row.cover_path ? row.cover_path : null,
+    ];
+    if (watched.some((p) => publicFileExists(this.s, p))) throw new AdminError("public_file", "newsletter");
+    this.checkNewsletter(next);
+    const cols = (Object.keys(next) as (keyof FakeNewsletterRow)[]).filter((k) => next[k] !== row[k]);
+    Object.assign(row, next);
+    if (cols.length > 0) this.audit("newsletters", id, "update", cols);
+    this.save();
+  }
+
+  async deleteNewsletter(id: string): Promise<void> {
+    this.mustBeAdmin();
+    const row = this.s.newsletters.find((n) => n.id === id);
+    if (!row) throw new AdminError("not_found");
+    if (publicFileExists(this.s, row.pdf_path) || publicFileExists(this.s, row.cover_path)) throw new AdminError("public_file", "newsletter");
+    this.s.newsletters = this.s.newsletters.filter((n) => n !== row);
+    this.audit("newsletters", id, "delete", ["id"]);
+    this.save();
+  }
+
   async listAdmins(): Promise<AdminRow[]> {
     this.mustBeAdmin();
     return [...this.s.admin_users]

@@ -12,6 +12,8 @@ export const MORE_ITEMS = [
   { href: "/wall-of-fame", label: "Wall of Fame" },
   { href: "/testimonials", label: "What members say" },
   { href: "/excom", label: "Our ExCom" },
+  { href: "/gallery", label: "Photo gallery" },
+  { href: "/newsletter", label: "Newsletter" },
   { href: "/guestbook", label: "Guestbook" },
   { href: "/contact", label: "Contact" },
 ] as const;

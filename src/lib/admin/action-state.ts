@@ -5,6 +5,8 @@ export type AdminActionState = {
   fieldErrors: Record<string, string>;
   /** Guestbook: lets the admin undo the last approve or reject. */
   undo?: { id: string; status: "pending" | "approved" | "rejected"; label: string };
+  /** Gallery and newsletters: where the browser sends one file (a signed upload URL into private-media). */
+  upload?: { url: string; name: string };
 };
 
 export const IDLE: AdminActionState = { status: "idle", message: "", fieldErrors: {} };
