@@ -13,6 +13,7 @@ import {
 } from "@/lib/forms/fields";
 import { whatsappUrl } from "@/lib/links";
 import { CheckboxField, ErrorIcon, FormAlert, Honeypot, SubmitButton, TextAreaField, TextField } from "./Fields";
+import { useEditedFields } from "./useEditedFields";
 import { FormPanel, thanksHeadingProps, type FormFrame } from "./FormPanel";
 import { Turnstile, type TurnstileHandle } from "./Turnstile";
 
@@ -36,6 +37,9 @@ const FIELD_INPUT: Record<ContactField, string> = {
   consent: "contact-consent",
 };
 
+/** Giving a phone number or an email answers the either-or rule. */
+const CONTACT_EDITS = { phone: ["phone_or_email"], email: ["phone_or_email"] } as const;
+
 function focusFirstError(form: HTMLFormElement | null, errors: FieldErrors<ContactField>) {
   const first = FIELD_ORDER.find((f) => errors[f]);
   if (form && first) form.querySelector<HTMLElement>(`#${FIELD_INPUT[first]}`)?.focus();
@@ -50,7 +54,9 @@ export function ContactForm({ action, siteKey, frame, contactName, whatsappDigit
   const turnstile = useRef<TurnstileHandle>(null);
   const thanksRef = useRef<HTMLDivElement>(null);
 
-  const errors: FieldErrors<ContactField> = clientErrors ?? (state.status === "error" ? state.fieldErrors : {});
+  // A field's error goes away as soon as the visitor edits it.
+  const edits = useEditedFields<ContactField>(CONTACT_EDITS);
+  const errors: FieldErrors<ContactField> = edits.visible(clientErrors ?? (state.status === "error" ? state.fieldErrors : {}));
 
   useEffect(() => {
     if (state.status === "success") thanksRef.current?.focus();
@@ -62,6 +68,7 @@ export function ContactForm({ action, siteKey, frame, contactName, whatsappDigit
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    edits.reset();
     if (pending) return;
     const formData = new FormData(event.currentTarget);
     const raw = Object.fromEntries([...formData.entries()].map(([k, v]) => [k, String(v)]));
@@ -103,7 +110,7 @@ export function ContactForm({ action, siteKey, frame, contactName, whatsappDigit
 
   return (
     <FormPanel {...frame}>
-      <form ref={formRef} aria-label="Contact message" noValidate onSubmit={onSubmit} className="relative space-y-6">
+      <form ref={formRef} aria-label="Contact message" noValidate onSubmit={onSubmit} onChange={edits.onEdit} className="relative space-y-6">
         {formMessage && (
           <FormAlert message={formMessage}>
             {formMessage === MESSAGES.generic && (

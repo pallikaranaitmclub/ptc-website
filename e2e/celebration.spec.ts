@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { FOOTER_STATEMENT_1, FOOTER_STATEMENT_2 } from "../src/content/brand";
 import { MESSAGES } from "../src/lib/forms/fields";
 import { CELEBRATION_MESSAGES } from "../src/lib/forms/celebration-fields";
-import { APPROVED, BEFORE_PORT, DURING_PORT, T_BEFORE, T_ONE_MINUTE_BEFORE, HTML_WISH } from "./celebration-seed";
+import { APPROVED, BEFORE_PORT, DURING_PORT, T_BEFORE, T_DURING, T_ONE_MINUTE_BEFORE, HTML_WISH } from "./celebration-seed";
 import { FAILING_TURNSTILE_PORT, ipHash, readStore, uniqueName, useUniqueIp, waitForTurnstile } from "./forms-helpers";
 
 const BEFORE = `http://localhost:${BEFORE_PORT}`;
@@ -23,6 +23,18 @@ async function countdownText(page: Page) {
 }
 
 const rsvpForm = (page: Page) => page.getByRole("form", { name: "RSVP" });
+
+/**
+ * Round 1, fix 10: the club's meeting count is not confirmed, so the site
+ * never says "100 meetings" or "100th meeting"; only the approved name
+ * "100th Milestone Meeting". Returns any offending phrases in the main content
+ * and the meta description.
+ */
+async function unconfirmedCountText(page: Page): Promise<string[]> {
+  const main = (await page.getByRole("main").innerText()).replace(/\s+/g, " ");
+  const meta = (await page.locator('meta[name="description"]').getAttribute("content")) ?? "";
+  return [...`${main} ${meta}`.matchAll(/100 meetings|100th meeting|meetings since|since it was chartered/gi)].map((m) => m[0]);
+}
 
 async function fillRsvp(page: Page, name: string, party = "3", type: "Member" | "Guest" = "Guest") {
   const form = rsvpForm(page);
@@ -107,13 +119,14 @@ test.describe("/100 before the meeting", () => {
     expect(shifts).toEqual([]);
   });
 
-  test("H8 the countdown stops under reduced motion and shows the server's value", async ({ page }) => {
+  test("H8 under reduced motion the countdown is worked out once from the visitor's clock and does not tick", async ({ page }) => {
+    // Round 1, fix 12: the visitor's clock is 10 minutes ahead of the server's cached value.
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.clock.install({ time: new Date(Date.parse(T_BEFORE) + 10 * 60_000) });
     await page.goto(`${BEFORE}/100`);
-    expect(await countdownText(page)).toMatch(/11 days 5 hours 0 minutes/);
+    await expect(page.getByRole("timer")).toContainText("11 days 4 hours 50 minutes");
     await page.clock.runFor(125_000);
-    expect(await countdownText(page)).toMatch(/11 days 5 hours 0 minutes/);
+    expect(await countdownText(page)).toMatch(/11 days 4 hours 50 minutes/);
   });
 
   test("H8 without reduced motion the countdown uses the visitor's clock and ticks each minute", async ({ page }) => {
@@ -159,7 +172,8 @@ test.describe("/100 during and after (H2)", () => {
     expect(await seriousAxe(page)).toEqual([]);
 
     await page.clock.runFor(2 * 60 * 60_000);
-    await expect(page.getByRole("heading", { name: "Thank you for celebrating 100 meetings with us" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Thank you for celebrating our 100th Milestone Meeting with us" })).toBeVisible();
+    expect(await unconfirmedCountText(page)).toEqual([]); // round 1, fix 10
     await expect(rsvpForm(page)).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Happening now" })).toHaveCount(0);
     await expect(page.locator('[data-placeholder="photos"]').getByText(/Photos/).first()).toBeVisible();
@@ -355,3 +369,29 @@ test.describe("/100 metadata (H10)", () => {
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Guestbook");
   });
 });
+
+test.describe("round 1 fix 10: only the approved event name", () => {
+  test("/100 before and during, the guestbook and the home page never claim a meeting count", async ({ page }) => {
+    await page.clock.setFixedTime(new Date(T_BEFORE));
+    await page.goto(`${BEFORE}/100`);
+    await expect(page.getByRole("main")).toContainText("Celebrating our 100th Milestone Meeting");
+    expect(await unconfirmedCountText(page)).toEqual([]);
+
+    await page.clock.setFixedTime(new Date(T_DURING));
+    await page.goto(`${DURING}/100`);
+    await expect(page.getByRole("heading", { name: "Happening now" })).toBeVisible();
+    expect(await unconfirmedCountText(page)).toEqual([]);
+
+    await page.goto(`${BEFORE}/guestbook`);
+    await expect(page.getByRole("main")).toContainText("Wishes for our 100th Milestone Meeting");
+    expect(await unconfirmedCountText(page)).toEqual([]);
+
+    await page.goto("/");
+    const main = page.getByRole("main");
+    await expect(main).toContainText("Chartered");
+    await expect(main).toContainText("1 October 2024");
+    await expect(main).toContainText("100th Milestone Meeting");
+    expect(await unconfirmedCountText(page)).toEqual([]);
+  });
+});
+

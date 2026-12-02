@@ -45,7 +45,7 @@ const special: FakeGuestbookRow[] = [
 const regular: FakeGuestbookRow[] = NAMES.map((name, i) => ({
   id: id(10 + i),
   display_name: name,
-  message: `Congratulations on 100 meetings! Wish number ${i + 4}.`,
+  message: `Congratulations on the 100th Milestone Meeting! Wish number ${i + 4}.`,
   relation: RELATIONS[i % RELATIONS.length],
   status: "approved",
   created_at: day(i),

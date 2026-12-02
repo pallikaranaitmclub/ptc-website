@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { cacheLife } from "next/cache";
 import { ImageResponse } from "next/og";
 import { getCelebration, getSiteSettings } from "@/lib/content";
 import { formatCalendarDate } from "@/lib/datetime";
@@ -40,8 +41,16 @@ export async function renderShareImage() {
  * The 100th Milestone Meeting share image: the official logo, unaltered, on
  * white with clear space, and the meeting name, date and club name as text.
  */
+/** Title and date for the card; getCelebration reads the database, so this is cached like the page. */
+async function celebrationCard(): Promise<{ title: string; date: string }> {
+  "use cache";
+  cacheLife("hours");
+  const { title, date } = await getCelebration();
+  return { title, date };
+}
+
 export async function renderCelebrationImage() {
-  const [logoSrc, settings, celebration] = await Promise.all([logo, getSiteSettings(), getCelebration()]);
+  const [logoSrc, settings, celebration] = await Promise.all([logo, getSiteSettings(), celebrationCard()]);
   const date = formatCalendarDate(celebration.date).replace(",", "");
   return new ImageResponse(
     (

@@ -4,6 +4,7 @@
  * seed uses, so the page does not change when the database replaces the seed.
  */
 import type { CelebrationJson, GuestbookRow } from "@/lib/forms/backend/types";
+import type { FormLogger } from "@/lib/forms/log";
 import { fullAddress } from "@/lib/links";
 import { indiaDate } from "@/lib/forms/visit-dates";
 import type { AgendaItem, Celebration, SiteSettings, Wish } from "./types";
@@ -50,6 +51,27 @@ export function celebrationFromDoor(door: CelebrationJson): Celebration {
       chiefGuests: guests.length > 0 ? "Chief guests announced" : "Chief guests to be announced",
     },
   };
+}
+
+/**
+ * The celebration from public_celebration() through the backend, so the page
+ * and the RSVP action use the meeting number the database holds. The seed is
+ * used only when there is no backend to read, no published milestone meeting,
+ * or the read fails.
+ */
+export async function celebrationFromReader(
+  reader: { publicCelebration(): Promise<CelebrationJson | null> } | null,
+  fallback: Celebration,
+  log?: FormLogger,
+): Promise<Celebration> {
+  if (!reader) return fallback;
+  try {
+    const door = await reader.publicCelebration();
+    return door ? celebrationFromDoor(door) : fallback;
+  } catch {
+    log?.("warn", "celebration_read_failed", { form: "rsvp" });
+    return fallback;
+  }
 }
 
 /** Where the celebration happens: the meeting's own venue if it has one, else the club's usual venue. */

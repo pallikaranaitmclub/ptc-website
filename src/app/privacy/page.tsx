@@ -35,6 +35,7 @@ export default async function PrivacyPage() {
         <p className="mt-6 text-ink-soft">What this website collects, why, and how long it is kept. Updated 2 December 2026.</p>
 
         <Part id="who" heading="Who runs this site">
+          {/* Toastmasters International Protocol 4.0, Section 2: "The Club President is the publisher of the club website." */}
           <p>
             {club.name} (club {club.number}, District {club.district}) runs this website. The Club President is the publisher.
           </p>
@@ -64,12 +65,6 @@ export default async function PrivacyPage() {
           <p>
             Only the club&rsquo;s website admins can see what you send. It never appears on the website, except a guestbook wish, which is
             shown with your name once an admin approves it.
-          </p>
-          <p>
-            Your details are stored in a database hosted in Mumbai, India.{" "}
-            <span className="inline-block rounded-button bg-happy-yellow px-2 text-small font-semibold text-loyal-blue">
-              To be confirmed by the club
-            </span>
           </p>
         </Part>
 

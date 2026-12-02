@@ -1,6 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { celebration as seed } from "@/content/seed";
+import { FakeFormsBackend, FakeStore } from "@/lib/forms/backend/fake";
+import { celebrationMeetingRow } from "@/lib/forms/backend/fake-seed";
+import { runRsvp } from "@/lib/forms/celebration-pipeline";
 import { getCelebration, getSiteSettings } from ".";
-import { celebrationFromDoor, celebrationVenue, wishFromRow } from "./celebration";
+import { celebrationFromDoor, celebrationFromReader, celebrationVenue, wishFromRow } from "./celebration";
 
 describe("getCelebration (seed)", () => {
   it("is Sunday 13 Dec 2026, 4:00 PM to 6:00 PM India time", async () => {
@@ -87,5 +91,67 @@ describe("wishFromRow", () => {
         created_at: "2026-12-02T05:30:00+00:00",
       }),
     ).toEqual({ id: "w1", name: "Test Name", relation: null, message: "<b>hi</b>\nthere", createdAt: "2026-12-02T05:30:00.000Z" });
+  });
+});
+
+describe("celebrationFromReader: the database first, the seed only as a fallback (round 1, fix 11)", () => {
+  const NOW = new Date("2026-12-02T05:30:00.000Z");
+  const GATE = "test-gate-secret-not-real";
+  // The published milestone meeting in the database has its real number, not the seed's guess.
+  const store = () => new FakeStore(null, { meetings: [{ ...celebrationMeetingRow(), number: 103 }] });
+
+  it("reads public_celebration() when the database answers", async () => {
+    const backend = new FakeFormsBackend({ store: store(), gateSecret: GATE, now: () => NOW });
+    const c = await celebrationFromReader(backend, seed);
+    expect(c.meeting).toEqual({ number: 103, isPendingConfirmation: false });
+    expect(c.title).toBe("100th Milestone Meeting");
+    expect(c.startsAt).toBe(seed.startsAt);
+  });
+
+  it("falls back to the seed (number pending confirmation) with no reader, no row, or a failing read", async () => {
+    const log = vi.fn();
+    expect(await celebrationFromReader(null, seed, log)).toBe(seed);
+    const empty = new FakeFormsBackend({ store: new FakeStore(), gateSecret: GATE, now: () => NOW });
+    expect(await celebrationFromReader(empty, seed, log)).toBe(seed);
+    const failing = { publicCelebration: async () => Promise.reject(new Error("network down")) };
+    expect(await celebrationFromReader(failing, seed, log)).toBe(seed);
+    expect(log).toHaveBeenCalledWith("warn", "celebration_read_failed", { form: "rsvp" });
+    expect(seed.meeting).toEqual({ number: 100, isPendingConfirmation: true });
+  });
+
+  it("the RSVP is saved against the number read from the database", async () => {
+    const s = store();
+    const backend = new FakeFormsBackend({ store: s, gateSecret: GATE, now: () => NOW });
+    const c = await celebrationFromReader(backend, seed);
+    const config = {
+      backend: "fake" as const,
+      gateSecret: GATE,
+      ipHashSalt: "test-salt-not-real",
+      turnstileSecret: "1x0000000000000000000000000000000AA",
+      supabase: null,
+      mail: null,
+      alertTo: null,
+      alertFrom: null,
+      fakeStoreFile: null,
+      siteHostname: null,
+    };
+    const runtime = { ok: true as const, config, backend, mail: null, verifyTurnstile: async () => true };
+    const raw = {
+      full_name: "Meena Test",
+      phone: "+91 90000 00003",
+      email: "",
+      attendee_type: "guest",
+      party_size: "2",
+      consent: "yes",
+      company: "",
+      "cf-turnstile-response": "XXXX.DUMMY.TOKEN.XXXX",
+    };
+    const result = await runRsvp(raw, { runtime, ip: "203.0.113.7", now: NOW, log: () => {} }, c.meeting.number);
+    expect(result.status).toBe("success");
+    expect(s.state.rsvps).toHaveLength(1);
+    expect(s.state.rsvps[0].meeting_id).toBe(celebrationMeetingRow().id);
+    // The seed's unconfirmed number would have been refused by the door.
+    const wrong = await runRsvp(raw, { runtime, ip: "203.0.113.8", now: NOW, log: () => {} }, seed.meeting.number);
+    expect(wrong.status).toBe("error");
   });
 });

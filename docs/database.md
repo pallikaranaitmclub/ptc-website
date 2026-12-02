@@ -74,6 +74,8 @@ Write doors check, in order: gate secret, inputs, rate limit, then save. Errors 
 - `PT400` `rsvp_closed`: the meeting has started. Show "RSVPs for this meeting are closed". RSVPs close at `starts_at`, not at the end.
 - `PT429` `rate_limited`: show "Please try again in a few minutes". More than 5 per ip_hash per form in 10 minutes (30 for the guestbook).
 
+The `ip_hash` is only as good as the IP the server reads. The server trusts only a header the host sets: on Vercel `x-vercel-forwarded-for` (then `x-real-ip`), elsewhere the header named in `TRUSTED_IP_HEADER`; never `x-forwarded-for`. This is trusted on Vercel only while the Cloudflare DNS record stays DNS only, not proxied. With no trusted IP the server does not call a write door at all (see README, "Visitor IP and the rate limit").
+
 ## Consent masking
 
 A person appears in any read door only when `consent_profile` is on. Their photo path is returned only when `consent_photo` is on, phone only when `consent_phone` is on, email only when `consent_email` is on; otherwise the field is null. A photo needs `consent_confirmed` and `published`. A testimonial needs its own `consent`, `published` and a public person. Awards and chief guests show only public people. The guestbook returns only `approved` entries and never has phone or email. Settings appear only when `is_public` is on. Unpublished meetings, milestones, newsletters and FAQs never appear.

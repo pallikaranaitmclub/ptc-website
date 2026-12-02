@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { pageMetadata } from "@/lib/page-metadata";
 import { ContactForm } from "@/components/forms/ContactForm";
 import { FormNotAvailable } from "@/components/forms/FormNotAvailable";
+import { FormPanel, type FormFrame } from "@/components/forms/FormPanel";
 import { MapCard } from "@/components/home/MapCard";
 import { buttonClasses, ChatIcon } from "@/components/ui/Button";
 import { Container, Section } from "@/components/ui/Section";
@@ -21,6 +22,7 @@ export default async function ContactPage() {
   const { schedule, venue, contact } = await getSiteSettings();
   const wa = whatsappUrl(contact.phoneDigits, contact.whatsappMessage);
   const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? "";
+  const frame: FormFrame = { headingId: "message-title", heading: "Send us a message" };
   const rows = [
     { term: "Meetings", value: `Every ${schedule.weekday}, ${schedule.startTime} to ${schedule.endTime} (${schedule.timeZoneLabel})` },
     { term: "Venue", value: venue.name },
@@ -77,22 +79,20 @@ export default async function ContactPage() {
 
       <Section labelledBy="message-title" tone="fair">
         <div className="mx-auto max-w-2xl">
-          <h2 id="message-title" className="text-h2 font-semibold text-loyal-blue md:text-h2-lg">
-            Send us a message
-          </h2>
-          <div className="mt-8 rounded-card border border-cool-gray bg-white p-4 sm:p-8">
-            {siteKey ? (
-              <ContactForm
-                action={sendContactMessage}
-                siteKey={siteKey}
-                contactName={contact.name}
-                whatsappDigits={contact.phoneDigits}
-                whatsappMessage={contact.whatsappMessage}
-              />
-            ) : (
+          {siteKey ? (
+            <ContactForm
+              action={sendContactMessage}
+              siteKey={siteKey}
+              frame={frame}
+              contactName={contact.name}
+              whatsappDigits={contact.phoneDigits}
+              whatsappMessage={contact.whatsappMessage}
+            />
+          ) : (
+            <FormPanel {...frame}>
               <FormNotAvailable whatsappHref={wa} />
-            )}
-          </div>
+            </FormPanel>
+          )}
         </div>
       </Section>
     </>

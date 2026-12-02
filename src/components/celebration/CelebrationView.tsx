@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { FormPanel, type FormFrame } from "@/components/forms/FormPanel";
 import { RsvpForm, type RsvpFormProps } from "@/components/forms/RsvpForm";
 import { FormNotAvailable } from "@/components/forms/FormNotAvailable";
 import { WishList } from "@/components/guestbook/WishList";
@@ -55,7 +56,7 @@ export function CelebrationView({ data, rsvp }: Props) {
     <>
       <section aria-labelledby="celebration-title" className="bg-loyal-blue pt-14 pb-16 text-white md:pt-24 md:pb-24">
         <Container>
-          <Eyebrow className="text-happy-yellow">Celebrating 100 meetings</Eyebrow>
+          <Eyebrow className="text-happy-yellow">Celebrating our 100th Milestone Meeting</Eyebrow>
           <h1 id="celebration-title" className="mt-4 text-[2.5rem] leading-[1.1] font-bold md:text-[4rem]">
             <span className="text-happy-yellow">100th</span> Milestone Meeting
           </h1>
@@ -110,7 +111,7 @@ export function CelebrationView({ data, rsvp }: Props) {
               }
               after={
                 <div className="max-w-2xl">
-                  <h2 className="text-h2 font-semibold md:text-h2-lg">Thank you for celebrating 100 meetings with us</h2>
+                  <h2 className="text-h2 font-semibold md:text-h2-lg">Thank you for celebrating our 100th Milestone Meeting with us</h2>
                   <div className="mt-6 flex flex-col gap-3 sm:flex-row">
                     <a href="#wishes" className={buttonClasses("onBlue")}>
                       Read the wishes
@@ -166,11 +167,24 @@ export function CelebrationView({ data, rsvp }: Props) {
 function BeforeSections({ data, rsvp }: Props) {
   const { celebration: c } = data;
   const expectations = [
-    `The club's 100th meeting since it was chartered in ${data.charteredMonth}.`,
+    `The club was chartered in ${data.charteredMonth}. This meeting celebrates how far it has come.`,
     "Members and guests are all welcome. One RSVP can save up to 10 places, including you.",
     `At our usual ${data.schedule.weekday} venue, ${data.venue.name}, at the usual time: ${data.timeLabel}.`,
     "The theme, agenda and chief guests will be announced on this page.",
   ];
+  const rsvpFrame: FormFrame = {
+    headingId: "rsvp-title",
+    heading: "RSVP",
+    intro: (
+      <>
+        Tell us you are coming, and how many people are with you, so we can plan the day. Questions first?{" "}
+        <a href={data.whatsappUrl} className={linkClass}>
+          Message {data.contact.name} on WhatsApp
+        </a>
+        .
+      </>
+    ),
+  };
   return (
     <>
       <Section labelledBy="expect-title">
@@ -229,34 +243,25 @@ function BeforeSections({ data, rsvp }: Props) {
 
       <Section id="rsvp" labelledBy="rsvp-title">
         <div className="mx-auto max-w-2xl">
-          <h2 id="rsvp-title" className="text-h2 font-semibold text-loyal-blue md:text-h2-lg">
-            RSVP
-          </h2>
-          <p className="mt-4 text-ink-soft">
-            Tell us you are coming, and how many people are with you, so we can plan the day. Questions first?{" "}
-            <a href={data.whatsappUrl} className={linkClass}>
-              Message {data.contact.name} on WhatsApp
-            </a>
-            .
-          </p>
-          <div className="mt-8 rounded-card border border-cool-gray bg-white p-4 sm:p-8">
-            {rsvp.siteKey ? (
-              <RsvpForm
-                action={rsvp.action}
-                siteKey={rsvp.siteKey}
-                meeting={{
-                  title: c.title,
-                  dateLabel: data.dateLabel,
-                  timeLabel: data.timeLabel,
-                  venue: data.venue.name,
-                  calendarHref: data.calendarHref,
-                }}
-                contact={{ name: data.contact.name, whatsappDigits: data.contact.phoneDigits }}
-              />
-            ) : (
+          {rsvp.siteKey ? (
+            <RsvpForm
+              action={rsvp.action}
+              siteKey={rsvp.siteKey}
+              frame={rsvpFrame}
+              meeting={{
+                title: c.title,
+                dateLabel: data.dateLabel,
+                timeLabel: data.timeLabel,
+                venue: data.venue.name,
+                calendarHref: data.calendarHref,
+              }}
+              contact={{ name: data.contact.name, whatsappDigits: data.contact.phoneDigits }}
+            />
+          ) : (
+            <FormPanel {...rsvpFrame}>
               <FormNotAvailable whatsappHref={data.whatsappUrl} />
-            )}
-          </div>
+            </FormPanel>
+          )}
         </div>
       </Section>
 
@@ -266,7 +271,7 @@ function BeforeSections({ data, rsvp }: Props) {
             <h2 id="wish-title" className="text-h2 font-semibold md:text-h2-lg">
               Send the club a wish
             </h2>
-            <p className="mt-3">Write a few words for our 100th meeting. Wishes appear in the guestbook once a club admin approves them.</p>
+            <p className="mt-3">Write a few words for our 100th Milestone Meeting. Wishes appear in the guestbook once a club admin approves them.</p>
           </div>
           <Link
             href="/guestbook"
@@ -307,7 +312,7 @@ function DuringSection({ data }: { data: CelebrationViewData }) {
         <div className="space-y-6">
           <p className="border-l-4 border-true-maroon pl-4 font-semibold">RSVPs for this meeting are now closed. You are still welcome to join us.</p>
           <p>
-            Cannot make it? Send the club a wish for its 100th meeting.{" "}
+            Cannot make it? Send the club a wish for our 100th Milestone Meeting.{" "}
             <Link href="/guestbook" className={linkClass}>
               Go to the guestbook
             </Link>

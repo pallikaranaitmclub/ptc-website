@@ -25,8 +25,8 @@ locally with nothing set up, put these in `.env.local`:
 PTC_BACKEND=fake                                       # keep form data in memory (refused in production)
 FORMS_GATE_SECRET=any-local-test-value
 IP_HASH_SALT=any-local-test-value
-NEXT_PUBLIC_TURNSTILE_SITE_KEY=1x00000000000000000000AA   # Cloudflare test key: always passes
-TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA  # use 2x0000000000000000000000000000000AA to see a failed check
+NEXT_PUBLIC_TURNSTILE_SITE_KEY=1x00000000000000000000AA   # Cloudflare test key, local use only: always passes
+TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA  # local use only; 2x0000000000000000000000000000000AA always fails
 VPM_ALERT_EMAIL=vpm-alerts@example.com                 # the fake mail transport records alerts instead of sending
 ALERT_FROM_EMAIL=website@example.com
 PTC_FAKE_STORE_FILE=.fake-backend/store-dev.json       # optional: see what was saved
@@ -36,6 +36,23 @@ then run `pnpm dev`. Nothing leaves your computer except the Turnstile check. Th
 `VERCEL_ENV=production`, and when `NODE_ENV=production` unless `PTC_E2E_ALLOW_FAKE_BACKEND=1` (set only by the
 browser tests). With any required setting missing the forms show "Sorry, the form is not working right now"
 and save nothing; the server log names the missing settings.
+
+Cloudflare's Turnstile test keys (site or secret key starting `1x0000`, `2x0000` or `3x0000`) always pass or
+always fail, so they are for this local setup and the browser tests only. They are refused with the real
+database, on a Vercel production deploy, and when `NODE_ENV=production` without `PTC_E2E_ALLOW_FAKE_BACKEND=1`:
+the forms then show the "not working right now" message and the server log says `turnstile_test_key_refused`.
+`.env.example` leaves both keys blank on purpose. Each form's widget sends its own action (`visit`, `contact`,
+`rsvp`, `guestbook`) and the server checks it; set `SITE_HOSTNAME` to also check the hostname.
+
+### Visitor IP and the rate limit
+
+The rate limit counts by a hash of the visitor's IP, so the server must read an IP the visitor cannot fake.
+`x-forwarded-for` is never trusted. On Vercel (`VERCEL=1`) the forms read `x-vercel-forwarded-for`, then
+`x-real-ip`, which Vercel's edge sets itself. This is trusted only while nothing proxies in front of Vercel:
+keep the Cloudflare DNS record for the site "DNS only", not proxied. On another host, set `TRUSTED_IP_HEADER` to
+a header that host sets and overwrites. With no trusted IP the forms refuse with the generic message (and the
+server logs `no_trusted_ip_header` at start). Only the fake backend falls back to one fixed local value. The same
+IP is sent to Turnstile as `remoteip`. Calls to the database give up after 8 seconds and show the generic message.
 
 Every form submission runs, in order: Turnstile check, honeypot, input checks, IP hash (HMAC with
 `IP_HASH_SALT`; the raw IP is never stored or logged), the database door (which also applies the rate limit of
@@ -50,9 +67,10 @@ pnpm test        # unit tests (Vitest)
 pnpm test:e2e    # browser tests (Playwright); builds and starts the site on port 3100
 ```
 
-Browser tests use the Chromium that Playwright already has. Do not run `playwright install`. They start two
-servers from one build, both with the fake backend and Cloudflare's Turnstile test keys: port 3100 (check
-passes) and port 3101 (check fails). The fake backend writes what it saved to `.fake-backend/` for the tests
+Browser tests use the Chromium that Playwright already has. Do not run `playwright install`. They start
+servers from one build, all with the fake backend and Cloudflare's Turnstile test keys: port 3100 (check
+passes) and port 3101 (check fails). Tests name the visitor IP in the header `x-ptc-test-client-ip`, which
+those servers trust through `TRUSTED_IP_HEADER`. The fake backend writes what it saved to `.fake-backend/` for the tests
 to read.
 
 `pnpm test` includes contract tests that run the same cases against the fake backend and, if a Postgres is
@@ -64,7 +82,9 @@ skipped and says so.
 
 - `src/content/brand.ts`: the two Toastmasters footer statements, tagline and logo files. Never reword the statements.
 - `src/content/seed.ts`: club facts and placeholder content. Items not yet approved are marked `isPlaceholder`.
-- `src/lib/content/`: the getters pages use to read content. Swap the seed for the database here.
+- `src/lib/content/`: the getters pages use to read content. Swap the seed for the database here. `getCelebration()` already reads
+  `public_celebration()` through the forms backend and falls back to the seed only when that read is unavailable or empty,
+  so the RSVP form always sends the meeting number the database holds.
 - `src/lib/forms/`: the public form pipeline, checks, Turnstile, alert email, and the two backends (`backend/supabase.ts`, `backend/fake.ts`).
 - `src/app/visit`, `src/app/contact`, `src/app/privacy`: the guest form, contact form and privacy page.
 - `src/lib/datetime.ts`: the only date formatter. Data is stored in UTC and shown in India time.

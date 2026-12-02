@@ -16,6 +16,7 @@ import { formatCalendarDate } from "@/lib/datetime";
 import { whatsappUrl } from "@/lib/links";
 import { upcomingSundays } from "@/lib/forms/visit-dates";
 import { CheckboxField, FormAlert, Honeypot, RadioGroup, SelectField, SubmitButton, TextField } from "./Fields";
+import { useEditedFields } from "./useEditedFields";
 import { FormPanel, thanksHeadingProps, type FormFrame } from "./FormPanel";
 import { Turnstile, type TurnstileHandle } from "./Turnstile";
 
@@ -76,7 +77,9 @@ export function VisitForm({ action, siteKey, frame, initialDates, club }: VisitF
   );
   const dates = datesKey.split(",");
 
-  const errors: FieldErrors<GuestField> = clientErrors ?? (state.status === "error" ? state.fieldErrors : {});
+  // A field's error goes away as soon as the visitor edits it.
+  const edits = useEditedFields<GuestField>();
+  const errors: FieldErrors<GuestField> = edits.visible(clientErrors ?? (state.status === "error" ? state.fieldErrors : {}));
 
   useEffect(() => {
     if (state.status === "success") thanksRef.current?.focus();
@@ -88,6 +91,7 @@ export function VisitForm({ action, siteKey, frame, initialDates, club }: VisitF
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    edits.reset();
     if (pending) return;
     const formData = new FormData(event.currentTarget);
     const raw = Object.fromEntries([...formData.entries()].map(([k, v]) => [k, String(v)]));
@@ -148,7 +152,7 @@ export function VisitForm({ action, siteKey, frame, initialDates, club }: VisitF
 
   return (
     <FormPanel {...frame}>
-      <form ref={formRef} aria-label="Guest registration" noValidate onSubmit={onSubmit} className="relative space-y-6">
+      <form ref={formRef} aria-label="Guest registration" noValidate onSubmit={onSubmit} onChange={edits.onEdit} className="relative space-y-6">
         {formMessage && (
           <FormAlert message={formMessage}>
             {formMessage === MESSAGES.generic && (

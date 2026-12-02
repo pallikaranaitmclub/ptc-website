@@ -15,6 +15,7 @@ import { HONEYPOT_FIELD, MESSAGES, type FieldErrors } from "@/lib/forms/fields";
 import { whatsappUrl } from "@/lib/links";
 import { CalendarIcon } from "@/components/celebration/icons";
 import { CheckboxField, FormAlert, Honeypot, RadioGroup, SelectField, SubmitButton, TextField } from "./Fields";
+import { useEditedFields } from "./useEditedFields";
 import { FormPanel, thanksHeadingProps, type FormFrame } from "./FormPanel";
 import { Turnstile, type TurnstileHandle } from "./Turnstile";
 
@@ -57,7 +58,9 @@ export function RsvpForm({ action, siteKey, frame, meeting, contact }: RsvpFormP
   const turnstile = useRef<TurnstileHandle>(null);
   const thanksRef = useRef<HTMLDivElement>(null);
 
-  const errors: FieldErrors<RsvpField> = clientErrors ?? (state.status === "error" ? state.fieldErrors : {});
+  // A field's error goes away as soon as the visitor edits it.
+  const edits = useEditedFields<RsvpField>();
+  const errors: FieldErrors<RsvpField> = edits.visible(clientErrors ?? (state.status === "error" ? state.fieldErrors : {}));
 
   useEffect(() => {
     if (state.status === "success") thanksRef.current?.focus();
@@ -69,6 +72,7 @@ export function RsvpForm({ action, siteKey, frame, meeting, contact }: RsvpFormP
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    edits.reset();
     if (pending) return;
     const formData = new FormData(event.currentTarget);
     const raw = Object.fromEntries([...formData.entries()].map(([k, v]) => [k, String(v)]));
@@ -117,7 +121,7 @@ export function RsvpForm({ action, siteKey, frame, meeting, contact }: RsvpFormP
 
   return (
     <FormPanel {...frame}>
-      <form ref={formRef} aria-label="RSVP" noValidate onSubmit={onSubmit} className="relative space-y-6">
+      <form ref={formRef} aria-label="RSVP" noValidate onSubmit={onSubmit} onChange={edits.onEdit} className="relative space-y-6">
         {formMessage && (
           <FormAlert message={formMessage}>
             {formMessage === MESSAGES.generic && (

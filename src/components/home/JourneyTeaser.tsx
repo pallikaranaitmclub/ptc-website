@@ -11,9 +11,10 @@ export function JourneyTeaser({ data }: { data: HomeData }) {
       </h2>
       <div className="mt-8 grid gap-8 md:grid-cols-[1fr_2fr] md:items-end md:gap-12">
         <div>
-          <p className="font-heading leading-none font-bold text-loyal-blue">
-            <span className="block text-[4rem] md:text-[6rem]">100</span>
-            <span className="mt-2 block text-h3 font-semibold md:text-h3-lg">meetings since {data.charteredMonth}</span>
+          {/* The meeting count is not confirmed, so the teaser shows the charter date, not a number of meetings. */}
+          <p className="font-heading leading-tight font-bold text-loyal-blue">
+            <span className="block text-h3 font-semibold md:text-h3-lg">Chartered</span>
+            <span className="mt-2 block text-h1 md:text-h1-lg">{data.charteredLabel}</span>
           </p>
         </div>
         <div>

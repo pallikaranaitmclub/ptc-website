@@ -32,7 +32,7 @@ function hangingFetch() {
 describe("PostgREST timeout (round 1, fix 3)", () => {
   it("is 8 seconds by default and every call carries an abort signal", async () => {
     expect(DOOR_TIMEOUT_MS).toBe(8000);
-    const fetchImpl = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => Response.json("new-id"));
+    const fetchImpl = vi.fn(async (...args: Parameters<typeof fetch>) => (args.length > 0 ? Response.json("new-id") : Response.error()));
     const backend = new SupabaseFormsBackend(URL_, ANON, { fetch: fetchImpl as unknown as typeof fetch });
     await expect(backend.submitContactMessage(contactArgs)).resolves.toBe("new-id");
     const init = fetchImpl.mock.calls[0][1];

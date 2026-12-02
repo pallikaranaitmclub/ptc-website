@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { cacheLife } from "next/cache";
 import Link from "next/link";
 import { FormNotAvailable } from "@/components/forms/FormNotAvailable";
+import { FormPanel, type FormFrame } from "@/components/forms/FormPanel";
 import { GuestbookForm } from "@/components/forms/GuestbookForm";
 import { WishList } from "@/components/guestbook/WishList";
 import { Container, Eyebrow, Section } from "@/components/ui/Section";
@@ -19,7 +20,7 @@ export const instant = false;
 
 const title = "Guestbook";
 const description =
-  "Leave a wish for the 100th meeting of Pallikaranai Toastmasters Club in Chennai, and read the wishes of members, guests and friends.";
+  "Leave a wish for the 100th Milestone Meeting of Pallikaranai Toastmasters Club in Chennai, and read the wishes of members, guests and friends.";
 
 export const metadata: Metadata = pageMetadata({ title, description, path: "/guestbook" });
 
@@ -30,6 +31,8 @@ async function cachedWishPage(page: number): Promise<WishPage | null> {
 }
 
 const linkClass = "font-semibold text-loyal-blue underline underline-offset-4 hover:no-underline";
+
+const WISH_FRAME: FormFrame = { headingId: "wish-form-title", heading: "Leave a wish" };
 
 export default async function GuestbookPage({ searchParams }: PageProps<"/guestbook">) {
   const page = parseWishPage((await searchParams).page);
@@ -46,7 +49,7 @@ export default async function GuestbookPage({ searchParams }: PageProps<"/guestb
             Guestbook
           </h1>
           <p className="mt-6 max-w-2xl text-body md:text-h3-lg md:leading-normal">
-            Wishes for the club&rsquo;s 100th meeting, from members, guests and friends. Each wish appears here after a club admin
+            Wishes for our 100th Milestone Meeting, from members, guests and friends. Each wish appears here after a club admin
             approves it.
           </p>
         </Container>
@@ -58,16 +61,13 @@ export default async function GuestbookPage({ searchParams }: PageProps<"/guestb
 
       <Section id="leave-a-wish" labelledBy="wish-form-title" tone="fair">
         <div className="mx-auto max-w-2xl">
-          <h2 id="wish-form-title" className="text-h2 font-semibold text-loyal-blue md:text-h2-lg">
-            Leave a wish
-          </h2>
-          <div className="mt-8 rounded-card border border-cool-gray bg-white p-4 sm:p-8">
-            {siteKey ? (
-              <GuestbookForm action={sendWish} siteKey={siteKey} whatsappDigits={contact.phoneDigits} />
-            ) : (
+          {siteKey ? (
+            <GuestbookForm action={sendWish} siteKey={siteKey} frame={WISH_FRAME} whatsappDigits={contact.phoneDigits} />
+          ) : (
+            <FormPanel {...WISH_FRAME}>
               <FormNotAvailable whatsappHref={whatsappUrl(contact.phoneDigits, contact.whatsappMessage)} />
-            )}
-          </div>
+            </FormPanel>
+          )}
         </div>
       </Section>
 
@@ -101,7 +101,7 @@ function Wishes({ data, page }: { data: WishPage | null; page: number }) {
         <p className="font-heading text-h3 font-semibold text-loyal-blue md:text-h3-lg">Be the first to leave a wish.</p>
         <p className="mt-2">
           <a href="#leave-a-wish" className={linkClass}>
-            Write a wish for our 100th meeting
+            Write a wish for our 100th Milestone Meeting
           </a>
         </p>
       </div>

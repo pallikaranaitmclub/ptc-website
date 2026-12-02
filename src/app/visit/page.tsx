@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { pageMetadata } from "@/lib/page-metadata";
 import { cacheLife } from "next/cache";
 import { FormNotAvailable } from "@/components/forms/FormNotAvailable";
+import { FormPanel, type FormFrame } from "@/components/forms/FormPanel";
 import { VisitForm } from "@/components/forms/VisitForm";
 import { Container, Section } from "@/components/ui/Section";
 import { getSiteSettings } from "@/lib/content";
@@ -34,8 +35,23 @@ export default async function VisitPage() {
   const expectations = [
     `Please arrive by ${schedule.arriveBy}. The meeting runs ${schedule.startTime} to ${schedule.endTime} every ${schedule.weekday} (${schedule.timeZoneLabel}).`,
     "You can just watch and see how a meeting works.",
-    "You may be invited to say a few words, but you never have to.",
   ];
+  const frame: FormFrame = {
+    headingId: "register-title",
+    heading: "Tell us you are coming",
+    intro: (
+      <>
+        Questions first?{" "}
+        <a
+          href={whatsappUrl(contact.phoneDigits, contact.whatsappMessage)}
+          className="font-semibold text-loyal-blue underline underline-offset-4 hover:no-underline"
+        >
+          Message {contact.name} on WhatsApp
+        </a>
+        .
+      </>
+    ),
+  };
 
   return (
     <>
@@ -48,8 +64,7 @@ export default async function VisitPage() {
             Visit as a guest
           </h1>
           <p className="mt-6 max-w-2xl text-body md:text-h3-lg md:leading-normal">
-            Toastmasters Pallikaranai is a friendly public speaking club in Chennai, and guests are always welcome. Here is what to
-            expect on your first visit.
+            {club.name} is a public speaking club in Chennai. Guests are welcome every {schedule.weekday}.
           </p>
         </Container>
       </section>
@@ -92,40 +107,28 @@ export default async function VisitPage() {
 
       <Section labelledBy="register-title" tone="fair">
         <div className="mx-auto max-w-2xl">
-          <h2 id="register-title" className="text-h2 font-semibold text-loyal-blue md:text-h2-lg">
-            Tell us you are coming
-          </h2>
-          <p className="mt-4 text-ink-soft">
-            It only takes a minute. Questions first?{" "}
-            <a
-              href={whatsappUrl(contact.phoneDigits, contact.whatsappMessage)}
-              className="font-semibold text-loyal-blue underline underline-offset-4 hover:no-underline"
-            >
-              Message {contact.name} on WhatsApp
-            </a>
-            .
-          </p>
-          <div className="mt-8 rounded-card border border-cool-gray bg-white p-4 sm:p-8">
-            {siteKey ? (
-              <VisitForm
-                action={registerGuest}
-                siteKey={siteKey}
-                initialDates={dates}
-                club={{
-                  name: club.name,
-                  startTime: schedule.startTime,
-                  endTime: schedule.endTime,
-                  arriveBy: schedule.arriveBy,
-                  timeZoneLabel: schedule.timeZoneLabel,
-                  venueName: venue.name,
-                  address,
-                  whatsappDigits: contact.phoneDigits,
-                }}
-              />
-            ) : (
+          {siteKey ? (
+            <VisitForm
+              action={registerGuest}
+              siteKey={siteKey}
+              frame={frame}
+              initialDates={dates}
+              club={{
+                name: club.name,
+                startTime: schedule.startTime,
+                endTime: schedule.endTime,
+                arriveBy: schedule.arriveBy,
+                timeZoneLabel: schedule.timeZoneLabel,
+                venueName: venue.name,
+                address,
+                whatsappDigits: contact.phoneDigits,
+              }}
+            />
+          ) : (
+            <FormPanel {...frame}>
               <FormNotAvailable whatsappHref={whatsappUrl(contact.phoneDigits, contact.whatsappMessage)} />
-            )}
-          </div>
+            </FormPanel>
+          )}
         </div>
       </Section>
     </>

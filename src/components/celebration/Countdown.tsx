@@ -4,6 +4,9 @@ import { useSyncExternalStore } from "react";
 import { countdownAt, minuteIndex, type Countdown as CountdownValue } from "@/lib/celebration/state";
 import { prefersReducedMotion, subscribeMinute, subscribeReducedMotion } from "./clock";
 
+/** No updates: under reduced motion the value is read once, when the countdown appears. */
+const subscribeNever = () => () => {};
+
 const UNITS = [
   ["days", "day", "days"],
   ["hours", "hour", "hours"],
@@ -12,7 +15,7 @@ const UNITS = [
 
 type Props = {
   startsAt: string;
-  /** The value the server rendered, shown first and kept under reduced motion. */
+  /** The value the server rendered, shown until the browser has its own clock. */
   server: CountdownValue;
   labelledBy: string;
 };
@@ -20,17 +23,17 @@ type Props = {
 /**
  * Days, hours and minutes to the start. The server's value is in the HTML, so
  * nothing moves on load (fixed-size tiles, tabular digits). In the browser it
- * follows the visitor's clock and ticks once a minute, unless the visitor
- * prefers reduced motion: then it keeps the server's value.
+ * follows the visitor's clock and ticks once a minute. If the visitor prefers
+ * reduced motion it is worked out once from their clock and then stays still.
  */
 export function Countdown({ startsAt, server, labelledBy }: Props) {
   const reduced = useSyncExternalStore(subscribeReducedMotion, prefersReducedMotion, () => true);
   const minute = useSyncExternalStore(
-    subscribeMinute,
+    reduced ? subscribeNever : subscribeMinute,
     () => minuteIndex(Date.now()),
     () => null,
   );
-  const value = reduced || minute === null ? server : countdownAt(minute * 60_000, Date.parse(startsAt));
+  const value = minute === null ? server : countdownAt(minute * 60_000, Date.parse(startsAt));
   return (
     <div role="timer" aria-labelledby={labelledBy} className="grid max-w-md grid-cols-3 gap-3">
       {UNITS.map(([key, one, many]) => (

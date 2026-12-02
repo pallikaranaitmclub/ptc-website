@@ -12,6 +12,7 @@ import {
 import { HONEYPOT_FIELD, MESSAGES, type FieldErrors } from "@/lib/forms/fields";
 import { whatsappUrl } from "@/lib/links";
 import { FormAlert, Honeypot, SelectField, SubmitButton, TextAreaField, TextField } from "./Fields";
+import { useEditedFields } from "./useEditedFields";
 import { FormPanel, thanksHeadingProps, type FormFrame } from "./FormPanel";
 import { Turnstile, type TurnstileHandle } from "./Turnstile";
 
@@ -44,7 +45,9 @@ export function GuestbookForm({ action, siteKey, frame, whatsappDigits }: Guestb
   const turnstile = useRef<TurnstileHandle>(null);
   const thanksRef = useRef<HTMLDivElement>(null);
 
-  const errors: FieldErrors<GuestbookField> = clientErrors ?? (state.status === "error" ? state.fieldErrors : {});
+  // A field's error goes away as soon as the visitor edits it.
+  const edits = useEditedFields<GuestbookField>();
+  const errors: FieldErrors<GuestbookField> = edits.visible(clientErrors ?? (state.status === "error" ? state.fieldErrors : {}));
 
   useEffect(() => {
     if (state.status === "success") thanksRef.current?.focus();
@@ -56,6 +59,7 @@ export function GuestbookForm({ action, siteKey, frame, whatsappDigits }: Guestb
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    edits.reset();
     if (pending) return;
     const formData = new FormData(event.currentTarget);
     const raw = Object.fromEntries([...formData.entries()].map(([k, v]) => [k, String(v)]));
@@ -92,13 +96,13 @@ export function GuestbookForm({ action, siteKey, frame, whatsappDigits }: Guestb
 
   return (
     <FormPanel {...frame}>
-      <form ref={formRef} aria-label="Leave a wish" noValidate onSubmit={onSubmit} className="relative space-y-6">
+      <form ref={formRef} aria-label="Leave a wish" noValidate onSubmit={onSubmit} onChange={edits.onEdit} className="relative space-y-6">
         {formMessage && (
           <FormAlert message={formMessage}>
             {formMessage === MESSAGES.generic && (
               <a
                 className="mt-2 inline-flex min-h-11 items-center font-semibold text-loyal-blue underline underline-offset-4"
-                href={whatsappUrl(whatsappDigits, "Hi, I would like to send the club a wish for its 100th meeting.")}
+                href={whatsappUrl(whatsappDigits, "Hi, I would like to send the club a wish for the 100th Milestone Meeting.")}
               >
                 Message us on WhatsApp
               </a>
@@ -122,7 +126,7 @@ export function GuestbookForm({ action, siteKey, frame, whatsappDigits }: Guestb
           }
         />
         <p className="text-small text-ink-soft">
-          We only ask for your name and your wish, never a phone number or email.{" "}
+          We ask for your name, your wish and, if you like, how you know the club. Never a phone number or email.{" "}
           <Link href="/privacy" className="font-semibold text-loyal-blue underline underline-offset-4 hover:no-underline">
             Read our privacy note
           </Link>

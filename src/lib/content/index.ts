@@ -4,6 +4,9 @@
  */
 import { celebration, homeTestimonials, meetings, siteSettings } from "@/content/seed";
 import { parseIsoUtc } from "@/lib/datetime";
+import { formLog } from "@/lib/forms/log";
+import { publicReader } from "@/lib/forms/reader";
+import { celebrationFromReader } from "./celebration";
 import type { Celebration, Meeting, SiteSettings, Testimonials } from "./types";
 
 export type { Celebration, Meeting, SiteSettings, Testimonial, Testimonials } from "./types";
@@ -28,6 +31,11 @@ export async function getHomeTestimonials(): Promise<Testimonials> {
   return homeTestimonials;
 }
 
+/**
+ * The milestone meeting from the database (public_celebration), else the seed.
+ * Pages cache this ("use cache"); the RSVP action reads it per request, so the
+ * number it sends is the one the database holds, never one from the request.
+ */
 export async function getCelebration(): Promise<Celebration> {
-  return celebration;
+  return celebrationFromReader(publicReader(), celebration, formLog);
 }
