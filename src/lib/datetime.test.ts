@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { formatInIndia } from "./datetime";
+import { formatCalendarDate, formatInIndia } from "./datetime";
 
 const ORIGINAL_TZ = process.env.TZ;
 
@@ -34,5 +34,20 @@ describe("formatInIndia (AC7)", () => {
   it("rejects a string that is not an ISO UTC instant", () => {
     expect(() => formatInIndia("6 Dec 2026", "date")).toThrow(/ISO/);
     expect(() => formatInIndia("2026-12-06T16:00:00", "date")).toThrow(/ISO/);
+  });
+});
+
+describe("formatCalendarDate", () => {
+  for (const tz of ["UTC", "America/Los_Angeles", "Pacific/Kiritimati"]) {
+    it(`formats a YYYY-MM-DD date the same way in ${tz}`, () => {
+      process.env.TZ = tz;
+      expect(formatCalendarDate("2026-12-13")).toBe("Sunday, 13 December 2026");
+      expect(formatCalendarDate("2024-10-01", "monthYear")).toBe("October 2024");
+      expect(formatCalendarDate("2024-10-01", "dayMonthYear")).toBe("1 October 2024");
+    });
+  }
+
+  it("rejects a value that is not YYYY-MM-DD", () => {
+    expect(() => formatCalendarDate("13 Dec 2026")).toThrow(/YYYY-MM-DD/);
   });
 });
