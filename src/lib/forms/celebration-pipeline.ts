@@ -48,7 +48,7 @@ export async function runRsvp(raw: Raw, deps: PipelineDeps<DoorsBackend>, meetin
   try {
     await runtime.backend.submitRsvp({
       p_gate_secret: runtime.config.gateSecret,
-      p_ip_hash: hashIp(deps.ip ?? "unknown", runtime.config.ipHashSalt),
+      p_ip_hash: hashIp(g.ip, runtime.config.ipHashSalt),
       p_meeting_number: meetingNumber,
       p_full_name: input.full_name,
       p_phone: input.phone,
@@ -87,7 +87,7 @@ export async function runGuestbookEntry(raw: Raw, deps: PipelineDeps<DoorsBacken
   try {
     await runtime.backend.submitGuestbookEntry({
       p_gate_secret: runtime.config.gateSecret,
-      p_ip_hash: hashIp(deps.ip ?? "unknown", runtime.config.ipHashSalt),
+      p_ip_hash: hashIp(g.ip, runtime.config.ipHashSalt),
       p_display_name: input.display_name,
       p_message: input.message,
       p_relation: input.relation,

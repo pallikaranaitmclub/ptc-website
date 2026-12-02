@@ -25,7 +25,24 @@ import {
 
 type RpcError = { code?: string; message?: string; details?: string | null } | null;
 
+/** Every PostgREST call gives up after this long; the visitor then sees the generic message. */
+export const DOOR_TIMEOUT_MS = 8000;
+
+/**
+ * fetch with a deadline. supabase-js passes its own signal only when asked
+ * to, so both are honoured when present.
+ */
+export function fetchWithTimeout(ms: number, base: typeof fetch = fetch): typeof fetch {
+  return (input, init) => {
+    const deadline = AbortSignal.timeout(ms);
+    const signal = init?.signal ? AbortSignal.any([init.signal, deadline]) : deadline;
+    return base(input, { ...init, signal });
+  };
+}
+
 export function toDoorError(error: RpcError): DoorError {
+  // postgrest-js reports a failed fetch as "<error name>: <message>" with no code.
+  if (!error?.code && /^(TimeoutError|AbortError)\b/.test(error?.message ?? "")) return new DoorError("UNKNOWN", "timeout");
   const code = error?.code;
   const known: DoorErrorCode = code === "PT400" || code === "PT403" || code === "PT429" ? code : "UNKNOWN";
   if (known === "UNKNOWN") return new DoorError("UNKNOWN", "unexpected");
@@ -35,9 +52,11 @@ export function toDoorError(error: RpcError): DoorError {
 export class SupabaseFormsBackend implements DoorsBackend {
   private readonly client: SupabaseClient;
 
-  constructor(url: string, anonKey: string) {
+  constructor(url: string, anonKey: string, options: { fetch?: typeof fetch; timeoutMs?: number } = {}) {
     this.client = createClient(url, anonKey, {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      // A hanging database must not hold a visitor's request open.
+      global: { fetch: fetchWithTimeout(options.timeoutMs ?? DOOR_TIMEOUT_MS, options.fetch ?? fetch) },
     });
   }
 

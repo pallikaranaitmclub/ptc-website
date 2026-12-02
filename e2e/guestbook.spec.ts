@@ -13,7 +13,7 @@ import {
   REJECTED_WISH,
   TAMIL_WISH,
 } from "./celebration-seed";
-import { FAILING_TURNSTILE_PORT, ipHash, readStore, uniqueName, useUniqueIp, waitForTurnstile } from "./forms-helpers";
+import { FAILING_TURNSTILE_PORT, ipHash, readStore, TEST_IP_HEADER, uniqueName, useUniqueIp, waitForTurnstile } from "./forms-helpers";
 
 const SITE = "http://localhost:3000";
 const EMPTY = `http://localhost:${FAILING_TURNSTILE_PORT}`; // this server has no wishes
@@ -51,11 +51,15 @@ test.describe("guestbook", () => {
     const message = `Happy 100th! ${name}`;
     await page.goto("/guestbook");
     await expect(page.locator("h1")).toHaveText("Guestbook");
+    await expect(page.getByRole("heading", { name: "Leave a wish", exact: true })).toBeVisible();
+    await expect(page.locator('[data-action="guestbook"]')).toHaveCount(1); // round 1, fix 4
     await fillWish(page, name, message, "Former member");
     await submitWish(page);
     const thanks = page.getByRole("status");
     await expect(thanks).toContainText("Thank you, Arul. Your wish will appear here once a club admin approves it.");
     await expect(thanks).toBeFocused();
+    // Round 1, fix 9: no form heading left above the thank-you.
+    await expect(page.getByRole("heading", { name: "Leave a wish", exact: true })).toHaveCount(0);
     expect(await seriousAxe(page)).toEqual([]);
 
     const rows = readStore().guestbook_entries.filter((r) => r.display_name === name);
@@ -120,7 +124,7 @@ test.describe("guestbook", () => {
 
   test("H5 31st wish from one IP within 10 minutes is refused", async ({ page }) => {
     // On the fixed-clock server this IP has already sent 30 wishes in the last 10 minutes.
-    await page.setExtraHTTPHeaders({ "x-forwarded-for": BUSY_IP });
+    await page.setExtraHTTPHeaders({ [TEST_IP_HEADER]: BUSY_IP });
     const name = uniqueName("Busy");
     await page.goto(`http://localhost:${BEFORE_PORT}/guestbook`);
     await fillWish(page, name, "One wish too many");

@@ -53,6 +53,8 @@ type TextFieldProps = {
   error?: string;
   hint?: ReactNode;
   optional?: boolean;
+  /** Not required on its own and not marked "(optional)": a shared rule above says what is needed. */
+  ruleBound?: boolean;
   type?: "text" | "tel" | "email";
   autoComplete?: string;
   inputMode?: "text" | "tel" | "email";
@@ -62,7 +64,20 @@ type TextFieldProps = {
   invalid?: boolean;
 };
 
-export function TextField({ id, name, label, error, hint, optional, type = "text", autoComplete, inputMode, describedByExtra, invalid }: TextFieldProps) {
+export function TextField({
+  id,
+  name,
+  label,
+  error,
+  hint,
+  optional,
+  ruleBound,
+  type = "text",
+  autoComplete,
+  inputMode,
+  describedByExtra,
+  invalid,
+}: TextFieldProps) {
   const hintId = hint ? `${id}-hint` : undefined;
   const errorId = `${id}-error`;
   return (
@@ -79,7 +94,7 @@ export function TextField({ id, name, label, error, hint, optional, type = "text
         type={type}
         autoComplete={autoComplete}
         inputMode={inputMode}
-        aria-required={optional ? undefined : true}
+        aria-required={optional || ruleBound ? undefined : true}
         aria-invalid={error || invalid ? true : undefined}
         aria-describedby={describedBy(hintId, describedByExtra, error && errorId)}
         className={`mt-2 ${inputBase} ${inputBorder}`}

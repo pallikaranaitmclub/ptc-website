@@ -13,11 +13,14 @@ import {
 } from "@/lib/forms/fields";
 import { whatsappUrl } from "@/lib/links";
 import { CheckboxField, ErrorIcon, FormAlert, Honeypot, SubmitButton, TextAreaField, TextField } from "./Fields";
+import { FormPanel, thanksHeadingProps, type FormFrame } from "./FormPanel";
 import { Turnstile, type TurnstileHandle } from "./Turnstile";
 
 export type ContactFormProps = {
   action: (state: ContactFormState, formData: FormData) => Promise<ContactFormState>;
   siteKey: string;
+  /** Heading above the form, hidden after a successful send. */
+  frame: FormFrame;
   contactName: string;
   whatsappDigits: string;
   whatsappMessage: string;
@@ -38,7 +41,7 @@ function focusFirstError(form: HTMLFormElement | null, errors: FieldErrors<Conta
   if (form && first) form.querySelector<HTMLElement>(`#${FIELD_INPUT[first]}`)?.focus();
 }
 
-export function ContactForm({ action, siteKey, contactName, whatsappDigits, whatsappMessage }: ContactFormProps) {
+export function ContactForm({ action, siteKey, frame, contactName, whatsappDigits, whatsappMessage }: ContactFormProps) {
   const [state, dispatch, pending] = useActionState(action, { status: "idle" });
   const [clientErrors, setClientErrors] = useState<FieldErrors<ContactField> | null>(null);
   const [notReady, setNotReady] = useState(false);
@@ -80,9 +83,11 @@ export function ContactForm({ action, siteKey, contactName, whatsappDigits, what
 
   if (state.status === "success") {
     return (
-      <div ref={thanksRef} role="status" tabIndex={-1}>
-        <h3 className="text-h3 font-semibold text-loyal-blue md:text-h3-lg">Thank you. {contactName} will get back to you soon.</h3>
-      </div>
+      <FormPanel {...frame} done>
+        <div ref={thanksRef} role="status" tabIndex={-1}>
+          <h2 {...thanksHeadingProps(frame)}>Thank you. {contactName} will get back to you soon.</h2>
+        </div>
+      </FormPanel>
     );
   }
 
@@ -97,76 +102,78 @@ export function ContactForm({ action, siteKey, contactName, whatsappDigits, what
   const ruleError = errors.phone_or_email;
 
   return (
-    <form ref={formRef} aria-label="Contact message" noValidate onSubmit={onSubmit} className="relative space-y-6">
-      {formMessage && (
-        <FormAlert message={formMessage}>
-          {formMessage === MESSAGES.generic && (
-            <a
-              className="mt-2 inline-flex min-h-11 items-center font-semibold text-loyal-blue underline underline-offset-4"
-              href={whatsappUrl(whatsappDigits, whatsappMessage)}
-            >
-              Message us on WhatsApp
-            </a>
-          )}
-        </FormAlert>
-      )}
-      <TextField id="contact-name" name="full_name" label="Your name" autoComplete="name" error={errors.full_name} />
-      <div className="space-y-6">
-        <p id="contact-rule" className={ruleError ? "flex gap-2 font-semibold text-true-maroon" : "text-ink-soft"}>
-          {ruleError && <ErrorIcon />}
-          <span>
-            {ruleError ? <span className="sr-only">Error: </span> : null}
-            {ruleError ?? "Please give a phone number or an email address (or both), so we can reply."}
-          </span>
-        </p>
-        <TextField
-          id="contact-phone"
-          name="phone"
-          label="Mobile number"
-          type="tel"
-          inputMode="tel"
-          autoComplete="tel"
-          optional
-          describedByExtra={ruleError ? "contact-rule" : undefined}
-          invalid={Boolean(ruleError)}
-          error={errors.phone}
-        />
-        <TextField
-          id="contact-email"
-          name="email"
-          label="Email"
-          type="email"
-          inputMode="email"
-          autoComplete="email"
-          optional
-          describedByExtra={ruleError ? "contact-rule" : undefined}
-          invalid={Boolean(ruleError)}
-          error={errors.email}
-        />
-      </div>
-      <TextAreaField
-        id="contact-message"
-        name="message"
-        label="Message"
-        error={errors.message}
-        counterId="contact-message-count"
-        onInput={setCount}
-        counter={
-          <p id="contact-message-count" className={`mt-2 text-small ${over > 0 ? "font-semibold text-true-maroon" : "text-ink-soft"}`}>
-            {count} of {LIMITS.message} characters
-            {over > 0 && `. Please remove ${over}.`}
+    <FormPanel {...frame}>
+      <form ref={formRef} aria-label="Contact message" noValidate onSubmit={onSubmit} className="relative space-y-6">
+        {formMessage && (
+          <FormAlert message={formMessage}>
+            {formMessage === MESSAGES.generic && (
+              <a
+                className="mt-2 inline-flex min-h-11 items-center font-semibold text-loyal-blue underline underline-offset-4"
+                href={whatsappUrl(whatsappDigits, whatsappMessage)}
+              >
+                Message us on WhatsApp
+              </a>
+            )}
+          </FormAlert>
+        )}
+        <TextField id="contact-name" name="full_name" label="Your name" autoComplete="name" error={errors.full_name} />
+        <div className="space-y-6">
+          <p id="contact-rule" className={ruleError ? "flex gap-2 font-semibold text-true-maroon" : "text-ink-soft"}>
+            {ruleError && <ErrorIcon />}
+            <span>
+              {ruleError ? <span className="sr-only">Error: </span> : null}
+              {ruleError ?? "Give us a mobile number or an email, or both, so we can reply."}
+            </span>
           </p>
-        }
-      />
-      <CheckboxField id="contact-consent" name="consent" error={errors.consent}>
-        I agree that the club may contact me about my message.{" "}
-        <Link href="/privacy" className="font-semibold text-loyal-blue underline underline-offset-4 hover:no-underline">
-          See how we use your details.
-        </Link>
-      </CheckboxField>
-      <Honeypot name={HONEYPOT_FIELD} />
-      <Turnstile ref={turnstile} siteKey={siteKey} action="contact_message" formRef={formRef} />
-      <SubmitButton pending={pending}>Send message</SubmitButton>
-    </form>
+          <TextField
+            id="contact-phone"
+            name="phone"
+            label="Mobile number"
+            type="tel"
+            inputMode="tel"
+            autoComplete="tel"
+            ruleBound
+            describedByExtra="contact-rule"
+            invalid={Boolean(ruleError)}
+            error={errors.phone}
+          />
+          <TextField
+            id="contact-email"
+            name="email"
+            label="Email"
+            type="email"
+            inputMode="email"
+            autoComplete="email"
+            ruleBound
+            describedByExtra="contact-rule"
+            invalid={Boolean(ruleError)}
+            error={errors.email}
+          />
+        </div>
+        <TextAreaField
+          id="contact-message"
+          name="message"
+          label="Message"
+          error={errors.message}
+          counterId="contact-message-count"
+          onInput={setCount}
+          counter={
+            <p id="contact-message-count" className={`mt-2 text-small ${over > 0 ? "font-semibold text-true-maroon" : "text-ink-soft"}`}>
+              {count} of {LIMITS.message} characters
+              {over > 0 && `. Please remove ${over}.`}
+            </p>
+          }
+        />
+        <CheckboxField id="contact-consent" name="consent" error={errors.consent}>
+          I agree that the club may contact me about my message.{" "}
+          <Link href="/privacy" className="font-semibold text-loyal-blue underline underline-offset-4 hover:no-underline">
+            See how we use your details.
+          </Link>
+        </CheckboxField>
+        <Honeypot name={HONEYPOT_FIELD} />
+        <Turnstile ref={turnstile} siteKey={siteKey} action="contact" formRef={formRef} />
+        <SubmitButton pending={pending}>Send message</SubmitButton>
+      </form>
+    </FormPanel>
   );
 }

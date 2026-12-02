@@ -12,11 +12,14 @@ import {
 import { HONEYPOT_FIELD, MESSAGES, type FieldErrors } from "@/lib/forms/fields";
 import { whatsappUrl } from "@/lib/links";
 import { FormAlert, Honeypot, SelectField, SubmitButton, TextAreaField, TextField } from "./Fields";
+import { FormPanel, thanksHeadingProps, type FormFrame } from "./FormPanel";
 import { Turnstile, type TurnstileHandle } from "./Turnstile";
 
 export type GuestbookFormProps = {
   action: (state: GuestbookFormState, formData: FormData) => Promise<GuestbookFormState>;
   siteKey: string;
+  /** Heading above the form, hidden after a successful send. */
+  frame: FormFrame;
   whatsappDigits: string;
 };
 
@@ -32,7 +35,7 @@ function focusFirstError(form: HTMLFormElement | null, errors: FieldErrors<Guest
   if (form && first) form.querySelector<HTMLElement>(`#${FIELD_INPUT[first]}`)?.focus();
 }
 
-export function GuestbookForm({ action, siteKey, whatsappDigits }: GuestbookFormProps) {
+export function GuestbookForm({ action, siteKey, frame, whatsappDigits }: GuestbookFormProps) {
   const [state, dispatch, pending] = useActionState(action, { status: "idle" });
   const [clientErrors, setClientErrors] = useState<FieldErrors<GuestbookField> | null>(null);
   const [notReady, setNotReady] = useState(false);
@@ -74,11 +77,13 @@ export function GuestbookForm({ action, siteKey, whatsappDigits }: GuestbookForm
 
   if (state.status === "success") {
     return (
-      <div ref={thanksRef} role="status" tabIndex={-1} className="space-y-3">
-        <h3 className="text-h3 font-semibold text-loyal-blue md:text-h3-lg">
-          Thank you, {state.firstName}. Your wish will appear here once a club admin approves it.
-        </h3>
-      </div>
+      <FormPanel {...frame} done>
+        <div ref={thanksRef} role="status" tabIndex={-1} className="space-y-3">
+          <h2 {...thanksHeadingProps(frame)}>
+            Thank you, {state.firstName}. Your wish will appear here once a club admin approves it.
+          </h2>
+        </div>
+      </FormPanel>
     );
   }
 
@@ -86,45 +91,47 @@ export function GuestbookForm({ action, siteKey, whatsappDigits }: GuestbookForm
   const over = count - GUESTBOOK_LIMITS.message;
 
   return (
-    <form ref={formRef} aria-label="Leave a wish" noValidate onSubmit={onSubmit} className="relative space-y-6">
-      {formMessage && (
-        <FormAlert message={formMessage}>
-          {formMessage === MESSAGES.generic && (
-            <a
-              className="mt-2 inline-flex min-h-11 items-center font-semibold text-loyal-blue underline underline-offset-4"
-              href={whatsappUrl(whatsappDigits, "Hi, I would like to send the club a wish for its 100th meeting.")}
-            >
-              Message us on WhatsApp
-            </a>
-          )}
-        </FormAlert>
-      )}
-      <TextField id="wish-name" name="display_name" label="Your name" autoComplete="name" error={errors.display_name} />
-      <SelectField id="wish-relation" name="relation" label="You are" options={RELATION_OPTIONS} optional error={errors.relation} />
-      <TextAreaField
-        id="wish-message"
-        name="message"
-        label="Your wish"
-        error={errors.message}
-        counterId="wish-message-count"
-        onInput={setCount}
-        counter={
-          <p id="wish-message-count" className={`mt-2 text-small ${over > 0 ? "font-semibold text-true-maroon" : "text-ink-soft"}`}>
-            {count} of {GUESTBOOK_LIMITS.message} characters
-            {over > 0 && `. Please remove ${over}.`}
-          </p>
-        }
-      />
-      <p className="text-small text-ink-soft">
-        We only ask for your name and your wish, never a phone number or email.{" "}
-        <Link href="/privacy" className="font-semibold text-loyal-blue underline underline-offset-4 hover:no-underline">
-          Read our privacy note
-        </Link>
-        .
-      </p>
-      <Honeypot name={HONEYPOT_FIELD} />
-      <Turnstile ref={turnstile} siteKey={siteKey} action="guestbook" formRef={formRef} />
-      <SubmitButton pending={pending}>Send my wish</SubmitButton>
-    </form>
+    <FormPanel {...frame}>
+      <form ref={formRef} aria-label="Leave a wish" noValidate onSubmit={onSubmit} className="relative space-y-6">
+        {formMessage && (
+          <FormAlert message={formMessage}>
+            {formMessage === MESSAGES.generic && (
+              <a
+                className="mt-2 inline-flex min-h-11 items-center font-semibold text-loyal-blue underline underline-offset-4"
+                href={whatsappUrl(whatsappDigits, "Hi, I would like to send the club a wish for its 100th meeting.")}
+              >
+                Message us on WhatsApp
+              </a>
+            )}
+          </FormAlert>
+        )}
+        <TextField id="wish-name" name="display_name" label="Your name" autoComplete="name" error={errors.display_name} />
+        <SelectField id="wish-relation" name="relation" label="You are" options={RELATION_OPTIONS} optional error={errors.relation} />
+        <TextAreaField
+          id="wish-message"
+          name="message"
+          label="Your wish"
+          error={errors.message}
+          counterId="wish-message-count"
+          onInput={setCount}
+          counter={
+            <p id="wish-message-count" className={`mt-2 text-small ${over > 0 ? "font-semibold text-true-maroon" : "text-ink-soft"}`}>
+              {count} of {GUESTBOOK_LIMITS.message} characters
+              {over > 0 && `. Please remove ${over}.`}
+            </p>
+          }
+        />
+        <p className="text-small text-ink-soft">
+          We only ask for your name and your wish, never a phone number or email.{" "}
+          <Link href="/privacy" className="font-semibold text-loyal-blue underline underline-offset-4 hover:no-underline">
+            Read our privacy note
+          </Link>
+          .
+        </p>
+        <Honeypot name={HONEYPOT_FIELD} />
+        <Turnstile ref={turnstile} siteKey={siteKey} action="guestbook" formRef={formRef} />
+        <SubmitButton pending={pending}>Send my wish</SubmitButton>
+      </form>
+    </FormPanel>
   );
 }

@@ -17,7 +17,7 @@ import {
 import { hashIp } from "./ip";
 import type { FormLogger } from "./log";
 import { contactAlert, guestAlert, type MailTransport } from "./mail";
-import type { TurnstileVerifier } from "./turnstile";
+import type { TurnstileAction, TurnstileVerifier } from "./turnstile";
 import { upcomingSundays } from "./visit-dates";
 
 /**
@@ -36,10 +36,11 @@ export type FormsRuntime<B extends FormsBackend = FormsBackend> =
       mail: MailTransport | null;
       verifyTurnstile: TurnstileVerifier;
     }
-  | { ok: false; missing: string[] };
+  | { ok: false; missing: string[]; refused?: string[] };
 
 export type PipelineDeps<B extends FormsBackend = FormsBackend> = {
   runtime: FormsRuntime<B>;
+  /** The trusted visitor IP (see ip.ts). null means none was found: the form refuses. */
   ip: string | null;
   now: Date;
   log: FormLogger;
@@ -54,21 +55,36 @@ export function generic<F extends string>(): { status: "error"; message: string;
   return { status: "error", message: MESSAGES.generic, fieldErrors: {} };
 }
 
+export type FormName = "guest_registration" | "contact_message" | "rsvp" | "guestbook";
+
+/** The Turnstile action each form's widget is rendered with (data-action). */
+export const TURNSTILE_ACTIONS: Record<FormName, TurnstileAction> = {
+  guest_registration: "visit",
+  contact_message: "contact",
+  rsvp: "rsvp",
+  guestbook: "guestbook",
+};
+
 type Gate<B extends FormsBackend> =
-  | { pass: true; runtime: Extract<FormsRuntime<B>, { ok: true }> }
+  | { pass: true; runtime: Extract<FormsRuntime<B>, { ok: true }>; ip: string }
   | { pass: false; result: { status: "error"; message: string; fieldErrors: FieldErrors<never> } }
   | { pass: "honeypot" };
 
-/** Settings, Turnstile and honeypot: the steps every form shares. */
-export async function gate<B extends FormsBackend>(form: string, raw: Raw, deps: PipelineDeps<B>): Promise<Gate<B>> {
+/** Settings, trusted IP, Turnstile and honeypot: the steps every form shares. */
+export async function gate<B extends FormsBackend>(form: FormName, raw: Raw, deps: PipelineDeps<B>): Promise<Gate<B>> {
   const { runtime, ip, log } = deps;
   if (!runtime.ok) {
-    log("error", "form_unavailable", { form, missing: runtime.missing });
+    log("error", "form_unavailable", { form, missing: runtime.missing, refused: runtime.refused });
+    return { pass: false, result: generic<never>() };
+  }
+  if (!ip) {
+    // No trusted IP: refuse rather than put every visitor in one rate-limit bucket.
+    log("error", "client_ip_missing", { form });
     return { pass: false, result: generic<never>() };
   }
   let human = false;
   try {
-    human = await runtime.verifyTurnstile(raw[TURNSTILE_FIELD] ?? "", ip);
+    human = await runtime.verifyTurnstile(raw[TURNSTILE_FIELD] ?? "", ip, TURNSTILE_ACTIONS[form]);
   } catch {
     log("warn", "turnstile_unreachable", { form });
   }
@@ -80,7 +96,7 @@ export async function gate<B extends FormsBackend>(form: string, raw: Raw, deps:
     log("info", "honeypot", { form });
     return { pass: "honeypot" };
   }
-  return { pass: true, runtime };
+  return { pass: true, runtime, ip };
 }
 
 /** Map a door error to what the visitor sees. Raw database text is never shown. */
@@ -164,7 +180,7 @@ export async function runGuestRegistration(raw: Raw, deps: PipelineDeps, meeting
   const { log } = deps;
   let id: string;
   try {
-    const ipHash = hashIp(deps.ip ?? "unknown", runtime.config.ipHashSalt);
+    const ipHash = hashIp(g.ip, runtime.config.ipHashSalt);
     id = await runtime.backend.submitGuestRegistration({
       p_gate_secret: runtime.config.gateSecret,
       p_ip_hash: ipHash,
@@ -204,7 +220,7 @@ export async function runContactMessage(raw: Raw, deps: PipelineDeps): Promise<C
   const { log } = deps;
   let id: string;
   try {
-    const ipHash = hashIp(deps.ip ?? "unknown", runtime.config.ipHashSalt);
+    const ipHash = hashIp(g.ip, runtime.config.ipHashSalt);
     id = await runtime.backend.submitContactMessage({
       p_gate_secret: runtime.config.gateSecret,
       p_ip_hash: ipHash,

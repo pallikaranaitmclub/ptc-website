@@ -1,18 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { toDoorError } from "./backend/supabase";
-import { clientIp, hashIp } from "./ip";
+import { hashIp } from "./ip";
 import { contactAlert, guestAlert, RESEND_URL, resendTransport } from "./mail";
 import { SITEVERIFY_URL, turnstileVerifier } from "./turnstile";
 
-const headers = (h: Record<string, string>) => ({ get: (n: string) => h[n] ?? null });
-
-describe("client IP and hash", () => {
-  it("takes the first x-forwarded-for hop, then x-real-ip", () => {
-    expect(clientIp(headers({ "x-forwarded-for": "203.0.113.7, 10.0.0.1", "x-real-ip": "198.51.100.1" }))).toBe("203.0.113.7");
-    expect(clientIp(headers({ "x-real-ip": "198.51.100.1" }))).toBe("198.51.100.1");
-    expect(clientIp(headers({}))).toBeNull();
-  });
-
+describe("IP hash (which IP to trust is in ip.test.ts)", () => {
   it("hashes with HMAC-SHA256 as 64 hex characters", () => {
     const h = hashIp("203.0.113.7", "test-salt-not-real");
     expect(h).toMatch(/^[0-9a-f]{64}$/);
@@ -23,8 +15,8 @@ describe("client IP and hash", () => {
 
 describe("turnstile verifier", () => {
   it("posts secret, token and IP to siteverify", async () => {
-    const fetchImpl = vi.fn(async () => Response.json({ success: true }));
-    expect(await turnstileVerifier("secret", fetchImpl as unknown as typeof fetch)("tok", "203.0.113.7")).toBe(true);
+    const fetchImpl = vi.fn(async () => Response.json({ success: true, action: "visit" }));
+    expect(await turnstileVerifier("secret", fetchImpl as unknown as typeof fetch)("tok", "203.0.113.7", "visit")).toBe(true);
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe(SITEVERIFY_URL);
     const body = init.body as URLSearchParams;
@@ -36,9 +28,9 @@ describe("turnstile verifier", () => {
   it("fails on an empty token without a network call, and on success=false", async () => {
     const fetchImpl = vi.fn(async () => Response.json({ success: false }));
     const verify = turnstileVerifier("secret", fetchImpl as unknown as typeof fetch);
-    expect(await verify("", null)).toBe(false);
+    expect(await verify("", null, "visit")).toBe(false);
     expect(fetchImpl).not.toHaveBeenCalled();
-    expect(await verify("tok", null)).toBe(false);
+    expect(await verify("tok", null, "visit")).toBe(false);
   });
 });
 

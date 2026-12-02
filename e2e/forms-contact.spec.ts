@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { MESSAGES } from "../src/lib/forms/fields";
-import { ipHash, readStore, TEST_ENV, uniqueName, useUniqueIp, waitForTurnstile } from "./forms-helpers";
+import { ipHash, readStore, TEST_ENV, TEST_IP_HEADER, uniqueIp, uniqueName, useUniqueIp, waitForTurnstile } from "./forms-helpers";
 
 const axeBad = async (page: import("@playwright/test").Page) => {
   const results = await new AxeBuilder({ page }).analyze();
@@ -28,7 +28,9 @@ test.describe("contact page", () => {
     expect(new URL((await wa.getAttribute("href")) ?? "").pathname).toBe("/919159981834");
     await expect(main.getByRole("button", { name: "Show map" })).toBeVisible();
     // The either-or rule is shown before anyone submits.
-    await expect(page.getByRole("form", { name: "Contact message" })).toContainText("Please give a phone number or an email address");
+    await expect(page.getByRole("form", { name: "Contact message" })).toContainText(
+      "Give us a mobile number or an email, or both, so we can reply.",
+    );
   });
 
   test("F6 neither phone nor email: the rule is named, nothing saved", async ({ page }) => {
@@ -57,6 +59,8 @@ test.describe("contact page", () => {
     await waitForTurnstile(page);
     await page.getByRole("button", { name: "Send message" }).click();
     await expect(page.getByRole("status")).toContainText("Thank you. TM Guru R will get back to you soon.");
+    // Round 1, fix 9: no form heading left above the thank-you.
+    await expect(page.getByRole("heading", { name: "Send us a message" })).toHaveCount(0);
     const store = readStore();
     const rows = store.contact_messages.filter((r) => r.full_name === name);
     expect(rows).toHaveLength(1);
@@ -113,5 +117,44 @@ test.describe("contact page", () => {
     await page.keyboard.press("Enter");
     await expect(page.getByRole("status")).toContainText("Thank you.");
     expect(readStore().contact_messages.filter((r) => r.full_name === name)).toHaveLength(1);
+  });
+
+  test("round 1 fix 7: phone and email carry no (optional) mark, the either-or rule sits above them", async ({ page }) => {
+    await page.goto("/contact");
+    const form = page.getByRole("form", { name: "Contact message" });
+    await expect(page.getByRole("heading", { name: "Send us a message" })).toBeVisible();
+    await expect(form).not.toContainText("(optional)");
+    await expect(form.getByLabel("Mobile number", { exact: true })).toBeVisible();
+    await expect(form.getByLabel("Email", { exact: true })).toBeVisible();
+    // Neither field is required on its own; both point at the rule.
+    for (const label of ["Mobile number", "Email"]) {
+      const input = form.getByLabel(label, { exact: true });
+      await expect(input).not.toHaveAttribute("aria-required", "true");
+      await expect(input).toHaveAttribute("aria-describedby", /contact-rule/);
+    }
+    const rule = form.locator("#contact-rule");
+    await expect(rule).toHaveText("Give us a mobile number or an email, or both, so we can reply.");
+    const [ruleY, phoneY] = await Promise.all([rule.boundingBox(), form.getByLabel("Mobile number", { exact: true }).boundingBox()]);
+    expect(ruleY!.y).toBeLessThan(phoneY!.y);
+    await expect(page.locator('[data-action="contact"]')).toHaveCount(1); // round 1, fix 4
+  });
+
+  test("round 1 fix 2: a spoofed x-forwarded-for is ignored, the rate limit uses the trusted IP", async ({ page }) => {
+    const ip = uniqueIp();
+    const spoofed = uniqueIp();
+    await page.setExtraHTTPHeaders({ [TEST_IP_HEADER]: ip, "x-forwarded-for": spoofed });
+    const name = uniqueName("Spoof");
+    await page.goto("/contact");
+    const form = page.getByRole("form", { name: "Contact message" });
+    await form.getByLabel("Your name").fill(name);
+    await form.getByLabel("Email", { exact: true }).fill("spoof@example.com");
+    await form.getByLabel(/^Message/).fill("Hello");
+    await form.getByRole("checkbox").check();
+    await waitForTurnstile(page);
+    await page.getByRole("button", { name: "Send message" }).click();
+    await expect(page.getByRole("status")).toContainText("Thank you.");
+    const limits = readStore().form_rate_limits;
+    expect(limits.filter((r) => r.ip_hash === ipHash(ip))).toHaveLength(1);
+    expect(limits.filter((r) => r.ip_hash === ipHash(spoofed))).toHaveLength(0);
   });
 });

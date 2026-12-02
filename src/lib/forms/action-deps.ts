@@ -1,6 +1,6 @@
 import "server-only";
 import { headers } from "next/headers";
-import { clientIp } from "./ip";
+import { requestIp } from "./ip";
 import { formLog } from "./log";
 import type { DoorsBackend } from "./backend/types";
 import type { PipelineDeps } from "./pipeline";
@@ -17,5 +17,8 @@ export async function actionDeps(form: string): Promise<PipelineDeps<DoorsBacken
     formLog("error", "backend_refused", { form });
     runtime = { ok: false, missing: [] };
   }
-  return { runtime, ip: clientIp(h), now: new Date(), log: formLog };
+  // Only a header the host sets is trusted; without one the pipeline refuses (ip.ts).
+  const ip = requestIp(h, process.env, runtime.ok ? runtime.config.backend : null);
+  if (!ip.ok && runtime.ok) formLog("error", "client_ip_unavailable", { form, reason: ip.reason });
+  return { runtime, ip: ip.ok ? ip.ip : null, now: new Date(), log: formLog };
 }

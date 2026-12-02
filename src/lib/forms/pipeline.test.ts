@@ -7,7 +7,7 @@ import { hashIp } from "./ip";
 import type { FormLogger } from "./log";
 import type { MailTransport } from "./mail";
 import { runContactMessage, runGuestRegistration, type FormsRuntime, type PipelineDeps } from "./pipeline";
-import { buildFormsRuntime } from "./runtime";
+import { buildFormsRuntime, checkFormsAtStartup } from "./runtime";
 
 const NOW = new Date("2026-12-02T05:30:00.000Z"); // Wednesday, 11:00 AM India time
 const IP = "203.0.113.7";
@@ -25,6 +25,7 @@ const config: FormsConfig = {
   alertTo: "vpm-alerts@example.com",
   alertFrom: "website@example.com",
   fakeStoreFile: null,
+  siteHostname: null,
 };
 
 type Setup = {
@@ -34,7 +35,7 @@ type Setup = {
   logs: string[];
 };
 
-function setup(options: { human?: boolean; mail?: MailTransport | null | "fake"; backend?: FormsBackend; ip?: string } = {}): Setup {
+function setup(options: { human?: boolean; mail?: MailTransport | null | "fake"; backend?: FormsBackend; ip?: string | null } = {}): Setup {
   const store = new FakeStore();
   const verify = vi.fn(async () => options.human ?? true);
   const logs: string[] = [];
@@ -46,7 +47,7 @@ function setup(options: { human?: boolean; mail?: MailTransport | null | "fake";
     mail: options.mail === undefined || options.mail === "fake" ? new FakeMailTransport(store) : options.mail,
     verifyTurnstile: verify,
   };
-  return { store, verify, logs, deps: { runtime, ip: options.ip ?? IP, now: NOW, log } };
+  return { store, verify, logs, deps: { runtime, ip: options.ip === undefined ? IP : options.ip, now: NOW, log } };
 }
 
 const guest = {
@@ -77,7 +78,7 @@ describe("guest registration pipeline", () => {
     const { store, deps, verify, logs } = setup();
     const result = await runGuestRegistration(guest, deps, START);
     expect(result).toEqual({ status: "success", firstName: "Kavya", visitDate: "2026-12-06" });
-    expect(verify).toHaveBeenCalledWith("XXXX.DUMMY.TOKEN.XXXX", IP);
+    expect(verify).toHaveBeenCalledWith("XXXX.DUMMY.TOKEN.XXXX", IP, "visit");
 
     const { guest_registrations: rows, form_rate_limits: limits, outbox } = store.state;
     expect(rows).toHaveLength(1);
@@ -181,7 +182,7 @@ describe("guest registration pipeline", () => {
     const env = {
       FORMS_GATE_SECRET: GATE,
       IP_HASH_SALT: SALT,
-      TURNSTILE_SECRET_KEY: "1x0000000000000000000000000000000AA",
+      TURNSTILE_SECRET_KEY: "0x4AAAAAAAnot-a-real-secret",
       NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
       NEXT_PUBLIC_SUPABASE_ANON_KEY: "test-anon-key-not-real",
       ALERT_FROM_EMAIL: "website@example.com",
@@ -259,6 +260,12 @@ describe("contact pipeline (F6)", () => {
     expect(store.state.outbox[0].text).toContain("When do you meet?");
   });
 
+  it("asks Turnstile for the contact action with the trusted IP (round 1, fix 4)", async () => {
+    const { deps, verify } = setup();
+    await runContactMessage(contact, deps);
+    expect(verify).toHaveBeenCalledWith("XXXX.DUMMY.TOKEN.XXXX", IP, "contact");
+  });
+
   it("enforces 1000 characters", async () => {
     const { store, deps } = setup();
     const result = await runContactMessage({ ...contact, message: "a".repeat(1001) }, deps);
@@ -285,4 +292,57 @@ it("config fixture matches what readFormsConfig builds for the fake", () => {
     VPM_ALERT_EMAIL: "vpm-alerts@example.com",
   });
   expect(r).toEqual({ ok: true, config });
+});
+
+describe("no trusted client IP (round 1, fix 2)", () => {
+  it("refuses with the generic message before Turnstile, and saves nothing", async () => {
+    for (const run of [
+      (deps: PipelineDeps) => runGuestRegistration(guest, deps, START),
+      (deps: PipelineDeps) => runContactMessage(contact, deps),
+    ]) {
+      const { store, deps, verify, logs } = setup({ ip: null });
+      expect(await run(deps)).toEqual({ status: "error", message: MESSAGES.generic, fieldErrors: {} });
+      expect(verify).not.toHaveBeenCalled();
+      expect(store.state.guest_registrations).toHaveLength(0);
+      expect(store.state.contact_messages).toHaveLength(0);
+      expect(store.state.form_rate_limits).toHaveLength(0);
+      expect(logs.join()).toContain("client_ip_missing");
+    }
+  });
+});
+
+describe("startup checks (round 1, fixes 1 and 2)", () => {
+  const SUPABASE_ENV = {
+    FORMS_GATE_SECRET: GATE,
+    IP_HASH_SALT: SALT,
+    TURNSTILE_SECRET_KEY: "0x4AAAAAAAnot-a-real-secret",
+    NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
+    NEXT_PUBLIC_SUPABASE_ANON_KEY: "test-anon-key-not-real",
+    RESEND_API_KEY: "re_test_not_real",
+    ALERT_FROM_EMAIL: "website@example.com",
+    VPM_ALERT_EMAIL: "vpm-alerts@example.com",
+  };
+  const run = (env: Record<string, string>) => {
+    const lines: { level: string; event: string; fields?: Record<string, unknown> }[] = [];
+    checkFormsAtStartup(env, (level, event, fields) => lines.push({ level, event, fields }), buildFormsRuntime(env));
+    return lines;
+  };
+
+  it("a Turnstile test key with the real database is a startup error and the forms are off", async () => {
+    const env = { ...SUPABASE_ENV, VERCEL: "1", TURNSTILE_SECRET_KEY: "1x0000000000000000000000000000000AA" };
+    const lines = run(env);
+    expect(lines).toContainEqual({ level: "error", event: "turnstile_test_key_refused", fields: { refused: ["TURNSTILE_SECRET_KEY"] } });
+    const runtime = buildFormsRuntime(env);
+    expect(runtime.ok).toBe(false);
+    const { deps, verify } = setup();
+    const result = await runGuestRegistration(guest, { ...deps, runtime }, START);
+    expect(result).toEqual({ status: "error", message: MESSAGES.generic, fieldErrors: {} });
+    expect(verify).not.toHaveBeenCalled();
+  });
+
+  it("the real database with no trusted IP header is a startup error", () => {
+    expect(run(SUPABASE_ENV)).toContainEqual({ level: "error", event: "no_trusted_ip_header", fields: {} });
+    expect(run({ ...SUPABASE_ENV, VERCEL: "1" }).map((l) => l.event)).toEqual(["forms_ready"]);
+    expect(run({ ...SUPABASE_ENV, TRUSTED_IP_HEADER: "cf-connecting-ip" }).map((l) => l.event)).toEqual(["forms_ready"]);
+  });
 });

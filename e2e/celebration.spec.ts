@@ -183,11 +183,16 @@ test.describe("RSVP (H3, H4)", () => {
     const ip = await useUniqueIp(page);
     const name = uniqueName("Meena");
     await page.goto(`${BEFORE}/100`);
+    await expect(page.getByRole("heading", { name: "RSVP", exact: true })).toBeVisible();
+    await expect(page.locator('[data-action="rsvp"]')).toHaveCount(1); // round 1, fix 4
     await fillRsvp(page, name, "3", "Guest");
     await submitRsvp(page);
     const thanks = page.getByRole("status");
     await expect(thanks).toContainText("Thank you, Meena. We have saved 3 places for the 100th Milestone Meeting.");
     await expect(thanks).toBeFocused();
+    // Round 1, fix 9: no form heading or intro left above the thank-you.
+    await expect(page.getByRole("heading", { name: "RSVP", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("main")).not.toContainText("Tell us you are coming, and how many people are with you");
 
     const store = readStore(BEFORE_PORT);
     const rows = store.rsvps.filter((r) => r.full_name === name);

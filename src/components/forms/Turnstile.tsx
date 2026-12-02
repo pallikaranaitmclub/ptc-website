@@ -2,6 +2,7 @@
 
 import Script from "next/script";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
+import type { TurnstileAction } from "@/lib/forms/turnstile";
 
 /**
  * Cloudflare Turnstile, rendered explicitly. The script is added only on
@@ -34,7 +35,8 @@ export type TurnstileHandle = {
 
 type Props = {
   siteKey: string;
-  action: string;
+  /** Sent with the token and checked by the server (src/lib/forms/turnstile.ts). */
+  action: TurnstileAction;
   /** The form the widget belongs to; focus inside it starts loading. */
   formRef: React.RefObject<HTMLFormElement | null>;
 };
@@ -110,7 +112,7 @@ export const Turnstile = forwardRef<TurnstileHandle, Props>(function Turnstile({
           onReady={() => setReady(true)}
         />
       )}
-      <div ref={box} />
+      <div ref={box} data-action={action} />
     </>
   );
 });

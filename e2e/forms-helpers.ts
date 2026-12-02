@@ -4,8 +4,16 @@ import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
 import { emptyFakeState, type FakeState } from "../src/lib/forms/backend/fake";
 
+/**
+ * The header the browser tests use to say which visitor IP a request comes
+ * from. The server trusts it only because TRUSTED_IP_HEADER names it below;
+ * x-forwarded-for is never trusted (src/lib/forms/ip.ts).
+ */
+export const TEST_IP_HEADER = "x-ptc-test-client-ip";
+
 /** Test-only values, shared with playwright.config.ts. None of these are real secrets. */
 export const TEST_ENV = {
+  TRUSTED_IP_HEADER: TEST_IP_HEADER,
   PTC_BACKEND: "fake",
   PTC_E2E_ALLOW_FAKE_BACKEND: "1",
   PTC_E2E_ALLOW_TEST_CLOCK: "1",
@@ -34,10 +42,15 @@ export function readStore(port = 3100): FakeState {
   }
 }
 
-/** A documentation-range IPv6 address unique to this test, sent as x-forwarded-for. */
+/** A documentation-range IPv6 address unique to a test. */
+export function uniqueIp(): string {
+  return `2001:db8::${randomBytes(2).toString("hex")}:${randomBytes(2).toString("hex")}`;
+}
+
+/** Send a unique IP in the trusted test header for every request of this page. */
 export async function useUniqueIp(page: Page): Promise<string> {
-  const ip = `2001:db8::${randomBytes(2).toString("hex")}:${randomBytes(2).toString("hex")}`;
-  await page.setExtraHTTPHeaders({ "x-forwarded-for": ip });
+  const ip = uniqueIp();
+  await page.setExtraHTTPHeaders({ [TEST_IP_HEADER]: ip });
   return ip;
 }
 

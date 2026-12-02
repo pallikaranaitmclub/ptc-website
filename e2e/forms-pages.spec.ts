@@ -61,6 +61,10 @@ test("F9 /privacy has one H1, the retention periods and no serious axe violation
   for (const s of ["12 months", "3 months after the meeting", "24 months", "Cloudflare Turnstile", "TM Guru R", "+91 91599 81834", "Club President"]) {
     expect(text).toContain(s);
   }
+  // Round 1, fix 5: the unconfirmed hosting line and its badge are gone.
+  expect(text).not.toContain("Mumbai");
+  expect(text).not.toContain("To be confirmed by the club");
+  expect(text).toContain("The Club President is the publisher.");
   expect(text.split(" ").length).toBeLessThan(560); // page copy under 500 words plus headings
   const results = await new AxeBuilder({ page }).analyze();
   const bad = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");

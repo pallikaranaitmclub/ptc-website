@@ -95,6 +95,26 @@ test.describe("visit form", () => {
     expect(location).toContain(ADDRESS);
   });
 
+  test("round 1 fixes 6, 8, 9: visit copy, and no form heading above the thank-you", async ({ page }) => {
+    await useUniqueIp(page);
+    await page.goto("/visit");
+    const main = page.getByRole("main");
+    await expect(main).toContainText("Pallikaranai Toastmasters Club is a public speaking club in Chennai. Guests are welcome every Sunday.");
+    await expect(main).toContainText("You can just watch and see how a meeting works.");
+    await expect(main).not.toContainText("You may be invited to say a few words");
+    await expect(main).not.toContainText("It only takes a minute");
+    await expect(main).toContainText("Questions first? Message TM Guru R on WhatsApp.");
+    await expect(page.getByRole("heading", { name: "Tell us you are coming" })).toBeVisible();
+    await expect(page.locator('[data-action="visit"]')).toHaveCount(1); // round 1, fix 4
+    await fillValid(page, uniqueName("Selvi"));
+    await submit(page);
+    const thanks = page.getByRole("status");
+    await expect(thanks).toContainText("Thank you, Selvi.");
+    await expect(thanks).toBeFocused();
+    await expect(page.getByRole("heading", { name: "Tell us you are coming" })).toHaveCount(0);
+    await expect(main).not.toContainText("Questions first?");
+  });
+
   test("F3 Tamil text and emoji in the name are accepted", async ({ page }) => {
     await useUniqueIp(page);
     const name = `கவியா 🎤 ${uniqueName("x")}`;

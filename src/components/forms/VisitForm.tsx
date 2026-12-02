@@ -16,11 +16,14 @@ import { formatCalendarDate } from "@/lib/datetime";
 import { whatsappUrl } from "@/lib/links";
 import { upcomingSundays } from "@/lib/forms/visit-dates";
 import { CheckboxField, FormAlert, Honeypot, RadioGroup, SelectField, SubmitButton, TextField } from "./Fields";
+import { FormPanel, thanksHeadingProps, type FormFrame } from "./FormPanel";
 import { Turnstile, type TurnstileHandle } from "./Turnstile";
 
 export type VisitFormProps = {
   action: (state: GuestFormState, formData: FormData) => Promise<GuestFormState>;
   siteKey: string;
+  /** Heading and intro above the form, hidden after a successful send. */
+  frame: FormFrame;
   /** Sundays computed on the server; the browser refreshes them with its own clock. */
   initialDates: string[];
   club: {
@@ -57,7 +60,7 @@ function focusFirstError(form: HTMLFormElement | null, errors: FieldErrors<Guest
   el?.focus();
 }
 
-export function VisitForm({ action, siteKey, initialDates, club }: VisitFormProps) {
+export function VisitForm({ action, siteKey, frame, initialDates, club }: VisitFormProps) {
   const [state, dispatch, pending] = useActionState(action, { status: "idle" });
   const [clientErrors, setClientErrors] = useState<FieldErrors<GuestField> | null>(null);
   const [notReady, setNotReady] = useState(false);
@@ -108,28 +111,30 @@ export function VisitForm({ action, siteKey, initialDates, club }: VisitFormProp
     const dateLabel = formatCalendarDate(state.visitDate);
     const message = `Hi, I have registered to visit ${club.name} as a guest on ${dateLabel}.`;
     return (
-      <div ref={thanksRef} role="status" tabIndex={-1} className="space-y-4">
-        <h3 className="text-h3 font-semibold text-loyal-blue md:text-h3-lg">Thank you, {state.firstName}.</h3>
-        <p>We look forward to seeing you on {dateLabel}.</p>
-        <p>
-          The meeting runs {club.startTime} to {club.endTime} ({club.timeZoneLabel}). Please arrive by {club.arriveBy} at{" "}
-          {club.venueName}, {club.address}.
-        </p>
-        <div className="flex flex-col gap-3 pt-2 sm:flex-row sm:flex-wrap sm:items-center">
-          <a href={whatsappUrl(club.whatsappDigits, message)} className={buttonClasses("secondary")}>
-            <ChatIcon />
-            Chat with us on WhatsApp
-          </a>
-          <a
-            href={`/visit/calendar?date=${state.visitDate}`}
-            download={`ptc-visit-${state.visitDate}.ics`}
-            className="inline-flex min-h-12 items-center gap-2 px-2 font-semibold text-loyal-blue underline underline-offset-4 hover:no-underline"
-          >
-            <CalendarIcon />
-            Add to calendar
-          </a>
+      <FormPanel {...frame} done>
+        <div ref={thanksRef} role="status" tabIndex={-1} className="space-y-4">
+          <h2 {...thanksHeadingProps(frame)}>Thank you, {state.firstName}.</h2>
+          <p>We look forward to seeing you on {dateLabel}.</p>
+          <p>
+            The meeting runs {club.startTime} to {club.endTime} ({club.timeZoneLabel}). Please arrive by {club.arriveBy} at{" "}
+            {club.venueName}, {club.address}.
+          </p>
+          <div className="flex flex-col gap-3 pt-2 sm:flex-row sm:flex-wrap sm:items-center">
+            <a href={whatsappUrl(club.whatsappDigits, message)} className={buttonClasses("secondary")}>
+              <ChatIcon />
+              Chat with us on WhatsApp
+            </a>
+            <a
+              href={`/visit/calendar?date=${state.visitDate}`}
+              download={`ptc-visit-${state.visitDate}.ics`}
+              className="inline-flex min-h-12 items-center gap-2 px-2 font-semibold text-loyal-blue underline underline-offset-4 hover:no-underline"
+            >
+              <CalendarIcon />
+              Add to calendar
+            </a>
+          </div>
         </div>
-      </div>
+      </FormPanel>
     );
   }
 
@@ -142,50 +147,52 @@ export function VisitForm({ action, siteKey, initialDates, club }: VisitFormProp
         : null;
 
   return (
-    <form ref={formRef} aria-label="Guest registration" noValidate onSubmit={onSubmit} className="relative space-y-6">
-      {formMessage && (
-        <FormAlert message={formMessage}>
-          {formMessage === MESSAGES.generic && (
-            <a
-              className="mt-2 inline-flex min-h-11 items-center font-semibold text-loyal-blue underline underline-offset-4"
-              href={whatsappUrl(club.whatsappDigits, `Hi, I would like to visit ${club.name} as a guest.`)}
-            >
-              Message us on WhatsApp
-            </a>
-          )}
-        </FormAlert>
-      )}
-      <TextField id="visit-name" name="full_name" label="Full name" autoComplete="name" error={errors.full_name} />
-      <TextField
-        id="visit-phone"
-        name="phone"
-        label="Mobile number"
-        type="tel"
-        inputMode="tel"
-        autoComplete="tel"
-        hint="An Indian mobile number. We use it to welcome you on WhatsApp."
-        error={errors.phone}
-      />
-      <TextField id="visit-email" name="email" label="Email" type="email" inputMode="email" autoComplete="email" optional error={errors.email} />
-      <RadioGroup
-        key={datesKey}
-        name="visit_date"
-        legend="Which Sunday would you like to come?"
-        options={dates.map((d) => ({ value: d, label: formatCalendarDate(d) }))}
-        defaultValue={dates[0]}
-        error={errors.visit_date}
-      />
-      <SelectField id="visit-heard" name="heard_from" label="How did you hear about us?" options={HEARD_FROM_OPTIONS} optional error={errors.heard_from} />
-      <CheckboxField id="visit-consent" name="consent" error={errors.consent}>
-        I agree that the club may contact me about my visit.{" "}
-        <Link href="/privacy" className="font-semibold text-loyal-blue underline underline-offset-4 hover:no-underline">
-          See how we use your details.
-        </Link>
-      </CheckboxField>
-      <Honeypot name={HONEYPOT_FIELD} />
-      <Turnstile ref={turnstile} siteKey={siteKey} action="guest_registration" formRef={formRef} />
-      <SubmitButton pending={pending}>Register my visit</SubmitButton>
-    </form>
+    <FormPanel {...frame}>
+      <form ref={formRef} aria-label="Guest registration" noValidate onSubmit={onSubmit} className="relative space-y-6">
+        {formMessage && (
+          <FormAlert message={formMessage}>
+            {formMessage === MESSAGES.generic && (
+              <a
+                className="mt-2 inline-flex min-h-11 items-center font-semibold text-loyal-blue underline underline-offset-4"
+                href={whatsappUrl(club.whatsappDigits, `Hi, I would like to visit ${club.name} as a guest.`)}
+              >
+                Message us on WhatsApp
+              </a>
+            )}
+          </FormAlert>
+        )}
+        <TextField id="visit-name" name="full_name" label="Full name" autoComplete="name" error={errors.full_name} />
+        <TextField
+          id="visit-phone"
+          name="phone"
+          label="Mobile number"
+          type="tel"
+          inputMode="tel"
+          autoComplete="tel"
+          hint="An Indian mobile number. We use it to welcome you on WhatsApp."
+          error={errors.phone}
+        />
+        <TextField id="visit-email" name="email" label="Email" type="email" inputMode="email" autoComplete="email" optional error={errors.email} />
+        <RadioGroup
+          key={datesKey}
+          name="visit_date"
+          legend="Which Sunday would you like to come?"
+          options={dates.map((d) => ({ value: d, label: formatCalendarDate(d) }))}
+          defaultValue={dates[0]}
+          error={errors.visit_date}
+        />
+        <SelectField id="visit-heard" name="heard_from" label="How did you hear about us?" options={HEARD_FROM_OPTIONS} optional error={errors.heard_from} />
+        <CheckboxField id="visit-consent" name="consent" error={errors.consent}>
+          I agree that the club may contact me about my visit.{" "}
+          <Link href="/privacy" className="font-semibold text-loyal-blue underline underline-offset-4 hover:no-underline">
+            See how we use your details.
+          </Link>
+        </CheckboxField>
+        <Honeypot name={HONEYPOT_FIELD} />
+        <Turnstile ref={turnstile} siteKey={siteKey} action="visit" formRef={formRef} />
+        <SubmitButton pending={pending}>Register my visit</SubmitButton>
+      </form>
+    </FormPanel>
   );
 }
 

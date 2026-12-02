@@ -38,6 +38,7 @@ const config: FormsConfig = {
   alertTo: "vpm-alerts@example.com",
   alertFrom: "website@example.com",
   fakeStoreFile: null,
+  siteHostname: null,
 };
 
 function setup(options: { human?: boolean; now?: Date; backend?: DoorsBackend } = {}) {
@@ -72,7 +73,7 @@ describe("RSVP pipeline", () => {
     const { store, deps, verify, logs } = setup();
     const result = await runRsvp(rsvp, deps, 100);
     expect(result).toEqual({ status: "success", firstName: "Meena", partySize: 3 });
-    expect(verify).toHaveBeenCalledWith("XXXX.DUMMY.TOKEN.XXXX", IP);
+    expect(verify).toHaveBeenCalledWith("XXXX.DUMMY.TOKEN.XXXX", IP, "rsvp");
     expect(store.state.rsvps).toHaveLength(1);
     expect(store.state.rsvps[0]).toMatchObject({
       meeting_id: MEETING.id,
@@ -156,8 +157,9 @@ const wish = {
 
 describe("guestbook pipeline", () => {
   it("H5 saves the wish as pending and thanks the writer", async () => {
-    const { store, deps } = setup();
+    const { store, deps, verify } = setup();
     expect(await runGuestbookEntry(wish, deps)).toEqual({ status: "success", firstName: "Arul" });
+    expect(verify).toHaveBeenCalledWith("XXXX.DUMMY.TOKEN.XXXX", IP, "guestbook");
     expect(store.state.guestbook_entries).toHaveLength(1);
     expect(store.state.guestbook_entries[0]).toMatchObject({
       display_name: "Arul Test",
@@ -193,5 +195,17 @@ describe("guestbook pipeline", () => {
     const b = setup({ human: false });
     expect(await runGuestbookEntry(wish, b.deps)).toEqual({ status: "error", message: MESSAGES.turnstile, fieldErrors: {} });
     expect(b.store.state.guestbook_entries).toHaveLength(0);
+  });
+});
+
+describe("no trusted client IP (round 1, fix 2)", () => {
+  it("RSVP and guestbook refuse with the generic message and save nothing", async () => {
+    const { store, deps, verify } = setup();
+    const noIp = { ...deps, ip: null };
+    expect(await runRsvp(rsvp, noIp, 100)).toEqual({ status: "error", message: MESSAGES.generic, fieldErrors: {} });
+    expect(await runGuestbookEntry(wish, noIp)).toEqual({ status: "error", message: MESSAGES.generic, fieldErrors: {} });
+    expect(verify).not.toHaveBeenCalled();
+    expect(store.state.rsvps).toHaveLength(0);
+    expect(store.state.guestbook_entries).toHaveLength(0);
   });
 });

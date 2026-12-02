@@ -2,7 +2,8 @@ import "server-only";
 import { FakeFormsBackend, FakeMailTransport, FakeStore } from "./backend/fake";
 import { SupabaseFormsBackend } from "./backend/supabase";
 import { missingMailSettings, readFormsConfig, type Env } from "./config";
-import { formLog } from "./log";
+import { trustedIpHeaders } from "./ip";
+import { formLog, type FormLogger } from "./log";
 import { resendTransport } from "./mail";
 import type { FormsRuntime } from "./pipeline";
 import type { DoorsBackend } from "./backend/types";
@@ -20,8 +21,9 @@ type Holder = { [KEY]?: FormsRuntime<DoorsBackend> };
 
 export function buildFormsRuntime(env: Env): FormsRuntime<DoorsBackend> {
   const result = readFormsConfig(env); // throws if the fake is asked for in production
-  if (!result.ok) return { ok: false, missing: result.missing };
+  if (!result.ok) return result;
   const { config } = result;
+  const verifyTurnstile = turnstileVerifier(config.turnstileSecret, fetch, { hostname: config.siteHostname });
   if (config.backend === "fake") {
     // The browser tests can fix the fake database's clock (PTC_TEST_NOW) and seed its tables.
     const clock = readTestClock(env);
@@ -31,7 +33,7 @@ export function buildFormsRuntime(env: Env): FormsRuntime<DoorsBackend> {
       config,
       backend: new FakeFormsBackend({ store, gateSecret: config.gateSecret, now: clock ? () => clock : undefined }),
       mail: new FakeMailTransport(store),
-      verifyTurnstile: turnstileVerifier(config.turnstileSecret),
+      verifyTurnstile,
     };
   }
   return {
@@ -39,7 +41,7 @@ export function buildFormsRuntime(env: Env): FormsRuntime<DoorsBackend> {
     config,
     backend: new SupabaseFormsBackend(config.supabase!.url, config.supabase!.anonKey),
     mail: config.mail ? resendTransport(config.mail.apiKey) : null,
-    verifyTurnstile: turnstileVerifier(config.turnstileSecret),
+    verifyTurnstile,
   };
 }
 
@@ -49,16 +51,31 @@ export function getFormsRuntime(): FormsRuntime<DoorsBackend> {
   return holder[KEY];
 }
 
-/** Called once at server start (instrumentation.ts). Throws for a forbidden setup. */
-export function checkFormsAtStartup(): void {
-  const runtime = getFormsRuntime();
+/**
+ * Called once at server start (instrumentation.ts). Throws for a forbidden
+ * setup (the fake backend in production). Settings that leave the forms off
+ * are logged as errors by name; the forms then show the generic message.
+ */
+export function checkFormsAtStartup(
+  env: Env = process.env,
+  log: FormLogger = formLog,
+  runtime: FormsRuntime<DoorsBackend> = getFormsRuntime(),
+): void {
   if (!runtime.ok) {
-    formLog("error", "forms_not_configured", { missing: runtime.missing });
+    if (runtime.refused && runtime.refused.length > 0) {
+      // A Cloudflare test key always passes: refused with the real database and in production.
+      log("error", "turnstile_test_key_refused", { refused: runtime.refused });
+    }
+    if (runtime.missing.length > 0) log("error", "forms_not_configured", { missing: runtime.missing });
     return;
   }
-  const mailMissing = missingMailSettings(process.env);
-  if (runtime.config.backend === "supabase" && mailMissing.length > 0) {
-    formLog("warn", "alerts_not_configured", { missing: mailMissing });
+  if (runtime.config.backend === "supabase" && trustedIpHeaders(env).length === 0) {
+    // Not on Vercel and no TRUSTED_IP_HEADER: every submission will be refused (see ip.ts).
+    log("error", "no_trusted_ip_header", {});
   }
-  formLog("info", "forms_ready", { backend: runtime.config.backend });
+  const mailMissing = missingMailSettings(env);
+  if (runtime.config.backend === "supabase" && mailMissing.length > 0) {
+    log("warn", "alerts_not_configured", { missing: mailMissing });
+  }
+  log("info", "forms_ready", { backend: runtime.config.backend });
 }
