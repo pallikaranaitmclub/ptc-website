@@ -45,6 +45,73 @@ export interface FormsBackend {
   markAlertStatus(args: MarkAlertArgs): Promise<boolean>;
 }
 
+export type RsvpArgs = {
+  p_gate_secret: string;
+  p_ip_hash: string;
+  p_meeting_number: number | null;
+  p_full_name: string | null;
+  p_phone: string | null;
+  p_email: string | null;
+  /** "member" or "guest" */
+  p_attendee_type: string | null;
+  /** 1 to 10 */
+  p_party_size: number | null;
+  p_consent: boolean | null;
+};
+
+export type GuestbookEntryArgs = {
+  p_gate_secret: string;
+  p_ip_hash: string;
+  p_display_name: string | null;
+  p_message: string | null;
+  p_relation: string | null;
+};
+
+/** One row of public_guestbook(): approved wishes only, never contact data. */
+export type GuestbookRow = {
+  id: string;
+  display_name: string;
+  message: string;
+  relation: string | null;
+  /** timestamptz as PostgREST sends it, e.g. 2026-12-02T05:30:00+00:00 */
+  created_at: string;
+};
+
+/** A chief guest inside public_celebration(), masked by consent. */
+export type CelebrationGuestJson = {
+  person_id: string;
+  full_name: string;
+  role_label: string;
+  bio: string | null;
+  photo_path: string | null;
+  phone: string | null;
+  email: string | null;
+};
+
+/** What public_celebration() returns (jsonb), or null when there is no published milestone meeting. */
+export type CelebrationJson = {
+  id: string;
+  number: number;
+  title: string;
+  theme: string | null;
+  starts_at: string;
+  ends_at: string | null;
+  venue_override: string | null;
+  agenda: unknown;
+  chief_guests: CelebrationGuestJson[];
+};
+
+/** Every door the site calls: the form doors above plus the celebration and guestbook doors. */
+export interface DoorsBackend extends FormsBackend {
+  /** Returns the new RSVP id. Throws DoorError, including PT400 rsvp_closed. */
+  submitRsvp(args: RsvpArgs): Promise<string>;
+  /** Returns the new wish id. The wish is always saved as pending. */
+  submitGuestbookEntry(args: GuestbookEntryArgs): Promise<string>;
+  /** Approved wishes, newest first. The door clamps limit to 1..100 and offset to 0 or more. */
+  publicGuestbook(limit: number, offset: number): Promise<GuestbookRow[]>;
+  publicCelebration(): Promise<CelebrationJson | null>;
+}
+
 /** PT403 gate, PT400 input, PT429 rate limit; UNKNOWN for anything else (network, PostgREST). */
 export type DoorErrorCode = "PT400" | "PT403" | "PT429" | "UNKNOWN";
 

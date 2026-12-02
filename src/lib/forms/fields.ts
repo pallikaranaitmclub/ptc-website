@@ -83,13 +83,13 @@ function normaliseContactPhone(value: string): string | null {
   return null;
 }
 
-function checkEmail(value: string | null): string | undefined {
+export function checkEmail(value: string | null): string | undefined {
   if (value === null) return undefined;
   if (charCount(value) > LIMITS.email || !EMAIL.test(value)) return MESSAGES.emailInvalid;
   return undefined;
 }
 
-function checkName(value: string | null): string | undefined {
+export function checkName(value: string | null): string | undefined {
   if (value === null) return MESSAGES.nameRequired;
   if (charCount(value) > LIMITS.name) return MESSAGES.nameTooLong;
   return undefined;

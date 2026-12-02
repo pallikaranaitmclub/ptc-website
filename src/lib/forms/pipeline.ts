@@ -27,19 +27,19 @@ import { upcomingSundays } from "./visit-dates";
  * before the honeypot. Dependencies are passed in so tests can swap them.
  */
 
-export type FormsRuntime =
+export type FormsRuntime<B extends FormsBackend = FormsBackend> =
   | {
       ok: true;
       config: FormsConfig;
-      backend: FormsBackend;
+      backend: B;
       /** null when mail is not set up: the alert is skipped and marked failed. */
       mail: MailTransport | null;
       verifyTurnstile: TurnstileVerifier;
     }
   | { ok: false; missing: string[] };
 
-export type PipelineDeps = {
-  runtime: FormsRuntime;
+export type PipelineDeps<B extends FormsBackend = FormsBackend> = {
+  runtime: FormsRuntime<B>;
   ip: string | null;
   now: Date;
   log: FormLogger;
@@ -50,17 +50,17 @@ type Raw = Record<string, string | undefined>;
 const GUEST_FIELDS: readonly GuestField[] = ["full_name", "phone", "email", "visit_date", "heard_from", "consent"];
 const CONTACT_FIELDS: readonly ContactField[] = ["full_name", "phone", "email", "message", "consent", "phone_or_email"];
 
-function generic<F extends string>(): { status: "error"; message: string; fieldErrors: FieldErrors<F> } {
+export function generic<F extends string>(): { status: "error"; message: string; fieldErrors: FieldErrors<F> } {
   return { status: "error", message: MESSAGES.generic, fieldErrors: {} };
 }
 
-type Gate =
-  | { pass: true; runtime: Extract<FormsRuntime, { ok: true }> }
+type Gate<B extends FormsBackend> =
+  | { pass: true; runtime: Extract<FormsRuntime<B>, { ok: true }> }
   | { pass: false; result: { status: "error"; message: string; fieldErrors: FieldErrors<never> } }
   | { pass: "honeypot" };
 
 /** Settings, Turnstile and honeypot: the steps every form shares. */
-async function gate(form: string, raw: Raw, deps: PipelineDeps): Promise<Gate> {
+export async function gate<B extends FormsBackend>(form: string, raw: Raw, deps: PipelineDeps<B>): Promise<Gate<B>> {
   const { runtime, ip, log } = deps;
   if (!runtime.ok) {
     log("error", "form_unavailable", { form, missing: runtime.missing });
@@ -84,7 +84,7 @@ async function gate(form: string, raw: Raw, deps: PipelineDeps): Promise<Gate> {
 }
 
 /** Map a door error to what the visitor sees. Raw database text is never shown. */
-function fromDoorError<F extends string>(
+export function fromDoorError<F extends string>(
   form: string,
   error: unknown,
   fields: readonly F[],

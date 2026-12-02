@@ -4,10 +4,14 @@ import type { MailMessage, MailTransport } from "../mail";
 import { indiaDate } from "../visit-dates";
 import {
   DoorError,
+  type CelebrationJson,
   type ContactMessageArgs,
-  type FormsBackend,
+  type DoorsBackend,
+  type GuestbookEntryArgs,
+  type GuestbookRow,
   type GuestRegistrationArgs,
   type MarkAlertArgs,
+  type RsvpArgs,
 } from "./types";
 
 /**
@@ -40,18 +44,94 @@ export type FakeContactRow = {
   alert_status: AlertState;
 };
 
+export type FakeRsvpRow = {
+  id: string;
+  meeting_id: string;
+  full_name: string;
+  phone: string;
+  email: string | null;
+  attendee_type: "member" | "guest";
+  party_size: number;
+  consent_at: string;
+  created_at: string;
+};
+
+export type FakeGuestbookRow = {
+  id: string;
+  display_name: string;
+  message: string;
+  relation: string | null;
+  status: "pending" | "approved" | "rejected";
+  created_at: string;
+};
+
+/** The parts of public.meetings the doors read. */
+export type FakeMeetingRow = {
+  id: string;
+  number: number;
+  title: string;
+  theme: string | null;
+  starts_at: string;
+  ends_at: string | null;
+  status: "draft" | "published";
+  kind: "regular" | "milestone" | "contest";
+  venue_override: string | null;
+  agenda: unknown;
+};
+
+export type FakePersonRow = {
+  id: string;
+  full_name: string;
+  bio: string | null;
+  photo_path: string | null;
+  phone: string | null;
+  email: string | null;
+  consent_profile: boolean;
+  consent_photo: boolean;
+  consent_phone: boolean;
+  consent_email: boolean;
+};
+
+export type FakeMeetingGuestRow = { meeting_id: string; person_id: string; role_label: string; sort_order: number };
+
 export type FakeState = {
   guest_registrations: FakeGuestRow[];
   contact_messages: FakeContactRow[];
   form_rate_limits: { form: string; ip_hash: string; created_at: string }[];
   outbox: MailMessage[];
+  rsvps: FakeRsvpRow[];
+  guestbook_entries: FakeGuestbookRow[];
+  meetings: FakeMeetingRow[];
+  people: FakePersonRow[];
+  meeting_guests: FakeMeetingGuestRow[];
 };
 
-export class FakeStore {
-  state: FakeState = { guest_registrations: [], contact_messages: [], form_rate_limits: [], outbox: [] };
+export function emptyFakeState(): FakeState {
+  return {
+    guest_registrations: [],
+    contact_messages: [],
+    form_rate_limits: [],
+    outbox: [],
+    rsvps: [],
+    guestbook_entries: [],
+    meetings: [],
+    people: [],
+    meeting_guests: [],
+  };
+}
 
-  /** With a file path, every change is also written there for browser tests to read. */
-  constructor(private readonly file: string | null = null) {
+export class FakeStore {
+  state: FakeState;
+
+  /**
+   * With a file path, every change is also written there for browser tests to read.
+   * `seed` fills tables at the start, the way rows already in a database would.
+   */
+  constructor(
+    private readonly file: string | null = null,
+    seed: Partial<FakeState> = {},
+  ) {
+    this.state = { ...emptyFakeState(), ...structuredClone(seed) };
     this.persist();
   }
 
@@ -106,7 +186,7 @@ export type FakeBackendOptions = {
   newId?: () => string;
 };
 
-export class FakeFormsBackend implements FormsBackend {
+export class FakeFormsBackend implements DoorsBackend {
   private readonly store: FakeStore;
   private readonly gateSecret: string | null;
   private readonly now: () => Date;
@@ -196,6 +276,113 @@ export class FakeFormsBackend implements FormsBackend {
     row.alert_status = a.p_status;
     this.store.persist();
     return true;
+  }
+
+  async submitRsvp(a: RsvpArgs): Promise<string> {
+    this.checkGate(a.p_gate_secret);
+    const ip = cleanText(a.p_ip_hash, "ip_hash", 128, true)!;
+    const name = cleanText(a.p_full_name, "full_name", 100, true)!;
+    const phone = cleanPhone(a.p_phone, "phone", true)!;
+    const email = cleanEmail(a.p_email, "email", false);
+    if (a.p_attendee_type !== "member" && a.p_attendee_type !== "guest") invalid("attendee_type");
+    const type = a.p_attendee_type;
+    if (a.p_party_size === null || !Number.isInteger(a.p_party_size) || a.p_party_size < 1 || a.p_party_size > 10) {
+      invalid("party_size");
+    }
+    if (a.p_consent !== true) invalid("consent");
+    // only published meetings take RSVPs, and only until they start
+    const meeting = this.store.state.meetings.find((m) => m.number === a.p_meeting_number && m.status === "published");
+    if (!meeting) invalid("meeting_number");
+    if (this.now().getTime() >= Date.parse(meeting.starts_at)) throw new DoorError("PT400", "rsvp_closed", "meeting_number");
+    this.takeRateLimit("rsvp", ip, 5);
+    const id = this.newId();
+    const at = this.now().toISOString();
+    this.store.state.rsvps.push({
+      id,
+      meeting_id: meeting.id,
+      full_name: name,
+      phone,
+      email,
+      attendee_type: type,
+      party_size: a.p_party_size,
+      consent_at: at,
+      created_at: at,
+    });
+    this.store.persist();
+    return id;
+  }
+
+  async submitGuestbookEntry(a: GuestbookEntryArgs): Promise<string> {
+    this.checkGate(a.p_gate_secret);
+    const ip = cleanText(a.p_ip_hash, "ip_hash", 128, true)!;
+    const name = cleanText(a.p_display_name, "display_name", 100, true)!;
+    const message = cleanText(a.p_message, "message", 300, true)!;
+    const relation = cleanText(a.p_relation, "relation", 100, false);
+    this.takeRateLimit("guestbook", ip, 30);
+    const id = this.newId();
+    this.store.state.guestbook_entries.push({
+      id,
+      display_name: name,
+      message,
+      relation,
+      status: "pending",
+      created_at: this.now().toISOString(),
+    });
+    this.store.persist();
+    return id;
+  }
+
+  async publicGuestbook(limit: number, offset: number): Promise<GuestbookRow[]> {
+    const take = Math.min(Math.max(limit ?? 20, 1), 100);
+    const skip = Math.max(offset ?? 0, 0);
+    return this.store.state.guestbook_entries
+      .filter((g) => g.status === "approved")
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+      .slice(skip, skip + take)
+      .map((g) => ({ id: g.id, display_name: g.display_name, message: g.message, relation: g.relation, created_at: g.created_at }));
+  }
+
+  async publicCelebration(): Promise<CelebrationJson | null> {
+    const now = this.now().getTime();
+    const ends = (m: FakeMeetingRow) => Date.parse(m.ends_at ?? m.starts_at);
+    // As the door: meetings that have not ended first (soonest first), then the most recent past one.
+    const [m] = this.store.state.meetings
+      .filter((x) => x.status === "published" && x.kind === "milestone")
+      .sort((a, b) => {
+        const pastA = ends(a) < now;
+        const pastB = ends(b) < now;
+        if (pastA !== pastB) return pastA ? 1 : -1;
+        return pastA ? Date.parse(b.starts_at) - Date.parse(a.starts_at) : Date.parse(a.starts_at) - Date.parse(b.starts_at);
+      });
+    if (!m) return null;
+    const { people, meeting_guests } = this.store.state;
+    const guests = meeting_guests
+      .filter((g) => g.meeting_id === m.id)
+      .flatMap((g) => {
+        const p = people.find((x) => x.id === g.person_id && x.consent_profile);
+        return p ? [{ g, p }] : [];
+      })
+      .sort((a, b) => a.g.sort_order - b.g.sort_order || (a.p.full_name < b.p.full_name ? -1 : a.p.full_name > b.p.full_name ? 1 : 0))
+      .map(({ g, p }) => ({
+        person_id: p.id,
+        full_name: p.full_name,
+        role_label: g.role_label,
+        bio: p.bio,
+        photo_path: p.consent_photo && p.photo_path?.startsWith("public-media/") ? p.photo_path : null,
+        phone: p.consent_phone ? p.phone : null,
+        email: p.consent_email ? p.email : null,
+      }));
+    return {
+      id: m.id,
+      number: m.number,
+      title: m.title,
+      theme: m.theme,
+      starts_at: m.starts_at,
+      ends_at: m.ends_at,
+      venue_override: m.venue_override,
+      agenda: m.agenda,
+      chief_guests: guests,
+    };
   }
 }
 

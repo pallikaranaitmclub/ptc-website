@@ -2,11 +2,15 @@ import "server-only";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import {
   DoorError,
+  type CelebrationJson,
   type ContactMessageArgs,
   type DoorErrorCode,
-  type FormsBackend,
+  type DoorsBackend,
+  type GuestbookEntryArgs,
+  type GuestbookRow,
   type GuestRegistrationArgs,
   type MarkAlertArgs,
+  type RsvpArgs,
 } from "./types";
 
 /**
@@ -28,7 +32,7 @@ export function toDoorError(error: RpcError): DoorError {
   return new DoorError(known, error?.message ?? "", error?.details || null);
 }
 
-export class SupabaseFormsBackend implements FormsBackend {
+export class SupabaseFormsBackend implements DoorsBackend {
   private readonly client: SupabaseClient;
 
   constructor(url: string, anonKey: string) {
@@ -53,5 +57,21 @@ export class SupabaseFormsBackend implements FormsBackend {
 
   markAlertStatus(args: MarkAlertArgs): Promise<boolean> {
     return this.call<boolean>("mark_alert_status", args);
+  }
+
+  submitRsvp(args: RsvpArgs): Promise<string> {
+    return this.call<string>("submit_rsvp", args);
+  }
+
+  submitGuestbookEntry(args: GuestbookEntryArgs): Promise<string> {
+    return this.call<string>("submit_guestbook_entry", args);
+  }
+
+  async publicGuestbook(limit: number, offset: number): Promise<GuestbookRow[]> {
+    return (await this.call<GuestbookRow[] | null>("public_guestbook", { p_limit: limit, p_offset: offset })) ?? [];
+  }
+
+  publicCelebration(): Promise<CelebrationJson | null> {
+    return this.call<CelebrationJson | null>("public_celebration", {});
   }
 }

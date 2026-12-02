@@ -2,13 +2,14 @@ import "server-only";
 import { headers } from "next/headers";
 import { clientIp } from "./ip";
 import { formLog } from "./log";
+import type { DoorsBackend } from "./backend/types";
 import type { PipelineDeps } from "./pipeline";
 import { getFormsRuntime } from "./runtime";
 
 /** What a Server Action needs to run the form pipeline for one request. */
-export async function actionDeps(form: string): Promise<PipelineDeps> {
+export async function actionDeps(form: string): Promise<PipelineDeps<DoorsBackend>> {
   const h = await headers();
-  let runtime: PipelineDeps["runtime"];
+  let runtime: PipelineDeps<DoorsBackend>["runtime"];
   try {
     runtime = getFormsRuntime();
   } catch {
