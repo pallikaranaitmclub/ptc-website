@@ -22,7 +22,7 @@ describe("getCelebration (seed)", () => {
     expect(c.agenda.items.every((i) => i.title === null && i.time === null)).toBe(true);
     expect(c.chiefGuests.isPlaceholder).toBe(true);
     expect(c.chiefGuests.items.every((g) => g.name === null && g.bio === null)).toBe(true);
-    expect(c.meeting.isPendingConfirmation).toBe(true);
+    expect(c.meeting.isPendingConfirmation).toBe(false);
   });
 
   it("uses the venue from the settings", async () => {
@@ -116,7 +116,7 @@ describe("celebrationFromReader: the database first, the seed only as a fallback
     const failing = { publicCelebration: async () => Promise.reject(new Error("network down")) };
     expect(await celebrationFromReader(failing, seed, log)).toBe(seed);
     expect(log).toHaveBeenCalledWith("warn", "celebration_read_failed", { form: "rsvp" });
-    expect(seed.meeting).toEqual({ number: 100, isPendingConfirmation: true });
+    expect(seed.meeting).toEqual({ number: 100, isPendingConfirmation: false });
   });
 
   it("the RSVP is saved against the number read from the database", async () => {

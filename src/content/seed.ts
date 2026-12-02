@@ -81,10 +81,10 @@ export const homeTestimonials: Testimonials = {
 export const celebration: Celebration = {
   title: "100th Milestone Meeting",
   meeting: {
-    // PENDING CONFIRMATION: must match the published meeting row in the database,
-    // which is what submit_rsvp checks. Meeting #104 is listed for 6 Dec above.
+    // Confirmed by the club on 2 Dec 2026: the 13 Dec meeting is #100 (it follows #104 on 6 Dec).
+    // Must match the published meeting row in the database, which is what submit_rsvp checks.
     number: 100,
-    isPendingConfirmation: true,
+    isPendingConfirmation: false,
   },
   date: "2026-12-13",
   startsAt: "2026-12-13T10:30:00.000Z",
