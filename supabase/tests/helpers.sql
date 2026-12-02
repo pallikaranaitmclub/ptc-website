@@ -33,16 +33,18 @@ returns void language plpgsql as $$
 begin
   begin
     execute sql;
+    -- no error: raise a marker so the subtransaction is rolled back too
+    raise exception 'tests.throws: no error' using errcode = 'PTNOE';
   exception when others then
-    if sqlstate = expected_state
+    if sqlstate = 'PTNOE' then
+      raise notice 'not ok - %: no error raised (expected %)', name, expected_state;
+    elsif sqlstate = expected_state
        and (expected_msg is null or position(expected_msg in sqlerrm) > 0) then
       raise notice 'ok - %', name;
     else
       raise notice 'not ok - %: got % "%"', name, sqlstate, sqlerrm;
     end if;
-    return;
   end;
-  raise notice 'not ok - %: no error raised (expected %)', name, expected_state;
 end $$;
 
 -- Run sql; pass if it does not raise.

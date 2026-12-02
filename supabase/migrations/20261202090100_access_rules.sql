@@ -3,30 +3,8 @@
 -- only through RLS policies that require a row in admin_users.
 -- Visitors use the SECURITY DEFINER "doors" in later migrations.
 
--- New tables and functions in public start with no API access, so a
--- future migration cannot expose something by forgetting a revoke.
-alter default privileges in schema public revoke all on tables from anon, authenticated;
-alter default privileges in schema public revoke all on sequences from anon, authenticated;
-alter default privileges in schema public revoke execute on functions from anon, authenticated;
-alter default privileges revoke execute on functions from public;
-
--- Table privileges and RLS on every table.
-do $$
-declare t text;
-begin
-  foreach t in array array[
-    'site_settings', 'people', 'admin_users', 'officer_terms', 'meetings', 'meeting_guests',
-    'awards', 'photos', 'milestones', 'testimonials', 'newsletters', 'faqs',
-    'guestbook_entries', 'guest_registrations', 'rsvps', 'contact_messages', 'audit_log'] loop
-    execute format('revoke all on table public.%I from public, anon, authenticated', t);
-    execute format('alter table public.%I enable row level security', t);
-  end loop;
-end;
-$$;
-
-alter table private.form_rate_limits enable row level security;
-alter table private.app_secrets enable row level security;
-revoke all on table private.form_rate_limits, private.app_secrets from public;
+-- Default privileges are revoked and RLS is enabled on every table in
+-- the first migration, right where each table is created.
 
 -- Is the caller an admin? Used by every admin policy.
 create or replace function public.is_admin()
@@ -64,7 +42,7 @@ grant select, insert, delete on table public.admin_users to authenticated;
 create policy admin_select on public.admin_users for select to authenticated
   using ((select public.is_admin()));
 create policy admin_insert on public.admin_users for insert to authenticated
-  with check ((select public.is_admin()));
+  with check ((select public.is_admin()) and added_by is not distinct from (select auth.uid()));
 create policy admin_delete on public.admin_users for delete to authenticated
   using ((select public.is_admin()));
 
@@ -75,12 +53,19 @@ create policy admin_select on public.audit_log for select to authenticated
 
 -- The last admin cannot be removed. The lock serialises concurrent
 -- removals; the check runs after the statement with a fresh snapshot.
+-- That only holds under READ COMMITTED: with REPEATABLE READ or
+-- SERIALIZABLE the snapshot is older than the lock, so two sessions
+-- could each remove the other admin. Those levels are refused.
 create or replace function private.admin_users_lock()
 returns trigger
 language plpgsql
 set search_path = ''
 as $$
 begin
+  if pg_catalog.current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'admin_removal_needs_read_committed'
+      using errcode = 'P0001', detail = 'Remove admins in a READ COMMITTED transaction (the default).';
+  end if;
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('public.admin_users'));
   return null;
 end;

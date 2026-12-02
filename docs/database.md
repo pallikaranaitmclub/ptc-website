@@ -22,15 +22,28 @@ Supabase Postgres. Migrations live in `supabase/migrations` (forward only, appli
 | guest_registrations | guest visit sign-ups | admins only; written by a door |
 | rsvps | RSVPs for a meeting | admins only; written by a door |
 | contact_messages | contact form messages | admins only; written by a door |
-| audit_log | who changed which row and which columns (never the values) | admins read; only triggers write |
+| audit_log | who changed which row or storage file and which columns (never the values) | admins read; only triggers write |
 | private.form_rate_limits | form, ip_hash, time | nobody through the API |
 | private.app_secrets | sha256 hash of the form gate secret | nobody through the API |
 
-Storage: bucket `public-media` (public URLs) and `private-media` (private). Only admins upload, change, delete or list files. Paths in the tables are written as `<bucket>/<file>`, for example `public-media/photos/150-stage.jpg`. The database refuses a photo in `public-media` unless `consent_confirmed` is on, and a person's photo in `public-media` unless `consent_photo` is on. So: upload to `private-media` first, move the file to `public-media` once consent is confirmed.
+## Storage
+
+Buckets: `public-media` (anyone with the URL can fetch a file) and `private-media` (admins only). Only admins upload, move, delete or list files; every upload, move and delete in either bucket adds an `audit_log` row (`table_name` = `storage.objects`, `row_id` = `<bucket>/<file>`).
+
+Paths in the tables are written as `<bucket>/<file>`, for example `public-media/photos/150-stage.jpg`. A path must not start with `/`, contain `..`, a backslash or an empty part (`//`).
+
+A file may go into `public-media` only while a row points at exactly that path: a person with `consent_profile` and `consent_photo` on, a photo with `consent_confirmed` on, or a newsletter (`pdf_path` or `cover_path`). Anything else goes to `private-media`.
+
+Order for the admin app:
+
+1. To publish: first save the row with consent on and the path `public-media/<file>`, then upload the file to that name (or move it there from `private-media`).
+2. To withdraw: first move the file to `private-media` (or delete it), then remove consent, change the path or delete the row.
+
+While the file is still in `public-media`, step 2 is refused with `PT409` `move_or_delete_public_file_first`. Show: "Move or delete the public file first." Edits that keep the path and consent (caption, bio, published) always work.
 
 ## Access in one paragraph
 
-Visitors (role `anon`) have no rights on any table. Everything they see or send goes through "doors": functions in schema `public` that run with the owner's rights, have an empty `search_path`, and are granted one by one. A logged-in user is an admin only if their id is in `admin_users`; every table policy checks `public.is_admin()`. A logged-in user who is not an admin sees nothing. The last admin cannot be removed. Every insert, update and delete on the managed tables adds an `audit_log` row (actor is null for doors and maintenance jobs). New tables and functions in `public` start with no API rights, so they must be granted on purpose.
+Visitors (role `anon`) have no rights on any table. Everything they see or send goes through "doors": functions in schema `public` that run with the owner's rights, have an empty `search_path`, and are granted one by one. A logged-in user is an admin only if their id is in `admin_users`; every table policy checks `public.is_admin()`. A logged-in user who is not an admin sees nothing. The last admin cannot be removed, and removing an admin is refused unless the transaction is READ COMMITTED (the default; error `admin_removal_needs_read_committed`). `added_by` is always the admin who adds the row. Every insert, update and delete on the managed tables adds an `audit_log` row (actor is null for doors and maintenance jobs). New tables and functions in `public` start with no API rights, so they must be granted on purpose.
 
 ## Doors
 
@@ -52,12 +65,13 @@ Visitors (role `anon`) have no rights on any table. Everything they see or send 
 | submit_guest_registration, submit_rsvp, submit_guestbook_entry, submit_contact_message | the Next.js server only (needs the gate secret) | new row id |
 | mark_alert_status(gate, form, id, 'sent' or 'failed') | the Next.js server only | true if the row exists |
 
-`is_admin()` is callable by logged-in users only. Everything else (helpers, triggers, retention) lives in schema `private`, which the API cannot reach.
+`is_admin()` is callable by logged-in users only. Everything else (helpers, triggers, retention) lives in schema `private`, which the API cannot reach. The first migration revokes the API roles' default rights and turns RLS on for each table as it is created, so nothing is reachable before the access rules exist.
 
 Write doors check, in order: gate secret, inputs, rate limit, then save. Errors the server can map:
 
 - `PT403` `gate_not_configured` or `gate_rejected`: server setup problem.
-- `PT400` `invalid_input`, field name in `detail`: bad form input. Limits: names 100, phone 20 (digits, spaces, `+ ( ) -`), email 254, guestbook message 300, other messages 1000, party size 1 to 10, consent must be true (registration, RSVP, contact). RSVPs only for published meetings that have not ended.
+- `PT400` `invalid_input`, field name in `detail`: bad form input. Limits: names 100, phone 20 (digits, spaces, `+ ( ) -`), email 254, guestbook message 300, other messages 1000, party size 1 to 10, consent must be true (registration, RSVP, contact). Contact needs a phone or an email (`detail` = `phone_or_email`). Guest visit date must be today up to 366 days ahead, by India date (`detail` = `visit_date`). RSVP for an unknown or draft meeting: `detail` = `meeting_number`.
+- `PT400` `rsvp_closed`: the meeting has started. Show "RSVPs for this meeting are closed". RSVPs close at `starts_at`, not at the end.
 - `PT429` `rate_limited`: show "Please try again in a few minutes". More than 5 per ip_hash per form in 10 minutes (30 for the guestbook).
 
 ## Consent masking
@@ -92,7 +106,17 @@ After that, admins add and remove other admins from the admin screens.
 
 ## Retention
 
-`private.run_retention()` deletes guest registrations and contact messages older than 12 months, RSVPs 3 months after their meeting, and rate-limit rows older than 1 day. The migration schedules it daily at 03:00 India time with pg_cron when pg_cron can be enabled. If not, enable pg_cron in the dashboard and run: `select cron.schedule('ptc-retention', '30 21 * * *', 'select private.run_retention()');`
+`private.run_retention()` runs daily at 03:00 India time (21:30 UTC) with pg_cron and deletes:
+
+| What | When |
+|---|---|
+| guest_registrations, contact_messages | 12 months after created |
+| rsvps | 3 months after their meeting |
+| guestbook_entries with status `rejected` | 3 months after `reviewed_at` (or `created_at` if empty); approved and pending are kept |
+| audit_log | 24 months after `at` |
+| private.form_rate_limits | 1 day |
+
+The retention migration fails with `pg_cron_unavailable` if pg_cron cannot be enabled, so the job is never skipped quietly. Enable pg_cron (Database, Extensions) and apply it again. Only the local test runner sets `ptc.allow_missing_cron = 'on'` to skip the schedule; never set it on a real project.
 
 ## Running the tests locally
 
@@ -102,7 +126,7 @@ Needs `psql` and any Postgres 15 or newer where you are a superuser (no Supabase
 PGHOST=127.0.0.1 PGPORT=5432 PGUSER=postgres supabase/tests/run.sh
 ```
 
-Optional: `PGPASSWORD`, `PGDATABASE` (default `postgres`), `PTC_TEST_DB_PREFIX` (default `ptc_test`), `PTC_TEST_KEEP=1` to keep the test databases. The runner builds two fresh databases with `shim.sql` (a small Supabase look-alike) and all migrations, applied as a non-superuser role, then runs each `*_test.sql` in its own copy with `fixtures.sql` (invented people, fake numbers). It prints one `ok` or `not ok` line per check and exits non-zero on any failure. Never apply `shim.sql` to a real Supabase project.
+Optional: `PGPASSWORD`, `PGDATABASE` (default `postgres`), `PTC_TEST_DB_PREFIX` (default `ptc_test`), `PTC_TEST_KEEP=1` to keep the test databases. The runner builds two fresh databases with `shim.sql` (a small Supabase look-alike) and all migrations, applied as a non-superuser role, then runs each `*_test.sql` in its own copy with `fixtures.sql` (invented people, fake numbers). It also checks a database with only the first migration (`first_migration_only.sql`), and the retention schedule with and without a pg_cron stand-in (`cron_stub.sql`). It prints one `ok` or `not ok` line per check and exits non-zero on any failure. Never apply `shim.sql` to a real Supabase project.
 
 ## Phase 2: how it fits
 

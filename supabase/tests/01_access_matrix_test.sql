@@ -230,16 +230,22 @@ rollback;
 
 begin;
 select tests.as_user(tests.admin_id());
-select tests.lives($$insert into storage.objects (bucket_id, name) values ('public-media', 'a.jpg')$$,
-                   'DB2 admin can upload to public-media');
+select tests.lives($$insert into storage.objects (bucket_id, name) values ('public-media', 'photos/unpublished.jpg')$$,
+                   'DB2 admin can upload to public-media (a consented row has that path)');
 select tests.lives($$insert into storage.objects (bucket_id, name) values ('private-media', 'a.jpg')$$,
                    'DB2 admin can upload to private-media');
 select tests.ok(tests.cnt($$select * from storage.objects where bucket_id = 'private-media'$$) = 2,
                 'DB2 admin can list private-media');
 do $$ declare n bigint; begin
-  update storage.objects set name = name || '.old' where name = 'a.jpg'; get diagnostics n = row_count;
-  perform tests.ok(n = 2, 'DB2 admin can update storage objects in both buckets');
-  delete from storage.objects where name = 'a.jpg.old'; get diagnostics n = row_count;
-  perform tests.ok(n = 2, 'DB2 admin can delete storage objects in both buckets');
+  update storage.objects set name = name || '.old' where bucket_id = 'private-media' and name = 'a.jpg';
+  get diagnostics n = row_count;
+  perform tests.ok(n = 1, 'DB2 admin can rename storage objects in private-media');
+  update storage.objects set bucket_id = 'private-media' where bucket_id = 'public-media' and name = 'photos/unpublished.jpg';
+  get diagnostics n = row_count;
+  perform tests.ok(n = 1, 'DB2 admin can move a file from public-media to private-media');
+  delete from storage.objects where name in ('a.jpg.old', 'photos/unpublished.jpg'); get diagnostics n = row_count;
+  perform tests.ok(n = 2, 'DB2 admin can delete storage objects in private-media');
+  delete from storage.objects where bucket_id = 'public-media' and name = 'photos/ok.jpg'; get diagnostics n = row_count;
+  perform tests.ok(n = 1, 'DB2 admin can delete storage objects in public-media');
 end $$;
 rollback;

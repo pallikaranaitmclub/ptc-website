@@ -7,7 +7,7 @@ begin;
 select tests.as_anon();
 select tests.throws($$select public.submit_guest_registration(p_gate_secret => 'test-gate-secret-not-real',
   p_ip_hash => 'ip-a', p_full_name => 'New Guest', p_phone => '+91 00000 00030', p_email => null,
-  p_visit_date => date '2099-03-01', p_heard_from => null, p_consent => true)$$,
+  p_visit_date => current_date + 7, p_heard_from => null, p_consent => true)$$,
   'PT403', 'DB4 no configured gate hash: guest registration refused', 'gate_not_configured');
 select tests.throws($$select public.submit_guestbook_entry('test-gate-secret-not-real', 'ip-a', 'Name', 'Wish', null)$$,
   'PT403', 'DB4 no configured gate hash: guestbook refused', 'gate_not_configured');
@@ -29,11 +29,11 @@ values ('form_gate', encode(sha256(convert_to('test-gate-secret-not-real', 'UTF8
 begin;
 select tests.as_anon();
 select tests.throws($$select public.submit_guest_registration('wrong-secret', 'ip-a', 'New Guest',
-  '+91 00000 00030', null, date '2099-03-01', null, true)$$, 'PT403', 'DB4 wrong gate secret refused (guest registration)', 'gate_rejected');
+  '+91 00000 00030', null, current_date + 7, null, true)$$, 'PT403', 'DB4 wrong gate secret refused (guest registration)', 'gate_rejected');
 select tests.throws($$select public.submit_guest_registration(null, 'ip-a', 'New Guest',
-  '+91 00000 00030', null, date '2099-03-01', null, true)$$, 'PT403', 'DB4 missing gate secret refused (guest registration)', 'gate_rejected');
+  '+91 00000 00030', null, current_date + 7, null, true)$$, 'PT403', 'DB4 missing gate secret refused (guest registration)', 'gate_rejected');
 select tests.throws($$select public.submit_guest_registration('', 'ip-a', 'New Guest',
-  '+91 00000 00030', null, date '2099-03-01', null, true)$$, 'PT403', 'DB4 empty gate secret refused (guest registration)', 'gate_rejected');
+  '+91 00000 00030', null, current_date + 7, null, true)$$, 'PT403', 'DB4 empty gate secret refused (guest registration)', 'gate_rejected');
 select tests.throws($$select public.submit_rsvp('wrong-secret', 'ip-a', 150, 'New Rsvp', '+91 00000 00031',
   null, 'guest', 2, true)$$, 'PT403', 'DB4 wrong gate secret refused (rsvp)');
 select tests.throws($$select public.submit_guestbook_entry('wrong-secret', 'ip-a', 'Name', 'Wish', null)$$,
@@ -59,7 +59,7 @@ declare id_g uuid; id_r uuid; id_b uuid; id_c uuid; ok boolean;
 begin
   perform tests.as_anon();
   id_g := public.submit_guest_registration('test-gate-secret-not-real', 'ip-a', '  New Guest  ',
-            '+91 00000 00030', 'new.guest@example.test', date '2099-03-01', 'website', true);
+            '+91 00000 00030', 'new.guest@example.test', current_date + 7, 'website', true);
   id_r := public.submit_rsvp('test-gate-secret-not-real', 'ip-a', 150, 'New Rsvp', '+91 00000 00031',
             null, 'guest', 3, true);
   id_b := public.submit_guestbook_entry('test-gate-secret-not-real', 'ip-a', 'Wisher', 'Happy 150!', 'friend');
@@ -112,14 +112,14 @@ begin
   perform tests.as_anon();
   for i in 1..5 loop
     perform public.submit_guest_registration('test-gate-secret-not-real', 'ip-r', 'Guest ' || i,
-              '+91 00000 00040', null, date '2099-03-01', null, true);
+              '+91 00000 00040', null, current_date + 7, null, true);
   end loop;
   perform tests.as_owner();
   n0 := (select count(*) from public.guest_registrations);
   perform tests.ok(n0 = 6, 'DB4 five guest registrations from one ip_hash are accepted (old rows ignored)');
   perform tests.as_anon();
   perform tests.throws($q$select public.submit_guest_registration('test-gate-secret-not-real', 'ip-r', 'Guest 6',
-            '+91 00000 00040', null, date '2099-03-01', null, true)$q$,
+            '+91 00000 00040', null, current_date + 7, null, true)$q$,
             'PT429', 'DB4 sixth guest registration in 10 minutes is rate limited', 'rate_limited');
   perform tests.as_owner();
   perform tests.ok((select count(*) from public.guest_registrations) = n0
@@ -128,10 +128,10 @@ begin
                    'DB4 rate-limited call saved nothing');
   perform tests.as_anon();
   perform tests.lives($q$select public.submit_guest_registration('test-gate-secret-not-real', 'ip-other', 'Other',
-            '+91 00000 00041', null, date '2099-03-01', null, true)$q$,
+            '+91 00000 00041', null, current_date + 7, null, true)$q$,
             'DB4 a different ip_hash can still register');
   perform tests.lives($q$select public.submit_contact_message('test-gate-secret-not-real', 'ip-r', 'Same Ip',
-            null, null, 'Different form', true)$q$,
+            null, '+91 00000 00043', 'Different form', true)$q$,
             'DB4 limits are per form: same ip_hash can use another form');
 
   for i in 1..5 loop
@@ -141,10 +141,10 @@ begin
   perform tests.throws($q$select public.submit_rsvp('test-gate-secret-not-real', 'ip-v', 150, 'Rsvp 6',
             '+91 00000 00042', null, 'guest', 1, true)$q$, 'PT429', 'DB4 sixth rsvp in 10 minutes is rate limited');
   for i in 1..4 loop
-    perform public.submit_contact_message('test-gate-secret-not-real', 'ip-r', 'C' || i, null, null, 'Msg', true);
+    perform public.submit_contact_message('test-gate-secret-not-real', 'ip-r', 'C' || i, null, '+91 00000 00043', 'Msg', true);
   end loop;
   perform tests.throws($q$select public.submit_contact_message('test-gate-secret-not-real', 'ip-r', 'C6',
-            null, null, 'Msg', true)$q$, 'PT429', 'DB4 sixth contact message in 10 minutes is rate limited');
+            null, '+91 00000 00043', 'Msg', true)$q$, 'PT429', 'DB4 sixth contact message in 10 minutes is rate limited');
 
   for i in 1..30 loop
     perform public.submit_guestbook_entry('test-gate-secret-not-real', 'ip-b', 'Wisher ' || i, 'Wish ' || i, null);
@@ -168,20 +168,20 @@ declare
   s constant text := 'test-gate-secret-not-real';
   long101 constant text := repeat('a', 101);
   cases constant text[][] := array[
-    ['guest: empty name',          format($q$select public.submit_guest_registration(%L,'ip-x','','+91 00000 00050',null,'2099-03-01',null,true)$q$, s)],
-    ['guest: blank name',          format($q$select public.submit_guest_registration(%L,'ip-x','   ','+91 00000 00050',null,'2099-03-01',null,true)$q$, s)],
-    ['guest: null name',           format($q$select public.submit_guest_registration(%L,'ip-x',null,'+91 00000 00050',null,'2099-03-01',null,true)$q$, s)],
-    ['guest: name over 100',       format($q$select public.submit_guest_registration(%L,'ip-x',%L,'+91 00000 00050',null,'2099-03-01',null,true)$q$, s, long101)],
-    ['guest: missing phone',       format($q$select public.submit_guest_registration(%L,'ip-x','Name',null,null,'2099-03-01',null,true)$q$, s)],
-    ['guest: phone over 20',       format($q$select public.submit_guest_registration(%L,'ip-x','Name','+91 00000 00000 00000 0',null,'2099-03-01',null,true)$q$, s)],
-    ['guest: phone with letters',  format($q$select public.submit_guest_registration(%L,'ip-x','Name','call me maybe',null,'2099-03-01',null,true)$q$, s)],
-    ['guest: email over 254',      format($q$select public.submit_guest_registration(%L,'ip-x','Name','+91 00000 00050',%L,'2099-03-01',null,true)$q$, s, repeat('e', 250) || '@example.test')],
-    ['guest: malformed email',     format($q$select public.submit_guest_registration(%L,'ip-x','Name','+91 00000 00050','not-an-email','2099-03-01',null,true)$q$, s)],
+    ['guest: empty name',          format($q$select public.submit_guest_registration(%L,'ip-x','','+91 00000 00050',null,current_date + 7,null,true)$q$, s)],
+    ['guest: blank name',          format($q$select public.submit_guest_registration(%L,'ip-x','   ','+91 00000 00050',null,current_date + 7,null,true)$q$, s)],
+    ['guest: null name',           format($q$select public.submit_guest_registration(%L,'ip-x',null,'+91 00000 00050',null,current_date + 7,null,true)$q$, s)],
+    ['guest: name over 100',       format($q$select public.submit_guest_registration(%L,'ip-x',%L,'+91 00000 00050',null,current_date + 7,null,true)$q$, s, long101)],
+    ['guest: missing phone',       format($q$select public.submit_guest_registration(%L,'ip-x','Name',null,null,current_date + 7,null,true)$q$, s)],
+    ['guest: phone over 20',       format($q$select public.submit_guest_registration(%L,'ip-x','Name','+91 00000 00000 00000 0',null,current_date + 7,null,true)$q$, s)],
+    ['guest: phone with letters',  format($q$select public.submit_guest_registration(%L,'ip-x','Name','call me maybe',null,current_date + 7,null,true)$q$, s)],
+    ['guest: email over 254',      format($q$select public.submit_guest_registration(%L,'ip-x','Name','+91 00000 00050',%L,current_date + 7,null,true)$q$, s, repeat('e', 250) || '@example.test')],
+    ['guest: malformed email',     format($q$select public.submit_guest_registration(%L,'ip-x','Name','+91 00000 00050','not-an-email',current_date + 7,null,true)$q$, s)],
     ['guest: missing visit date',  format($q$select public.submit_guest_registration(%L,'ip-x','Name','+91 00000 00050',null,null,null,true)$q$, s)],
-    ['guest: heard_from over 100', format($q$select public.submit_guest_registration(%L,'ip-x','Name','+91 00000 00050',null,'2099-03-01',%L,true)$q$, s, long101)],
-    ['guest: consent false',       format($q$select public.submit_guest_registration(%L,'ip-x','Name','+91 00000 00050',null,'2099-03-01',null,false)$q$, s)],
-    ['guest: consent null',        format($q$select public.submit_guest_registration(%L,'ip-x','Name','+91 00000 00050',null,'2099-03-01',null,null)$q$, s)],
-    ['guest: missing ip_hash',     format($q$select public.submit_guest_registration(%L,null,'Name','+91 00000 00050',null,'2099-03-01',null,true)$q$, s)],
+    ['guest: heard_from over 100', format($q$select public.submit_guest_registration(%L,'ip-x','Name','+91 00000 00050',null,current_date + 7,%L,true)$q$, s, long101)],
+    ['guest: consent false',       format($q$select public.submit_guest_registration(%L,'ip-x','Name','+91 00000 00050',null,current_date + 7,null,false)$q$, s)],
+    ['guest: consent null',        format($q$select public.submit_guest_registration(%L,'ip-x','Name','+91 00000 00050',null,current_date + 7,null,null)$q$, s)],
+    ['guest: missing ip_hash',     format($q$select public.submit_guest_registration(%L,null,'Name','+91 00000 00050',null,current_date + 7,null,true)$q$, s)],
     ['rsvp: party size 0',         format($q$select public.submit_rsvp(%L,'ip-x',150,'Name','+91 00000 00050',null,'guest',0,true)$q$, s)],
     ['rsvp: party size 11',        format($q$select public.submit_rsvp(%L,'ip-x',150,'Name','+91 00000 00050',null,'guest',11,true)$q$, s)],
     ['rsvp: party size null',      format($q$select public.submit_rsvp(%L,'ip-x',150,'Name','+91 00000 00050',null,'guest',null,true)$q$, s)],
@@ -189,7 +189,6 @@ declare
     ['rsvp: consent false',        format($q$select public.submit_rsvp(%L,'ip-x',150,'Name','+91 00000 00050',null,'guest',1,false)$q$, s)],
     ['rsvp: draft meeting',        format($q$select public.submit_rsvp(%L,'ip-x',2,'Name','+91 00000 00050',null,'guest',1,true)$q$, s)],
     ['rsvp: unknown meeting',      format($q$select public.submit_rsvp(%L,'ip-x',4242,'Name','+91 00000 00050',null,'guest',1,true)$q$, s)],
-    ['rsvp: past meeting',         format($q$select public.submit_rsvp(%L,'ip-x',1,'Name','+91 00000 00050',null,'guest',1,true)$q$, s)],
     ['rsvp: empty name',           format($q$select public.submit_rsvp(%L,'ip-x',150,'','+91 00000 00050',null,'guest',1,true)$q$, s)],
     ['guestbook: empty name',      format($q$select public.submit_guestbook_entry(%L,'ip-x','','Wish',null)$q$, s)],
     ['guestbook: empty message',   format($q$select public.submit_guestbook_entry(%L,'ip-x','Name','  ',null)$q$, s)],
@@ -219,12 +218,70 @@ begin
   perform tests.as_anon();
   perform tests.lives(format($q$select public.submit_guestbook_entry(%L,'ip-y',%L,%L,null)$q$, s, repeat('n', 100), repeat('m', 300)),
                       'DB4 guestbook accepts name of 100 and message of 300');
-  perform tests.lives(format($q$select public.submit_contact_message(%L,'ip-y','Name',null,null,%L,true)$q$, s, repeat('m', 1000)),
+  perform tests.lives(format($q$select public.submit_contact_message(%L,'ip-y','Name',null,'+91 00000 00043',%L,true)$q$, s, repeat('m', 1000)),
                       'DB4 contact accepts message of 1000');
   perform tests.lives(format($q$select public.submit_rsvp(%L,'ip-y',150,'Name','+91 00000 00050',null,'member',10,true)$q$, s),
                       'DB4 rsvp accepts party size 10');
   perform tests.lives(format($q$select public.submit_rsvp(%L,'ip-y',150,'Name','+91 00000 00050',null,'guest',1,true)$q$, s),
                       'DB4 rsvp accepts party size 1');
+  perform tests.as_owner();
+end $$;
+rollback;
+
+-- Club rules: contact needs phone or email (B1), RSVPs close when the
+-- meeting starts (B2), visit date is today to 366 days ahead in India (B3).
+begin;
+insert into public.meetings (number, title, starts_at, ends_at, status) values
+  (951, 'Running meeting', now() - interval '1 minute', now() + interval '2 hours', 'published'),
+  (952, 'Soon meeting',    now() + interval '1 hour',   now() + interval '3 hours', 'published');
+do $$
+declare
+  s constant text := 'test-gate-secret-not-real';
+  ist constant date := (now() at time zone 'Asia/Kolkata')::date;
+  d text;
+begin
+  perform tests.as_anon();
+  -- B1
+  perform tests.throws(format($q$select public.submit_contact_message(%L,'ip-b1a','Name',null,null,'Hello',true)$q$, s),
+                       'PT400', 'DB4 contact with neither phone nor email is refused', 'invalid_input');
+  perform tests.throws(format($q$select public.submit_contact_message(%L,'ip-b1b','Name','  ','',' Hello ',true)$q$, s),
+                       'PT400', 'DB4 contact with blank phone and email is refused', 'invalid_input');
+  begin
+    perform public.submit_contact_message(s, 'ip-b1c', 'Name', null, null, 'Hello', true);
+    d := 'no error';
+  exception when others then
+    get stacked diagnostics d = pg_exception_detail;
+  end;
+  perform tests.ok(d = 'phone_or_email', 'DB4 contact without phone and email names the field phone_or_email', d);
+  perform tests.lives(format($q$select public.submit_contact_message(%L,'ip-b1d','Name','a@example.test',null,'Hello',true)$q$, s),
+                      'DB4 contact with only an email is accepted');
+  perform tests.lives(format($q$select public.submit_contact_message(%L,'ip-b1e','Name',null,'+91 00000 00044','Hello',true)$q$, s),
+                      'DB4 contact with only a phone is accepted');
+  -- B2
+  perform tests.throws(format($q$select public.submit_rsvp(%L,'ip-b2a',951,'Name','+91 00000 00050',null,'guest',1,true)$q$, s),
+                       'PT400', 'DB4 RSVP is closed once the meeting has started', 'rsvp_closed');
+  perform tests.throws(format($q$select public.submit_rsvp(%L,'ip-b2b',1,'Name','+91 00000 00050',null,'guest',1,true)$q$, s),
+                       'PT400', 'DB4 RSVP is closed for a past meeting', 'rsvp_closed');
+  perform tests.throws(format($q$select public.submit_rsvp(%L,'ip-b2c',2,'Name','+91 00000 00050',null,'guest',1,true)$q$, s),
+                       'PT400', 'DB4 RSVP for a draft meeting is invalid_input, not closed', 'invalid_input');
+  perform tests.lives(format($q$select public.submit_rsvp(%L,'ip-b2d',952,'Name','+91 00000 00050',null,'guest',1,true)$q$, s),
+                      'DB4 RSVP is open until the meeting starts');
+  -- B3
+  perform tests.throws(format($q$select public.submit_guest_registration(%L,'ip-b3a','Name','+91 00000 00050',null,%L,null,true)$q$, s, ist - 1),
+                       'PT400', 'DB4 guest visit date yesterday (India time) is refused', 'invalid_input');
+  perform tests.throws(format($q$select public.submit_guest_registration(%L,'ip-b3b','Name','+91 00000 00050',null,%L,null,true)$q$, s, ist + 367),
+                       'PT400', 'DB4 guest visit date 367 days ahead is refused', 'invalid_input');
+  begin
+    perform public.submit_guest_registration(s, 'ip-b3c', 'Name', '+91 00000 00050', null, ist - 1, null, true);
+    d := 'no error';
+  exception when others then
+    get stacked diagnostics d = pg_exception_detail;
+  end;
+  perform tests.ok(d = 'visit_date', 'DB4 a visit date out of range names the field visit_date', d);
+  perform tests.lives(format($q$select public.submit_guest_registration(%L,'ip-b3d','Name','+91 00000 00050',null,%L,null,true)$q$, s, ist),
+                      'DB4 guest visit date today (India time) is accepted');
+  perform tests.lives(format($q$select public.submit_guest_registration(%L,'ip-b3e','Name','+91 00000 00050',null,%L,null,true)$q$, s, ist + 366),
+                      'DB4 guest visit date 366 days ahead is accepted');
   perform tests.as_owner();
 end $$;
 rollback;

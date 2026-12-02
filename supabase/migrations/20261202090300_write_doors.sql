@@ -4,6 +4,7 @@
 -- rate limit, save. Errors the server can map (SQLSTATE / message):
 --   PT403 gate_not_configured | gate_rejected   -> server misconfigured
 --   PT400 invalid_input (detail = field name)   -> fix the form input
+--   PT400 rsvp_closed (detail = meeting_number) -> "RSVPs for this meeting are closed"
 --   PT429 rate_limited                          -> "Please try again in a few minutes"
 -- PostgREST turns PTxxx into HTTP status xxx.
 -- The gate secret hash lives in private.app_secrets (name 'form_gate');
@@ -151,6 +152,11 @@ begin
   if p_visit_date is null then
     perform private.invalid('visit_date', 'required');
   end if;
+  -- today or up to 366 days ahead, by the club's calendar (India)
+  if p_visit_date not between (pg_catalog.now() at time zone 'Asia/Kolkata')::date
+                          and (pg_catalog.now() at time zone 'Asia/Kolkata')::date + 366 then
+    perform private.invalid('visit_date', 'must be today or within the next 366 days');
+  end if;
   if p_consent is not true then
     perform private.invalid('consent', 'consent is required');
   end if;
@@ -177,6 +183,7 @@ declare
   v_phone   text;
   v_email   text;
   v_meeting uuid;
+  v_starts  timestamptz;
   v_id      uuid;
 begin
   perform private.check_gate(p_gate_secret);
@@ -193,14 +200,17 @@ begin
   if p_consent is not true then
     perform private.invalid('consent', 'consent is required');
   end if;
-  -- only published meetings that have not ended take RSVPs
-  select m.id into v_meeting
+  -- only published meetings take RSVPs, and only until they start
+  select m.id, m.starts_at into v_meeting, v_starts
     from public.meetings m
    where m.number = p_meeting_number
-     and m.status = 'published'
-     and coalesce(m.ends_at, m.starts_at) >= pg_catalog.now();
+     and m.status = 'published';
   if v_meeting is null then
-    perform private.invalid('meeting_number', 'no open meeting with this number');
+    perform private.invalid('meeting_number', 'no published meeting with this number');
+  end if;
+  if pg_catalog.now() >= v_starts then
+    raise exception 'rsvp_closed' using errcode = 'PT400', detail = 'meeting_number',
+      hint = 'RSVPs for this meeting are closed.';
   end if;
   perform private.take_rate_limit('rsvp', v_ip, 5);
 
@@ -261,6 +271,9 @@ begin
   v_email   := private.clean_email(p_email, 'email', false);
   v_phone   := private.clean_phone(p_phone, 'phone', false);
   v_message := private.clean_text(p_message, 'message', 1000, true);
+  if v_email is null and v_phone is null then
+    perform private.invalid('phone_or_email', 'give a phone number or an email address');
+  end if;
   if p_consent is not true then
     perform private.invalid('consent', 'consent is required');
   end if;

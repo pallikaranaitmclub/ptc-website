@@ -11,6 +11,11 @@
 # order (DB1), applied as the non-superuser role ptc_migrator, one file
 # per transaction. The first becomes a template with helpers.sql and
 # fixtures.sql; every *_test.sql then runs in its own copy of it.
+# Stage checks: shim plus only the first migration (DB0), and the
+# retention schedule with and without pg_cron (DB10).
+# Local Postgres has no pg_cron, so the runner sets
+# ptc.allow_missing_cron = 'on' for the normal builds. Never set it on
+# a real project.
 # Exit code is non-zero if anything fails.
 
 set -uo pipefail
@@ -34,20 +39,54 @@ sql_maint() { "${psql_base[@]}" -d "$maint" -c 'set client_min_messages = warnin
 drop_db()   { sql_maint "drop database if exists \"$1\" with (force)"; }
 create_db() { drop_db "$1" && sql_maint "create database \"$1\" ${2:-}"; }
 
-# Apply shim and all migrations to a fresh database. Prints errors.
-build_base() {
-  local db="$1" f out
-  create_db "$db" || return 1
-  out="$("${psql_base[@]}" -d "$db" -1 -f "$here/shim.sql" 2>&1)" \
-    || { echo "$out"; return 1; }
-  for f in "$migrations"/*.sql; do
-    out="$("${psql_base[@]}" -d "$db" -1 -c 'set role ptc_migrator' -f "$f" 2>&1)" \
+# Run one SQL file as the superuser in one transaction. Prints errors.
+apply_super() {
+  local out
+  out="$("${psql_base[@]}" -d "$1" -1 -f "$2" 2>&1)" || { echo "$(basename "$2") failed:"; echo "$out"; return 1; }
+}
+
+# apply_migrations DB ALLOW_MISSING_CRON FILE...: apply migrations as
+# ptc_migrator, one file per transaction. Prints errors.
+apply_migrations() {
+  local db="$1" allow="$2" f out
+  shift 2
+  local extra=()
+  [ "$allow" = 1 ] && extra=(-c "set ptc.allow_missing_cron = 'on'")
+  for f in "$@"; do
+    out="$("${psql_base[@]}" -d "$db" -1 -c 'set role ptc_migrator' "${extra[@]}" -f "$f" 2>&1)" \
       || { echo "migration $(basename "$f") failed:"; echo "$out"; return 1; }
     if grep -q 'WARNING' <<<"$out"; then
       echo "migration $(basename "$f") warned:"; echo "$out"; return 1
     fi
   done
 }
+
+# Apply shim and all migrations to a fresh database. Prints errors.
+build_base() {
+  create_db "$1" || return 1
+  apply_super "$1" "$here/shim.sql" || return 1
+  apply_migrations "$1" 1 "$migrations"/*.sql
+}
+
+# run_checks DB FILE: run a check file, count its ok / not ok lines.
+run_checks() {
+  local db="$1" t="$2" out rc line
+  out="$("${psql_base[@]}" -d "$db" -f "$t" 2>&1)"
+  rc=$?
+  while IFS= read -r line; do
+    case "$line" in
+      "ok - "*) echo "$line"; pass=$((pass + 1)) ;;
+      "not ok - "*) echo "$line"; fail=$((fail + 1)) ;;
+    esac
+  done < <(sed -nE 's/.*NOTICE:  ((not )?ok - .*)$/\1/p' <<<"$out")
+  if [ "$rc" -ne 0 ] || grep -q 'ERROR:' <<<"$out"; then
+    echo "# $(basename "$t") stopped with an error:"
+    grep -E 'ERROR|DETAIL|CONTEXT' <<<"$out" | sed 's/^/#   /'
+    errors=$((errors + 1))
+  fi
+}
+
+keep_or_drop() { [ "${PTC_TEST_KEEP:-0}" = 1 ] || drop_db "$1"; }
 
 echo "# DB1: shim + migrations on fresh databases"
 files=("$migrations"/*.sql)
@@ -65,11 +104,52 @@ if [ "$fail" -gt 0 ]; then
   exit 1
 fi
 
+echo "# DB0: shim + only the first migration"
+db="${prefix}_first_only"
+if msg="$(create_db "$db" && apply_super "$db" "$here/shim.sql" \
+          && apply_migrations "$db" 1 "${files[0]}" && apply_super "$db" "$here/helpers.sql")"; then
+  run_checks "$db" "$here/first_migration_only.sql"
+else
+  echo "$msg"; say_bad "DB0 shim + first migration apply"
+fi
+keep_or_drop "$db"
+
+echo "# DB10: retention schedule"
+db="${prefix}_no_cron"
+if create_db "$db" && apply_super "$db" "$here/shim.sql" >/dev/null; then
+  if msg="$(apply_migrations "$db" 0 "${files[@]}")"; then
+    say_bad "DB10 without pg_cron and without ptc.allow_missing_cron the migrations fail: they applied"
+  elif grep -q 'pg_cron_unavailable' <<<"$msg"; then
+    say_ok "DB10 without pg_cron and without ptc.allow_missing_cron the migrations fail (pg_cron_unavailable)"
+  else
+    echo "$msg" | sed 's/^/#   /'
+    say_bad "DB10 without pg_cron and without ptc.allow_missing_cron the migrations fail: wrong error"
+  fi
+else
+  say_bad "DB10 could not prepare the no-cron database"
+fi
+keep_or_drop "$db"
+
+db="${prefix}_cron_stub"
+if msg="$(create_db "$db" && apply_super "$db" "$here/shim.sql" && apply_super "$db" "$here/cron_stub.sql" \
+          && apply_migrations "$db" 0 "${files[@]}")"; then
+  n="$("${psql_base[@]}" -d "$db" -Atc "select count(*) from cron.job where jobname = 'ptc-retention'
+          and schedule = '30 21 * * *' and command = 'select private.run_retention()'")"
+  if [ "$n" = 1 ]; then
+    say_ok "DB10 with pg_cron the retention job is scheduled daily at 21:30 UTC"
+  else
+    say_bad "DB10 with pg_cron the retention job is scheduled daily at 21:30 UTC: $n matching jobs"
+  fi
+else
+  echo "$msg" | sed 's/^/#   /'
+  say_bad "DB10 with pg_cron the retention job is scheduled daily at 21:30 UTC: migrations failed"
+fi
+keep_or_drop "$db"
+
 template="${prefix}_template"
 create_db "$template" "template \"${prefix}_fresh_1\"" || exit 1
 for f in helpers.sql fixtures.sql; do
-  out="$("${psql_base[@]}" -d "$template" -1 -f "$here/$f" 2>&1)" \
-    || { echo "$f failed:"; echo "$out"; exit 1; }
+  apply_super "$template" "$here/$f" || exit 1
 done
 
 for t in "$here"/*_test.sql; do
@@ -77,20 +157,8 @@ for t in "$here"/*_test.sql; do
   db="${prefix}_${name}"
   echo "# $name"
   create_db "$db" "template \"$template\"" || { errors=$((errors + 1)); continue; }
-  out="$("${psql_base[@]}" -d "$db" -f "$t" 2>&1)"
-  rc=$?
-  while IFS= read -r line; do
-    case "$line" in
-      "ok - "*) echo "$line"; pass=$((pass + 1)) ;;
-      "not ok - "*) echo "$line"; fail=$((fail + 1)) ;;
-    esac
-  done < <(sed -nE 's/.*NOTICE:  ((not )?ok - .*)$/\1/p' <<<"$out")
-  if [ "$rc" -ne 0 ] || grep -q 'ERROR:' <<<"$out"; then
-    echo "# $name stopped with an error:"
-    grep -E 'ERROR|DETAIL|CONTEXT' <<<"$out" | sed 's/^/#   /'
-    errors=$((errors + 1))
-  fi
-  [ "${PTC_TEST_KEEP:-0}" = 1 ] || drop_db "$db"
+  run_checks "$db" "$t"
+  keep_or_drop "$db"
 done
 
 if [ "${PTC_TEST_KEEP:-0}" != 1 ]; then

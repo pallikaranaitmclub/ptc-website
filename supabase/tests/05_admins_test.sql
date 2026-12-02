@@ -43,3 +43,34 @@ select tests.as_user(tests.admin2_id());
 select tests.lives(format('delete from public.admin_users where user_id = %L', tests.admin2_id()),
                    'DB6 an admin can step down while another admin remains');
 rollback;
+
+-- Removing an admin needs READ COMMITTED: under a snapshot isolation
+-- level two sessions could each remove "the other" admin.
+begin isolation level repeatable read;
+insert into public.admin_users (user_id) values (tests.admin2_id());
+select tests.as_user(tests.admin_id());
+select tests.throws(format('delete from public.admin_users where user_id = %L', tests.admin2_id()),
+                    'P0001', 'DB6 removing an admin under REPEATABLE READ is refused',
+                    'admin_removal_needs_read_committed');
+rollback;
+
+begin isolation level serializable;
+insert into public.admin_users (user_id) values (tests.admin2_id());
+select tests.as_user(tests.admin_id());
+select tests.throws(format('delete from public.admin_users where user_id = %L', tests.admin2_id()),
+                    'P0001', 'DB6 removing an admin under SERIALIZABLE is refused',
+                    'admin_removal_needs_read_committed');
+rollback;
+
+-- added_by is always the admin who adds the row.
+begin;
+select tests.as_user(tests.admin_id());
+select tests.throws(format('insert into public.admin_users (user_id, added_by) values (%L, %L)',
+                           tests.admin2_id(), tests.user_id()),
+                    '42501', 'DB6 an admin cannot record someone else as added_by');
+select tests.throws(format('insert into public.admin_users (user_id, added_by) values (%L, null)', tests.admin2_id()),
+                    '42501', 'DB6 an admin cannot leave added_by empty');
+select tests.lives(format('insert into public.admin_users (user_id, added_by) values (%L, %L)',
+                          tests.admin2_id(), tests.admin_id()),
+                   'DB6 an admin may give their own id as added_by');
+rollback;

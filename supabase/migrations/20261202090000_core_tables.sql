@@ -1,10 +1,21 @@
 -- PTC website: core tables.
--- Times are timestamptz (stored in UTC). Access rules come in the next
--- migration; nothing here is reachable until then.
+-- Times are timestamptz (stored in UTC). Every table is locked as soon as
+-- it is created: no rights for anon or authenticated, and RLS on. The
+-- admin policies come in the next migration, so until then the API
+-- roles can do nothing at all.
 
 create schema if not exists private;
 revoke all on schema private from public;
 comment on schema private is 'Not exposed through the API. Secrets, rate limits, helper functions.';
+
+-- Supabase grants the API roles every right on new objects in public.
+-- Turn that off for the role running these migrations BEFORE any table
+-- exists, so nothing is open even for a moment and later migrations
+-- cannot expose something by forgetting a revoke.
+alter default privileges in schema public revoke all on tables from anon, authenticated;
+alter default privileges in schema public revoke all on sequences from anon, authenticated;
+alter default privileges in schema public revoke all on functions from anon, authenticated;
+alter default privileges revoke execute on functions from public;
 
 -- Keeps updated_at current on every update.
 create or replace function private.set_updated_at()
@@ -19,7 +30,9 @@ end;
 $$;
 revoke all on function private.set_updated_at() from public;
 
--- Storage paths are written as '<bucket>/<object name>'.
+-- Storage paths are written as '<bucket>/<object name>'. Every stored
+-- path is checked: a known bucket, then one or more non-empty segments
+-- with no '/' at the start, no backslash and no '..' anywhere.
 
 create table public.site_settings (
   key         text primary key check (key ~ '^[a-z0-9_.-]{1,64}$'),
@@ -28,12 +41,15 @@ create table public.site_settings (
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now()
 );
+revoke all on table public.site_settings from public, anon, authenticated;
+alter table public.site_settings enable row level security;
 
 create table public.people (
   id               uuid primary key default gen_random_uuid(),
   full_name        text not null check (char_length(btrim(full_name)) between 1 and 100),
   bio              text check (char_length(bio) <= 2000),
-  photo_path       text check (photo_path ~ '^(public-media|private-media)/.+' and char_length(photo_path) <= 500),
+  photo_path       text check (photo_path ~ '^(public-media|private-media)(/[^/\\]+)+$' and strpos(photo_path, '..') = 0
+                        and char_length(photo_path) <= 500),
   phone            text check (char_length(phone) <= 20),
   email            text check (char_length(email) <= 254),
   consent_profile  boolean not null default false,
@@ -44,10 +60,13 @@ create table public.people (
   auth_user_id     uuid unique references auth.users (id) on delete set null, -- reserved for phase 2 member login
   created_at       timestamptz not null default now(),
   updated_at       timestamptz not null default now(),
-  -- a photo file sits in the public bucket only while photo consent is on
+  -- the path may name public-media only while photo consent is on; the
+  -- storage migration keeps the file itself in step with the row
   constraint people_public_photo_needs_consent
     check (photo_path is null or photo_path like 'private-media/%' or consent_photo)
 );
+revoke all on table public.people from public, anon, authenticated;
+alter table public.people enable row level security;
 create index people_public_idx on public.people (full_name) where consent_profile;
 
 create table public.admin_users (
@@ -55,6 +74,8 @@ create table public.admin_users (
   added_by    uuid references auth.users (id) on delete set null default auth.uid(),
   created_at  timestamptz not null default now()
 );
+revoke all on table public.admin_users from public, anon, authenticated;
+alter table public.admin_users enable row level security;
 create index admin_users_added_by_idx on public.admin_users (added_by);
 
 create table public.officer_terms (
@@ -69,6 +90,8 @@ create table public.officer_terms (
   updated_at  timestamptz not null default now(),
   check (ends_on is null or starts_on is null or ends_on >= starts_on)
 );
+revoke all on table public.officer_terms from public, anon, authenticated;
+alter table public.officer_terms enable row level security;
 create index officer_terms_person_idx on public.officer_terms (person_id);
 create index officer_terms_term_idx on public.officer_terms (term_label, sort_order);
 
@@ -88,6 +111,8 @@ create table public.meetings (
   updated_at      timestamptz not null default now(),
   check (ends_at is null or ends_at >= starts_at)
 );
+revoke all on table public.meetings from public, anon, authenticated;
+alter table public.meetings enable row level security;
 create index meetings_published_idx on public.meetings (starts_at) where status = 'published';
 
 create table public.meeting_guests (
@@ -100,6 +125,8 @@ create table public.meeting_guests (
   updated_at  timestamptz not null default now(),
   unique (meeting_id, person_id)
 );
+revoke all on table public.meeting_guests from public, anon, authenticated;
+alter table public.meeting_guests enable row level security;
 create index meeting_guests_person_idx on public.meeting_guests (person_id);
 
 create table public.awards (
@@ -113,6 +140,8 @@ create table public.awards (
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now()
 );
+revoke all on table public.awards from public, anon, authenticated;
+alter table public.awards enable row level security;
 create index awards_person_idx on public.awards (person_id);
 create index awards_meeting_idx on public.awards (meeting_id);
 
@@ -120,7 +149,8 @@ create table public.photos (
   id                 uuid primary key default gen_random_uuid(),
   meeting_id         uuid references public.meetings (id) on delete set null,
   storage_path       text not null unique
-                     check (storage_path ~ '^(public-media|private-media)/.+' and char_length(storage_path) <= 500),
+                     check (storage_path ~ '^(public-media|private-media)(/[^/\\]+)+$' and strpos(storage_path, '..') = 0
+                        and char_length(storage_path) <= 500),
   caption            text check (char_length(caption) <= 300),
   alt_text           text check (char_length(alt_text) <= 300),
   consent_confirmed  boolean not null default false,
@@ -128,10 +158,13 @@ create table public.photos (
   sort_order         integer not null default 0,
   created_at         timestamptz not null default now(),
   updated_at         timestamptz not null default now(),
-  -- a photo without confirmed consent never sits in the public bucket
+  -- the path may name public-media only with confirmed consent; the
+  -- storage migration keeps the file itself in step with the row
   constraint photos_public_needs_consent
     check (storage_path like 'private-media/%' or consent_confirmed)
 );
+revoke all on table public.photos from public, anon, authenticated;
+alter table public.photos enable row level security;
 create index photos_meeting_idx on public.photos (meeting_id);
 
 create table public.milestones (
@@ -146,6 +179,8 @@ create table public.milestones (
   created_at   timestamptz not null default now(),
   updated_at   timestamptz not null default now()
 );
+revoke all on table public.milestones from public, anon, authenticated;
+alter table public.milestones enable row level security;
 create index milestones_meeting_idx on public.milestones (meeting_id);
 create index milestones_photo_idx on public.milestones (photo_id);
 
@@ -159,6 +194,8 @@ create table public.testimonials (
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now()
 );
+revoke all on table public.testimonials from public, anon, authenticated;
+alter table public.testimonials enable row level security;
 create index testimonials_person_idx on public.testimonials (person_id);
 
 create table public.newsletters (
@@ -166,12 +203,16 @@ create table public.newsletters (
   issue_number  integer not null unique check (issue_number > 0),
   title         text not null check (char_length(btrim(title)) between 1 and 200),
   published_on  date,
-  pdf_path      text check (pdf_path ~ '^(public-media|private-media)/.+' and char_length(pdf_path) <= 500),
-  cover_path    text check (cover_path ~ '^(public-media|private-media)/.+' and char_length(cover_path) <= 500),
+  pdf_path      text check (pdf_path ~ '^(public-media|private-media)(/[^/\\]+)+$' and strpos(pdf_path, '..') = 0
+                        and char_length(pdf_path) <= 500),
+  cover_path    text check (cover_path ~ '^(public-media|private-media)(/[^/\\]+)+$' and strpos(cover_path, '..') = 0
+                        and char_length(cover_path) <= 500),
   published     boolean not null default false,
   created_at    timestamptz not null default now(),
   updated_at    timestamptz not null default now()
 );
+revoke all on table public.newsletters from public, anon, authenticated;
+alter table public.newsletters enable row level security;
 
 create table public.faqs (
   id          uuid primary key default gen_random_uuid(),
@@ -182,6 +223,8 @@ create table public.faqs (
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now()
 );
+revoke all on table public.faqs from public, anon, authenticated;
+alter table public.faqs enable row level security;
 
 create table public.guestbook_entries (
   id            uuid primary key default gen_random_uuid(),
@@ -194,6 +237,8 @@ create table public.guestbook_entries (
   created_at    timestamptz not null default now(),
   updated_at    timestamptz not null default now()
 );
+revoke all on table public.guestbook_entries from public, anon, authenticated;
+alter table public.guestbook_entries enable row level security;
 create index guestbook_approved_idx on public.guestbook_entries (created_at desc) where status = 'approved';
 create index guestbook_status_idx on public.guestbook_entries (status, created_at);
 create index guestbook_reviewed_by_idx on public.guestbook_entries (reviewed_by);
@@ -211,6 +256,8 @@ create table public.guest_registrations (
   created_at    timestamptz not null default now(),
   updated_at    timestamptz not null default now()
 );
+revoke all on table public.guest_registrations from public, anon, authenticated;
+alter table public.guest_registrations enable row level security;
 create index guest_registrations_created_idx on public.guest_registrations (created_at);
 create index guest_registrations_open_idx on public.guest_registrations (visit_date) where not handled;
 
@@ -226,6 +273,8 @@ create table public.rsvps (
   created_at     timestamptz not null default now(),
   updated_at     timestamptz not null default now()
 );
+revoke all on table public.rsvps from public, anon, authenticated;
+alter table public.rsvps enable row level security;
 create index rsvps_meeting_idx on public.rsvps (meeting_id);
 
 create table public.contact_messages (
@@ -240,6 +289,8 @@ create table public.contact_messages (
   created_at    timestamptz not null default now(),
   updated_at    timestamptz not null default now()
 );
+revoke all on table public.contact_messages from public, anon, authenticated;
+alter table public.contact_messages enable row level security;
 create index contact_messages_created_idx on public.contact_messages (created_at);
 create index contact_messages_open_idx on public.contact_messages (created_at) where not handled;
 
@@ -253,6 +304,8 @@ create table public.audit_log (
   changed_columns  text[] not null default '{}',
   at               timestamptz not null default now()
 );
+revoke all on table public.audit_log from public, anon, authenticated;
+alter table public.audit_log enable row level security;
 create index audit_log_row_idx on public.audit_log (table_name, row_id);
 create index audit_log_at_idx on public.audit_log (at);
 create index audit_log_actor_idx on public.audit_log (actor);
@@ -264,6 +317,8 @@ create table private.form_rate_limits (
   ip_hash     text not null check (char_length(ip_hash) between 1 and 128),
   created_at  timestamptz not null default now()
 );
+revoke all on table private.form_rate_limits from public, anon, authenticated;
+alter table private.form_rate_limits enable row level security;
 create index form_rate_limits_lookup_idx on private.form_rate_limits (form, ip_hash, created_at);
 create index form_rate_limits_created_idx on private.form_rate_limits (created_at);
 
@@ -272,6 +327,8 @@ create table private.app_secrets (
   secret_hash  text not null check (secret_hash ~ '^[0-9a-f]{64}$'),  -- sha256 hex, never the secret
   updated_at   timestamptz not null default now()
 );
+revoke all on table private.app_secrets from public, anon, authenticated;
+alter table private.app_secrets enable row level security;
 
 -- updated_at triggers
 do $$
