@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { viewWebsiteClass } from "./header-classes";
 
 export const ADMIN_NAV = [
   { href: "/admin", label: "Dashboard" },
@@ -15,37 +16,58 @@ export const ADMIN_NAV = [
   { href: "/admin/team", label: "Team" },
 ] as const;
 
-/** The admin menu. Below 1024px it folds behind an "Admin menu" button. */
+/**
+ * The admin menu, inside the admin header. Below 1024px the links, "View
+ * website" and "Sign out" fold behind one "Admin menu" button; from 1024px
+ * they show as a second row of the header.
+ */
 export function AdminNav({ signOut }: { signOut: (formData: FormData) => void | Promise<void> }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [lastPath, setLastPath] = useState(pathname);
+  const buttonRef = useRef<HTMLButtonElement>(null);
   const listId = useId();
   if (pathname !== lastPath) {
     setLastPath(pathname);
     setOpen(false);
   }
+
+  useEffect(() => {
+    if (!open) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setOpen(false);
+        buttonRef.current?.focus();
+      }
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open]);
+
   const current = (href: string) => (href === "/admin" ? pathname === "/admin" : pathname === href || pathname.startsWith(`${href}/`));
 
   return (
-    <nav aria-label="Admin" className="border-b border-cool-gray bg-fair-gray">
-      <div className="mx-auto flex w-full max-w-content flex-col px-4 md:px-6 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex items-center justify-between py-2 lg:hidden">
-          <span className="font-heading font-semibold text-loyal-blue">Club admin</span>
-          <button
-            type="button"
-            aria-expanded={open}
-            aria-controls={listId}
-            onClick={() => setOpen((v) => !v)}
-            className="inline-flex min-h-12 items-center gap-2 rounded-button border-2 border-loyal-blue bg-white px-4 font-heading font-semibold text-loyal-blue"
-          >
-            <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
-              {open ? <path d="M6 6l12 12M18 6L6 18" /> : <path d="M4 7h16M4 12h16M4 17h16" />}
-            </svg>
-            Admin menu
-          </button>
-        </div>
-        <ul id={listId} className={`${open ? "flex" : "hidden"} flex-col pb-2 lg:flex lg:flex-row lg:flex-wrap lg:gap-1 lg:py-2`}>
+    <nav aria-label="Admin" className="flex items-center lg:order-last lg:w-full">
+      <button
+        ref={buttonRef}
+        type="button"
+        aria-expanded={open}
+        aria-controls={listId}
+        onClick={() => setOpen((v) => !v)}
+        className="inline-flex min-h-12 items-center gap-2 rounded-button border-2 border-loyal-blue bg-white px-4 font-heading font-semibold text-loyal-blue active:translate-y-px lg:hidden"
+      >
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
+          {open ? <path d="M6 6l12 12M18 6L6 18" /> : <path d="M4 7h16M4 12h16M4 17h16" />}
+        </svg>
+        Admin menu
+      </button>
+      <div
+        id={listId}
+        className={`${
+          open ? "flex" : "hidden"
+        } absolute inset-x-0 top-full flex-col border-b border-cool-gray bg-white px-4 py-2 md:px-6 lg:static lg:flex lg:w-full lg:flex-row lg:items-center lg:justify-between lg:border-0 lg:p-0`}
+      >
+        <ul className="flex flex-col lg:flex-row lg:flex-wrap lg:gap-1">
           {ADMIN_NAV.map((item) => (
             <li key={item.href}>
               <Link
@@ -60,11 +82,16 @@ export function AdminNav({ signOut }: { signOut: (formData: FormData) => void | 
             </li>
           ))}
         </ul>
-        <form action={signOut} className={`${open ? "block" : "hidden"} pb-3 lg:block lg:pb-0`}>
-          <button type="submit" className="min-h-12 rounded-button px-3 font-heading font-semibold text-loyal-blue underline underline-offset-4 hover:no-underline lg:text-small">
-            Sign out
-          </button>
-        </form>
+        <div className="flex flex-col border-t border-cool-gray pt-2 lg:flex-row lg:items-center lg:gap-1 lg:border-0 lg:pt-0">
+          <Link href="/" className={viewWebsiteClass}>
+            View website
+          </Link>
+          <form action={signOut}>
+            <button type="submit" className="min-h-12 rounded-button px-3 font-heading font-semibold text-loyal-blue underline underline-offset-4 hover:no-underline lg:text-small">
+              Sign out
+            </button>
+          </form>
+        </div>
       </div>
     </nav>
   );

@@ -41,6 +41,7 @@ export function toAdminError(error: PgError): AdminError {
   if (code === "23505") return new AdminError("duplicate", /number/.test(`${message} ${error?.details ?? ""}`) ? "number" : null);
   if (code === "23503") return new AdminError("not_found", "reference");
   if (code === "PT409") return new AdminError("public_file");
+  if (code === "PT404" && message === "no_confirmed_user") return new AdminError("not_found", "no_confirmed_user");
   if (code === "P0001" && message === "last_admin") return new AdminError("last_admin");
   if (code === "23514" && /people_public_photo_needs_consent/.test(message)) return new AdminError("public_file");
   if (code === "23514" || code === "23502" || code === "22001" || code === "22P02" || code === "22007" || code === "22008") {
@@ -404,17 +405,19 @@ export class SupabaseAdminData implements AdminData {
   }
 
   async listAdmins(): Promise<AdminRow[]> {
-    const rows = check(await this.db.from("admin_users").select("user_id, added_by, created_at").order("created_at")) as {
+    // Admins cannot read auth.users; this admin-only function returns the emails.
+    const rows = check(await this.db.rpc("admin_list_admins")) as {
       user_id: string;
-      added_by: string | null;
-      created_at: string;
+      email: string | null;
+      added_at: string;
+      added_by_email: string | null;
     }[];
-    return rows.map((r) => ({ userId: r.user_id, addedBy: r.added_by, createdAt: iso(r.created_at) }));
+    return rows.map((r) => ({ userId: r.user_id, email: r.email, addedByEmail: r.added_by_email, createdAt: iso(r.added_at) }));
   }
 
-  async addAdmin(userId: string): Promise<void> {
-    // admin_insert requires added_by to be the acting admin
-    check(await this.db.from("admin_users").insert({ user_id: userId, added_by: this.userId }));
+  async addAdminByEmail(email: string): Promise<void> {
+    // The function records added_by = the caller and returns nothing.
+    check(await this.db.rpc("admin_add_by_email", { p_email: email }));
   }
 
   async removeAdmin(userId: string): Promise<void> {

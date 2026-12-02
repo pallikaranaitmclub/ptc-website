@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { FAKE_ADMIN } from "../src/lib/admin/fake-users";
 import { ADMIN_URL } from "./admin-seed";
+import { FOOTER_STATEMENT_1, FOOTER_STATEMENT_2 } from "../src/content/brand";
 import { hasSidewaysScroll, seriousAxe, signIn } from "./admin-helpers";
 
 test.use({ baseURL: ADMIN_URL });
@@ -43,6 +44,33 @@ test.describe("A12 admin screens at 375px", () => {
       expect(await seriousAxe(page), path).toEqual([]);
       expect(await hasSidewaysScroll(page), path).toBe(false);
     }
+  });
+
+  test("admin pages have their own header: exactly one menu button, no public site menu, the footer statements", async ({ page }) => {
+    for (const path of ["/admin/login", "/admin/forgot"]) {
+      await page.goto(path);
+      await expect(page.getByRole("button", { name: /menu/i })).toHaveCount(0);
+      await expect(page.getByRole("navigation", { name: "Main" })).toHaveCount(0);
+      await expect(page.getByRole("banner").getByRole("link", { name: "View website" })).toBeVisible();
+    }
+    await signIn(page, FAKE_ADMIN);
+    for (const path of ["/admin", "/admin/meetings/00000000-0000-4000-8000-000000000100", "/admin/team"]) {
+      await page.goto(path);
+      await expect(page.getByRole("button", { name: /menu/i })).toHaveCount(1);
+      await expect(page.getByRole("button", { name: /menu/i })).toHaveAccessibleName("Admin menu");
+      await expect(page.getByRole("navigation", { name: "Main" })).toHaveCount(0);
+      const banner = page.getByRole("banner");
+      await expect(banner.getByText("Club admin", { exact: true })).toBeVisible();
+      await expect(banner.getByRole("img")).toHaveCount(1);
+      const footer = (await page.getByRole("contentinfo").innerText()).replace(/\s+/g, " ");
+      expect(footer).toContain(FOOTER_STATEMENT_1);
+      expect(footer).toContain(FOOTER_STATEMENT_2);
+      expect(await seriousAxe(page), path).toEqual([]);
+    }
+    // View website and Sign out sit in the admin menu on a phone
+    await page.getByRole("button", { name: "Admin menu" }).tap();
+    await expect(page.getByRole("navigation", { name: "Admin" }).getByRole("link", { name: "View website" })).toHaveAttribute("href", "/");
+    await expect(page.getByRole("navigation", { name: "Admin" }).getByRole("button", { name: "Sign out" })).toBeVisible();
   });
 
   test("the admin menu folds behind one button on a phone", async ({ page }) => {

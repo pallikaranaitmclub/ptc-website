@@ -1,20 +1,37 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState } from "react";
+import { useActionState, useEffect, useRef } from "react";
 import { IDLE, type AdminActionState } from "@/lib/admin/action-state";
+import { Turnstile, type TurnstileHandle } from "@/components/forms/Turnstile";
 import { buttonClasses } from "@/components/ui/Button";
 import { Input, Notice, linkClass } from "./ui";
 
 type Action = (prev: AdminActionState, fd: FormData) => Promise<AdminActionState>;
 
-export function LoginForm({ action, notice }: { action: Action; notice?: string }) {
+/**
+ * The Turnstile widget for a sign-in form. Its token goes with the form as
+ * cf-turnstile-response; a token works once, so after any error a new one is
+ * fetched.
+ */
+function useTurnstileReset(state: AdminActionState) {
+  const formRef = useRef<HTMLFormElement>(null);
+  const turnstile = useRef<TurnstileHandle>(null);
+  useEffect(() => {
+    if (state.status === "error") turnstile.current?.reset();
+  }, [state]);
+  return { formRef, turnstile };
+}
+
+export function LoginForm({ action, siteKey, notice }: { action: Action; siteKey: string; notice?: string }) {
   const [state, run, pending] = useActionState(action, IDLE);
+  const { formRef, turnstile } = useTurnstileReset(state);
   return (
-    <form action={run} aria-label="Sign in" className="space-y-6" noValidate>
+    <form ref={formRef} action={run} aria-label="Sign in" className="space-y-6" noValidate>
       {state.status === "error" ? <Notice tone="error">{state.message}</Notice> : notice ? <Notice tone="ok">{notice}</Notice> : null}
       <Input id="email" name="email" type="email" label="Email" autoComplete="email" inputMode="email" error={state.fieldErrors.email} />
       <Input id="password" name="password" type="password" label="Password" autoComplete="current-password" error={state.fieldErrors.password} />
+      <Turnstile ref={turnstile} siteKey={siteKey} action="admin_login" formRef={formRef} />
       <button type="submit" disabled={pending} className={buttonClasses("primary", "w-full sm:w-auto")}>
         {pending ? "Signing in..." : "Sign in"}
       </button>
@@ -27,8 +44,9 @@ export function LoginForm({ action, notice }: { action: Action; notice?: string 
   );
 }
 
-export function ForgotForm({ action }: { action: Action }) {
+export function ForgotForm({ action, siteKey }: { action: Action; siteKey: string }) {
   const [state, run, pending] = useActionState(action, IDLE);
+  const { formRef, turnstile } = useTurnstileReset(state);
   if (state.status === "ok") {
     return (
       <div className="space-y-6">
@@ -42,9 +60,10 @@ export function ForgotForm({ action }: { action: Action }) {
     );
   }
   return (
-    <form action={run} aria-label="Reset password" className="space-y-6" noValidate>
+    <form ref={formRef} action={run} aria-label="Reset password" className="space-y-6" noValidate>
       {state.status === "error" && <Notice tone="error">{state.message}</Notice>}
       <Input id="email" name="email" type="email" label="Your email" autoComplete="email" inputMode="email" error={state.fieldErrors.email} />
+      <Turnstile ref={turnstile} siteKey={siteKey} action="admin_reset" formRef={formRef} />
       <button type="submit" disabled={pending} className={buttonClasses("primary", "w-full sm:w-auto")}>
         {pending ? "Sending..." : "Send me a reset link"}
       </button>

@@ -9,17 +9,20 @@ import type { FakeStore } from "@/lib/forms/backend/fake";
 import { formLog } from "@/lib/forms/log";
 import { getFormsRuntime } from "@/lib/forms/runtime";
 import { serverNow } from "@/lib/test-clock";
-import { readAdminAuthConfig, type AdminAuthConfig } from "./auth-config";
+import type { TurnstileAction } from "@/lib/forms/turnstile";
+import { readAdminAuthConfig, sessionCookieOptions, type AdminAuthConfig } from "./auth-config";
 import {
   FAKE_SESSION_COOKIE,
   fakeCheckPassword,
   fakeRecoveryToken,
   fakeRecoveryUser,
+  fakeSession,
   fakeSessionUser,
   fakeSessionValue,
   fakeSetPassword,
   fakeUserByEmail,
 } from "./fake-auth";
+import { isRecentRecovery } from "./recovery";
 import { FakeAdminData } from "./fake-data";
 import { SupabaseAdminData } from "./supabase-data";
 import type { AdminData } from "./types";
@@ -65,6 +68,7 @@ function fakeStore(): FakeStore | null {
 export async function supabaseForRequest(cfg: { url: string; anonKey: string }): Promise<SupabaseClient> {
   const store = await cookies();
   return createServerClient(cfg.url, cfg.anonKey, {
+    cookieOptions: sessionCookieOptions(),
     cookies: {
       getAll: () => store.getAll(),
       setAll(list) {
@@ -118,15 +122,37 @@ export function getAdminContextForAction(): Promise<AdminContext> {
   return readContext();
 }
 
-export type SignInResult = "ok" | "invalid" | "too_many" | "unavailable";
+export type SignInResult = "ok" | "invalid" | "too_many" | "captcha" | "unavailable";
 
-export async function signIn(email: string, password: string): Promise<SignInResult> {
+/**
+ * Checks a Turnstile token for the fake sign-in, the way the public forms do
+ * (Cloudflare's test keys in tests and local runs). With the real database the
+ * token goes to Supabase Auth instead, which checks it when CAPTCHA protection
+ * is on (README, "The admin pages"); a token can be used only once.
+ */
+async function fakeTurnstileOk(token: string, action: TurnstileAction): Promise<boolean> {
+  try {
+    const runtime = getFormsRuntime();
+    return runtime.ok ? await runtime.verifyTurnstile(token, null, action) : false;
+  } catch {
+    return false;
+  }
+}
+
+/** Supabase Auth refused the CAPTCHA token (https://supabase.com/docs/guides/auth/debugging/error-codes). */
+const isCaptchaError = (error: { code?: string; message?: string }) =>
+  error.code === "captcha_failed" || /captcha/i.test(error.message ?? "");
+
+export async function signIn(email: string, password: string, captchaToken: string): Promise<SignInResult> {
   const cfg = config();
   if (!cfg) return "unavailable";
+  // No token: refuse without asking Auth at all.
+  if (!captchaToken) return "captcha";
   if (cfg.kind === "fake") {
+    if (!(await fakeTurnstileOk(captchaToken, "admin_login"))) return "captcha";
     const user = fakeCheckPassword(email, password);
     if (!user) return "invalid";
-    (await cookies()).set(FAKE_SESSION_COOKIE, fakeSessionValue(cfg.signingKey, user.id), {
+    (await cookies()).set(FAKE_SESSION_COOKIE, fakeSessionValue(cfg.signingKey, user.id, "password", serverNow()), {
       httpOnly: true,
       sameSite: "lax",
       path: "/",
@@ -136,8 +162,9 @@ export async function signIn(email: string, password: string): Promise<SignInRes
   }
   try {
     const supabase = await supabaseForRequest(cfg);
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    const { error } = await supabase.auth.signInWithPassword({ email, password, options: { captchaToken } });
     if (!error) return "ok";
+    if (isCaptchaError(error)) return "captcha";
     if (error.status === 429 || error.code === "over_request_rate_limit") return "too_many";
     if (error.status === 400 || error.code === "invalid_credentials" || error.code === "email_not_confirmed") return "invalid";
     return "unavailable";
@@ -161,17 +188,23 @@ export async function signOut(): Promise<void> {
   }
 }
 
+export type ResetRequestResult = "sent" | "captcha";
+
 /**
- * Sends the reset email if the address has a login. The caller always shows
- * the same neutral message, so nobody can find out which emails have logins.
+ * Sends the reset email if the address has a login. The caller shows the
+ * same neutral message whether or not it has, so nobody can find out which
+ * emails have logins. Only a missing or refused Turnstile token is reported
+ * (Auth checks it before looking at the email).
  */
-export async function requestPasswordReset(email: string, confirmUrl: string): Promise<void> {
+export async function requestPasswordReset(email: string, confirmUrl: string, captchaToken: string): Promise<ResetRequestResult> {
+  if (!captchaToken) return "captcha";
   const cfg = config();
-  if (!cfg) return;
+  if (!cfg) return "sent";
   if (cfg.kind === "fake") {
+    if (!(await fakeTurnstileOk(captchaToken, "admin_reset"))) return "captcha";
     const user = fakeUserByEmail(email);
     const store = fakeStore();
-    if (!user || !store) return;
+    if (!user || !store) return "sent";
     // The fake "sends" the email into the fake outbox, like the form alerts.
     store.state.outbox.push({
       to: user.email,
@@ -180,14 +213,16 @@ export async function requestPasswordReset(email: string, confirmUrl: string): P
       text: `/admin/auth/confirm?token_hash=${encodeURIComponent(fakeRecoveryToken(cfg.signingKey, user.id))}&type=recovery`,
     });
     store.persist();
-    return;
+    return "sent";
   }
   try {
     const supabase = await supabaseForRequest(cfg);
-    await supabase.auth.resetPasswordForEmail(email, { redirectTo: confirmUrl });
+    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: confirmUrl, captchaToken });
+    if (error && isCaptchaError(error)) return "captcha";
   } catch {
     formLog("warn", "admin_reset_request_failed", {});
   }
+  return "sent";
 }
 
 /**
@@ -202,7 +237,11 @@ export async function confirmRecovery(params: { tokenHash: string | null; type: 
   if (cfg.kind === "fake") {
     const user = params.tokenHash && params.type === "recovery" ? fakeRecoveryUser(cfg.signingKey, params.tokenHash) : null;
     if (!user) return false;
-    (await cookies()).set(FAKE_SESSION_COOKIE, fakeSessionValue(cfg.signingKey, user.id), { httpOnly: true, sameSite: "lax", path: "/" });
+    (await cookies()).set(FAKE_SESSION_COOKIE, fakeSessionValue(cfg.signingKey, user.id, "recovery", serverNow()), {
+      httpOnly: true,
+      sameSite: "lax",
+      path: "/",
+    });
     return true;
   }
   try {
@@ -221,12 +260,40 @@ export async function confirmRecovery(params: { tokenHash: string | null; type: 
   return false;
 }
 
-export type UpdatePasswordResult = "ok" | "signed_out" | "weak" | "same" | "unavailable";
+export type RecoveryState = "ok" | "expired" | "signed_out" | "unavailable";
 
-/** Sets a new password for whoever is signed in (also a non-admin: it is their own login). */
+/**
+ * May this session choose a new password? Only a sign-in from a reset link
+ * in the last 15 minutes may (recovery.ts). A normal signed-in session may
+ * not: an admin who wants a new password uses "Forgot password".
+ */
+export async function recoverySessionState(): Promise<RecoveryState> {
+  await connection(); // per request, never prerendered
+  const cfg = config();
+  if (!cfg) return "unavailable";
+  if (cfg.kind === "fake") {
+    const session = fakeSession(cfg.signingKey, (await cookies()).get(FAKE_SESSION_COOKIE)?.value);
+    if (!session) return "signed_out";
+    return isRecentRecovery(session, serverNow().getTime()) ? "ok" : "expired";
+  }
+  try {
+    const supabase = await supabaseForRequest(cfg);
+    const { data, error } = await supabase.auth.getClaims();
+    if (error || typeof data?.claims?.sub !== "string") return "signed_out";
+    return isRecentRecovery(data.claims as { amr?: unknown }, Date.now()) ? "ok" : "expired";
+  } catch {
+    return "unavailable";
+  }
+}
+
+export type UpdatePasswordResult = "ok" | "signed_out" | "expired" | "weak" | "same" | "unavailable";
+
+/** Sets a new password for whoever opened a reset link in the last 15 minutes (also a non-admin: it is their own login). */
 export async function updatePassword(password: string): Promise<UpdatePasswordResult> {
   const cfg = config();
   if (!cfg) return "unavailable";
+  const state = await recoverySessionState();
+  if (state !== "ok") return state;
   if (cfg.kind === "fake") {
     const user = fakeSessionUser(cfg.signingKey, (await cookies()).get(FAKE_SESSION_COOKIE)?.value);
     if (!user) return "signed_out";
@@ -235,8 +302,6 @@ export async function updatePassword(password: string): Promise<UpdatePasswordRe
   }
   try {
     const supabase = await supabaseForRequest(cfg);
-    const { data } = await supabase.auth.getClaims();
-    if (!data?.claims?.sub) return "signed_out";
     const { error } = await supabase.auth.updateUser({ password });
     if (!error) return "ok";
     if (error.code === "same_password") return "same";
@@ -245,10 +310,4 @@ export async function updatePassword(password: string): Promise<UpdatePasswordRe
   } catch {
     return "unavailable";
   }
-}
-
-/** Is anyone signed in (for the reset page)? */
-export async function signedInUser(): Promise<SignedInUser | null> {
-  const ctx = await getAdminContext();
-  return ctx.state === "admin" || ctx.state === "not_admin" ? ctx.user : null;
 }

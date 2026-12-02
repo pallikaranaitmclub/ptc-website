@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { FAKE_ADMIN, FAKE_HELPER } from "../src/lib/admin/fake-users";
+import { FAKE_ADMIN, FAKE_HELPER, FAKE_UNCONFIRMED } from "../src/lib/admin/fake-users";
 import { ADMIN_URL, SEED_GUESTS, SEED_MESSAGE, SEED_PERSON, SEED_WISHES } from "./admin-seed";
 import { expectNotice, signIn, submit, tileCount } from "./admin-helpers";
 import { readStore, useUniqueIp, waitForTurnstile } from "./forms-helpers";
@@ -181,17 +181,25 @@ test("A7 changing the contact phone changes the WhatsApp links on public pages",
   await expect(page.getByText("Enter a phone number with the country code")).toBeVisible();
 });
 
-test("A8 add and remove an admin; the last admin cannot be removed", async ({ page }) => {
+test("A8 add an admin by email and remove one; the last admin cannot be removed", async ({ page }) => {
   await signIn(page, FAKE_ADMIN);
   await page.goto("/admin/team");
   await expect(page.getByTestId("admin-row")).toHaveCount(1);
-  await page.getByLabel("Their user ID").fill(FAKE_HELPER.id);
+  // an invited login that never confirmed its email cannot be added
+  await page.getByLabel("Their email").fill(FAKE_UNCONFIRMED.email);
+  await submit(page, page.getByRole("button", { name: "Add as admin" }));
+  await expect(page.getByText("That email has no confirmed account yet. Ask them to accept the invite first.").first()).toBeVisible();
+  await expect(page.getByTestId("admin-row")).toHaveCount(1);
+
+  await page.getByLabel("Their email").fill(FAKE_HELPER.email);
   await submit(page, page.getByRole("button", { name: "Add as admin" }));
   await expectNotice(page, "Added");
   await expect(page.getByTestId("admin-row")).toHaveCount(2);
   expect(store().admin_users.find((a) => a.user_id === FAKE_HELPER.id)?.added_by).toBe(FAKE_ADMIN.id);
+  // emails, never user IDs, on the Team screen
+  expect(await page.content()).not.toContain(FAKE_HELPER.id);
 
-  const helperRow = page.getByTestId("admin-row").filter({ hasText: FAKE_HELPER.id });
+  const helperRow = page.getByTestId("admin-row").filter({ hasText: FAKE_HELPER.email });
   await helperRow.getByRole("button", { name: /^Remove/ }).click();
   await helperRow.getByRole("button", { name: "Yes, remove" }).click();
   await expectNotice(page, "Removed");
@@ -246,6 +254,7 @@ test("A10 add a meeting and publish it on a 375px phone with taps and typing onl
   await page.goto("/admin");
   await step(() => page.getByLabel("Email").fill(FAKE_ADMIN.email));
   await step(() => page.getByLabel("Password").fill(FAKE_ADMIN.password));
+  await waitForTurnstile(page);
   await step(() => page.getByRole("button", { name: "Sign in" }).tap());
   await step(() => page.getByRole("link", { name: "Add a meeting" }).first().tap());
   // number, start and end time are already filled in

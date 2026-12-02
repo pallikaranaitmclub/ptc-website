@@ -147,6 +147,8 @@ declare
     'public_newsletters', 'public_faqs', 'public_guestbook', 'public_celebration',
     'submit_guest_registration', 'submit_rsvp', 'submit_guestbook_entry',
     'submit_contact_message', 'mark_alert_status'];
+  -- Callable by any logged-in user; each one checks is_admin() itself.
+  allow_admin constant text[] := array['is_admin', 'admin_add_by_email', 'admin_list_admins'];
   got text[];
 begin
   select coalesce(array_agg(p.proname::text order by p.proname), '{}') into got
@@ -159,13 +161,13 @@ begin
   select coalesce(array_agg(p.proname::text order by p.proname), '{}') into got
     from pg_proc p join pg_namespace s on s.oid = p.pronamespace
    where s.nspname = 'public' and has_function_privilege('authenticated', p.oid, 'execute');
-  perform tests.ok(got @> (allow_anon || array['is_admin']) and got <@ (allow_anon || array['is_admin']),
-                   'DB2 authenticated can execute exactly the doors plus is_admin',
+  perform tests.ok(got @> (allow_anon || allow_admin) and got <@ (allow_anon || allow_admin),
+                   'DB2 authenticated can execute exactly the doors plus is_admin and the admin-only functions',
                    'authenticated can execute: ' || array_to_string(got, ', '));
 
   select coalesce(array_agg(p.proname::text), '{}') into got
     from pg_proc p join pg_namespace s on s.oid = p.pronamespace
-   where s.nspname = 'public' and p.proname = any (allow_anon) and not p.prosecdef;
+   where s.nspname = 'public' and p.proname = any (allow_anon || allow_admin) and not p.prosecdef;
   perform tests.ok(got = '{}', 'DB2 every door is SECURITY DEFINER', array_to_string(got, ', '));
 
   select coalesce(array_agg(p.proname::text), '{}') into got

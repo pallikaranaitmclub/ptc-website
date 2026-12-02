@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { AdminActionState } from "@/lib/admin/action-state";
 import type { AgendaRow, Meeting, MeetingGuest } from "@/lib/admin/types";
-import { MEETING_KINDS } from "@/lib/admin/validate";
+import { AGENDA_LIMITS, MEETING_KINDS } from "@/lib/admin/validate";
 import { buttonClasses } from "@/components/ui/Button";
 import { FieldError, inputBase, inputBorder } from "@/components/forms/Fields";
 import { Choice, Input, Notice, TextArea, cardClass } from "./ui";
@@ -101,15 +101,15 @@ export function MeetingForm({
                 <div className="grid gap-3 sm:grid-cols-[8rem_1fr_1fr]">
                   <label className="block">
                     <span className="block text-small font-semibold">Time</span>
-                    <input name="agenda_time" defaultValue={row.time} placeholder="e.g. 4:00 PM" className={`mt-1 ${small}`} />
+                    <input name="agenda_time" maxLength={AGENDA_LIMITS.time} defaultValue={row.time} placeholder="e.g. 4:00 PM" className={`mt-1 ${small}`} />
                   </label>
                   <label className="block">
                     <span className="block text-small font-semibold">Segment</span>
-                    <input name="agenda_item" defaultValue={row.item} placeholder="e.g. Table Topics" className={`mt-1 ${small}`} />
+                    <input name="agenda_item" maxLength={AGENDA_LIMITS.item} defaultValue={row.item} placeholder="e.g. Table Topics" className={`mt-1 ${small}`} />
                   </label>
                   <label className="block">
                     <span className="block text-small font-semibold">Who</span>
-                    <input name="agenda_who" defaultValue={row.who} placeholder="e.g. TM Priya or Timer" className={`mt-1 ${small}`} />
+                    <input name="agenda_who" maxLength={AGENDA_LIMITS.who} defaultValue={row.who} placeholder="e.g. TM Priya or Timer" className={`mt-1 ${small}`} />
                   </label>
                 </div>
                 <button
@@ -124,7 +124,12 @@ export function MeetingForm({
           ))}
         </ol>
         <FieldError id="agenda-error">{e.agenda}</FieldError>
-        <button type="button" onClick={() => setAgenda((list) => [...list, withKey({ time: "", item: "", who: "" })])} className={buttonClasses("secondary")}>
+        <button
+          type="button"
+          disabled={agenda.length >= AGENDA_LIMITS.rows}
+          onClick={() => setAgenda((list) => (list.length >= AGENDA_LIMITS.rows ? list : [...list, withKey({ time: "", item: "", who: "" })]))}
+          className={buttonClasses("secondary")}
+        >
           Add an agenda row
         </button>
       </section>

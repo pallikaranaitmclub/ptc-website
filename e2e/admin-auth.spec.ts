@@ -3,7 +3,7 @@ import { FAKE_ADMIN, FAKE_HELPER, FAKE_MEMBER } from "../src/lib/admin/fake-user
 import { ADMIN_MESSAGES } from "../src/lib/admin/messages";
 import { ADMIN_URL, SEED_GUESTS, SEED_MESSAGE, SEED_WISHES } from "./admin-seed";
 import { signIn } from "./admin-helpers";
-import { readStore } from "./forms-helpers";
+import { readStore, waitForTurnstile } from "./forms-helpers";
 
 test.use({ baseURL: ADMIN_URL });
 
@@ -45,8 +45,9 @@ test.describe("A2 signed-in non-admin", () => {
       await expect(page.getByRole("navigation", { name: "Admin" })).toHaveCount(0);
       const html = await page.content();
       for (const s of SECRETS) expect(html, `${path} leaks "${s}"`).not.toContain(s);
-      // the visitor can still pass their own user ID to an admin
-      await expect(page.getByText(FAKE_MEMBER.id)).toBeVisible();
+      // the visitor sees the email an admin should add (never a user ID)
+      await expect(page.getByText(FAKE_MEMBER.email)).toBeVisible();
+      expect(html).not.toContain(FAKE_MEMBER.id);
     }
   });
 });
@@ -56,6 +57,7 @@ test.describe("A3 sign in, sign out and password reset", () => {
     await page.goto("/admin/login");
     await page.getByLabel("Email").fill(FAKE_ADMIN.email);
     await page.getByLabel("Password").fill("not-the-password");
+    await waitForTurnstile(page);
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page.getByRole("main").getByRole("alert")).toContainText(ADMIN_MESSAGES.wrongPassword);
     expect(new URL(page.url()).pathname).toBe("/admin/login");
@@ -76,6 +78,7 @@ test.describe("A3 sign in, sign out and password reset", () => {
       await page.goto("/admin/login");
       await page.getByRole("link", { name: "Forgot your password?" }).click();
       await page.getByLabel("Your email").fill(email);
+      await waitForTurnstile(page);
       await page.getByRole("button", { name: "Send me a reset link" }).click();
       await expect(page.getByRole("status")).toHaveText(ADMIN_MESSAGES.resetSent);
     }
@@ -84,6 +87,7 @@ test.describe("A3 sign in, sign out and password reset", () => {
   test("the reset link lets a person choose a new password and sign in with it", async ({ page, context }) => {
     await page.goto("/admin/forgot");
     await page.getByLabel("Your email").fill(FAKE_HELPER.email);
+    await waitForTurnstile(page);
     await page.getByRole("button", { name: "Send me a reset link" }).click();
     await expect(page.getByRole("status")).toHaveText(ADMIN_MESSAGES.resetSent);
     const mail = readStore(3104).outbox.filter((m) => m.to === FAKE_HELPER.email).at(-1);
@@ -97,6 +101,26 @@ test.describe("A3 sign in, sign out and password reset", () => {
     await expect(page.getByRole("status")).toContainText("Your new password is saved");
     await context.clearCookies();
     await signIn(page, { email: FAKE_HELPER.email, password: fresh });
+  });
+
+  test("sign-in sends the Turnstile token; a form posted without one is refused with a plain message", async ({ page }) => {
+    await page.goto("/admin/login");
+    await expect(page.locator('[data-action="admin_login"]')).toHaveCount(1);
+    await page.getByLabel("Email").fill(FAKE_ADMIN.email);
+    await page.getByLabel("Password").fill(FAKE_ADMIN.password);
+    await waitForTurnstile(page);
+    // take the token out, as a script posting the form directly would
+    await page.locator('input[name="cf-turnstile-response"]').evaluate((el) => el.remove());
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page.getByRole("main").getByRole("alert")).toContainText(ADMIN_MESSAGES.captcha);
+    expect(new URL(page.url()).pathname).toBe("/admin/login");
+  });
+
+  test("a signed-in admin cannot use the reset page to change the password", async ({ page }) => {
+    await signIn(page, FAKE_ADMIN);
+    await page.goto("/admin/reset");
+    await expect(page.getByRole("main").getByRole("alert")).toContainText(ADMIN_MESSAGES.linkExpired);
+    await expect(page.getByLabel("New password", { exact: true })).toHaveCount(0);
   });
 
   test("an expired or forged reset link says so", async ({ page }) => {

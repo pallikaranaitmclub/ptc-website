@@ -91,6 +91,24 @@ export const Turnstile = forwardRef<TurnstileHandle, Props>(function Turnstile({
     });
   }, [siteKey, action]);
 
+  // After a client-side page change the script may already be on the page, or
+  // still loading for the page before; next/script then may not call onReady
+  // for this copy, so also watch for window.turnstile to appear.
+  useEffect(() => {
+    if (!wanted || ready) return;
+    if (window.turnstile) {
+      setReady(true);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      if (window.turnstile) {
+        window.clearInterval(timer);
+        setReady(true);
+      }
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [wanted, ready]);
+
   useEffect(() => {
     if (ready) renderWidget();
   }, [ready, renderWidget]);

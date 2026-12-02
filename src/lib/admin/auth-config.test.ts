@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { readAdminAuthConfig, isAdminPublicPath } from "./auth-config";
-import { fakeSessionUser, fakeSessionValue } from "./fake-auth";
+import { adminTurnstileSiteKey, readAdminAuthConfig, isAdminPublicPath, sessionCookieOptions } from "./auth-config";
+import { fakeSession, fakeSessionUser, fakeSessionValue } from "./fake-auth";
 import { FAKE_ADMIN } from "./fake-users";
 
 const FAKE = { PTC_ADMIN_AUTH: "fake", PTC_BACKEND: "fake", FORMS_GATE_SECRET: "local-test" };
@@ -42,11 +42,34 @@ describe("readAdminAuthConfig", () => {
 
 describe("fake sessions", () => {
   it("accept only a cookie signed with the key", () => {
-    const value = fakeSessionValue("k1", FAKE_ADMIN.id);
+    const value = fakeSessionValue("k1", FAKE_ADMIN.id, "password", new Date("2026-12-02T05:00:00Z"));
     expect(fakeSessionUser("k1", value)?.email).toBe(FAKE_ADMIN.email);
     expect(fakeSessionUser("k2", value)).toBeNull();
     expect(fakeSessionUser("k1", `${FAKE_ADMIN.id}.deadbeef`)).toBeNull();
     expect(fakeSessionUser("k1", undefined)).toBeNull();
+  });
+
+  it("carry how and when the person signed in (amr), and that cannot be changed", () => {
+    const at = new Date("2026-12-02T05:00:00Z");
+    const value = fakeSessionValue("k1", FAKE_ADMIN.id, "password", at);
+    expect(fakeSession("k1", value)?.amr).toEqual([{ method: "password", timestamp: at.getTime() / 1000 }]);
+    expect(fakeSession("k1", value.replace(".password.", ".recovery."))).toBeNull();
+    const recovery = fakeSessionValue("k1", FAKE_ADMIN.id, "recovery", at);
+    expect(fakeSession("k1", recovery)?.amr[0].method).toBe("recovery");
+  });
+});
+
+describe("sessionCookieOptions and adminTurnstileSiteKey", () => {
+  it("session cookies are httpOnly, SameSite lax, path /, and Secure only in production", () => {
+    expect(sessionCookieOptions({ NODE_ENV: "development" })).toEqual({ httpOnly: true, secure: false, sameSite: "lax", path: "/" });
+    expect(sessionCookieOptions({ NODE_ENV: "production" })).toEqual({ httpOnly: true, secure: true, sameSite: "lax", path: "/" });
+  });
+
+  it("uses the public site key, but never a Cloudflare test key with the real database", () => {
+    expect(adminTurnstileSiteKey({ NEXT_PUBLIC_TURNSTILE_SITE_KEY: "0x4AAAAAAAreal" })).toBe("0x4AAAAAAAreal");
+    expect(adminTurnstileSiteKey({ NEXT_PUBLIC_TURNSTILE_SITE_KEY: "1x00000000000000000000AA" })).toBeNull();
+    expect(adminTurnstileSiteKey({ PTC_BACKEND: "fake", NEXT_PUBLIC_TURNSTILE_SITE_KEY: "1x00000000000000000000AA" })).toBe("1x00000000000000000000AA");
+    expect(adminTurnstileSiteKey({})).toBeNull();
   });
 });
 

@@ -13,20 +13,33 @@ function sign(key: string, value: string): string {
   return createHmac("sha256", key).update(value).digest("hex");
 }
 
-export function fakeSessionValue(key: string, userId: string): string {
-  return `${userId}.${sign(key, `session:${userId}`)}`;
+/** How the fake session signed in, like the amr claim of a Supabase token. */
+export type FakeSignInMethod = "password" | "recovery";
+export type FakeSession = { user: FakeUser; amr: { method: FakeSignInMethod; timestamp: number }[] };
+
+/** `<user id>.<method>.<unix seconds>.<hmac>`: the proxy can check it without shared memory. */
+export function fakeSessionValue(key: string, userId: string, method: FakeSignInMethod, at: Date): string {
+  const ts = Math.floor(at.getTime() / 1000);
+  return `${userId}.${method}.${ts}.${sign(key, `session:${userId}:${method}:${ts}`)}`;
+}
+
+/** The session a cookie holds, or null when it is missing or forged. */
+export function fakeSession(key: string, value: string | undefined): FakeSession | null {
+  if (!value) return null;
+  const parts = value.split(".");
+  if (parts.length !== 4) return null;
+  const [id, method, ts, sig] = parts;
+  if ((method !== "password" && method !== "recovery") || !/^\d{1,12}$/.test(ts)) return null;
+  const given = Buffer.from(sig);
+  const expected = Buffer.from(sign(key, `session:${id}:${method}:${ts}`));
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
+  const user = FAKE_USERS.find((u) => u.id === id);
+  return user ? { user, amr: [{ method, timestamp: Number(ts) }] } : null;
 }
 
 /** The user a session cookie belongs to, or null when it is missing or forged. */
 export function fakeSessionUser(key: string, value: string | undefined): FakeUser | null {
-  if (!value) return null;
-  const dot = value.lastIndexOf(".");
-  if (dot < 1) return null;
-  const id = value.slice(0, dot);
-  const given = Buffer.from(value.slice(dot + 1));
-  const expected = Buffer.from(sign(key, `session:${id}`));
-  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
-  return FAKE_USERS.find((u) => u.id === id) ?? null;
+  return fakeSession(key, value)?.user ?? null;
 }
 
 /** A one-time-looking recovery token for the fake reset email. */
@@ -53,7 +66,8 @@ function passwords(): Map<string, string> {
 
 export function fakeCheckPassword(email: string, password: string): FakeUser | null {
   const user = FAKE_USERS.find((u) => u.email === email.trim().toLowerCase());
-  if (!user) return null;
+  // Supabase refuses a login whose email is not confirmed (email_not_confirmed).
+  if (!user || !user.emailConfirmed) return null;
   return passwords().get(user.id) === password ? user : null;
 }
 

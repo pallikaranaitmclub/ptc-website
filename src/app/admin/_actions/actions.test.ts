@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { IDLE } from "@/lib/admin/action-state";
 import { ADMIN_MESSAGES } from "@/lib/admin/messages";
 import type { AdminContext } from "@/lib/admin/auth";
-import type { AdminData } from "@/lib/admin/types";
+import { AdminError, type AdminData } from "@/lib/admin/types";
 
 /**
  * A1 and A2: every admin Server Action checks on the server, for each call,
@@ -44,6 +44,7 @@ function fullForm(): FormData {
   for (const [k, v] of Object.entries({
     id,
     user_id: id,
+    email: "someone.test@example.com",
     status: "approved",
     handled: "true",
     number: "105",
@@ -98,4 +99,42 @@ describe("admin Server Actions refuse without an admin session", () => {
       });
     });
   }
+});
+
+describe("addAdmin adds by email (A8)", () => {
+  const admin = { id: "00000000-0000-4000-8000-00000000a001", email: "admin.test@example.com" };
+  function withData(addAdminByEmail: (email: string) => Promise<void>) {
+    ctx.current = { state: "admin", user: admin, data: { addAdminByEmail } as unknown as AdminData };
+  }
+  const form = (email: string) => {
+    const fd = new FormData();
+    fd.set("email", email);
+    return fd;
+  };
+
+  it("asks for an email address and never calls the database with a bad one", async () => {
+    const add = vi.fn(async () => {});
+    withData(add);
+    const result = await team.addAdmin(IDLE, form("not-an-email"));
+    expect(result.status).toBe("error");
+    expect(result.fieldErrors.email).toBe("Enter an email address like name@example.com.");
+    expect(add).not.toHaveBeenCalled();
+  });
+
+  it("sends the trimmed email and says it worked", async () => {
+    const add = vi.fn(async () => {});
+    withData(add);
+    const result = await team.addAdmin(IDLE, form("  helper.test@example.com "));
+    expect(add).toHaveBeenCalledWith("helper.test@example.com");
+    expect(result).toEqual({ status: "ok", message: "Added. They can now sign in and use the admin pages.", fieldErrors: {} });
+  });
+
+  it("explains an email with no confirmed account in plain words", async () => {
+    withData(async () => {
+      throw new AdminError("not_found", "no_confirmed_user");
+    });
+    const result = await team.addAdmin(IDLE, form("invited.test@example.com"));
+    expect(result.status).toBe("error");
+    expect(result.message).toBe("That email has no confirmed account yet. Ask them to accept the invite first.");
+  });
 });

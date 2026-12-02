@@ -4,9 +4,11 @@ A short guide to the club website's admin pages. Screenshots will be added later
 
 ## Sign in
 1. Open the website address followed by `/admin` on your phone or laptop.
-2. Enter your email and password, then tap **Sign in**.
-3. Forgot your password? Tap **Forgot your password?**, enter your email, and open the link we send you on the same device.
-4. Tap **Sign out** in the admin menu when you finish, especially on a shared computer.
+2. Enter your email and password. Wait a moment for the spam check under the form, then tap **Sign in**.
+3. Forgot your password, or want a new one? Tap **Forgot your password?**, enter your email, and open the link we send
+   you on the same device within 15 minutes. The link is the only way to choose a new password.
+4. The admin pages have their own menu. On a phone, tap **Admin menu** to see it. **View website** opens the public site.
+5. Tap **Sign out** in the admin menu when you finish, especially on a shared computer.
 
 ## Add a meeting and publish it
 1. On the Dashboard, tap **Add a meeting**. The meeting number is already filled in.
@@ -40,9 +42,11 @@ A short guide to the club website's admin pages. Screenshots will be added later
 
 ## Add another admin
 1. The website owner invites the person by email in Supabase (Authentication, Users, Invite user).
-2. The person opens the invite, sets a password and signs in. They will see "Your account is not an admin" and their user ID.
-3. They send you the user ID. Open **Team**, paste it under **Add an admin**, and tap **Add as admin**.
-4. To remove an admin, tap **Remove**, then **Yes, remove**. The last admin can never be removed.
+2. The person opens the invite and sets a password.
+3. Open **Team**. Under **Add an admin by email**, enter the email they were invited with and tap **Add as admin**.
+4. If you see "That email has no confirmed account yet. Ask them to accept the invite first.", the person has not
+   opened the invite yet, or the email is different. Ask them to open the invite, then try again.
+5. To remove an admin, tap **Remove**, then **Yes, remove**. The last admin can never be removed.
 
 ## Never do this
 - Never share your password, or sign in for someone else. Each admin has their own login.

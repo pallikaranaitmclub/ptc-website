@@ -1,12 +1,14 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
 import type { FakeUser } from "../src/lib/admin/fake-users";
+import { waitForTurnstile } from "./forms-helpers";
 
-/** Sign in on the admin test server with one of the fixed fake logins. */
+/** Sign in on the admin test server with one of the fixed fake logins (after the Turnstile test widget has its token). */
 export async function signIn(page: Page, user: Pick<FakeUser, "email" | "password">): Promise<void> {
   await page.goto("/admin/login");
   await page.getByLabel("Email").fill(user.email);
   await page.getByLabel("Password").fill(user.password);
+  await waitForTurnstile(page);
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.waitForURL((url) => url.pathname === "/admin");
 }

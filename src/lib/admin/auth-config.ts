@@ -9,7 +9,7 @@
  *   (selectBackendKind throws on a production deploy and in a production build
  *   without the browser-test flag), and only together with PTC_BACKEND=fake.
  */
-import { selectBackendKind, type Env } from "@/lib/forms/config";
+import { isTurnstileTestKey, selectBackendKind, turnstileTestKeysAllowed, type Env } from "@/lib/forms/config";
 
 export type AdminAuthConfig =
   | { kind: "supabase"; url: string; anonKey: string }
@@ -42,4 +42,33 @@ export const ADMIN_PUBLIC_PATHS = ["/admin/login", "/admin/forgot", "/admin/rese
 
 export function isAdminPublicPath(pathname: string): boolean {
   return ADMIN_PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+}
+
+/**
+ * Options for every Supabase session cookie (passed as cookieOptions to each
+ * createServerClient). httpOnly is safe here because only the server reads
+ * the session: there is no createBrowserClient in this app, and @supabase/ssr
+ * on the server reads and writes cookies only through getAll and setAll
+ * (node_modules/@supabase/ssr/docs/design.md; its default is httpOnly false
+ * only so a browser client can read document.cookie).
+ */
+export function sessionCookieOptions(env: Env = process.env) {
+  return { httpOnly: true, secure: env.NODE_ENV === "production", sameSite: "lax", path: "/" } as const;
+}
+
+/**
+ * The Turnstile site key for the admin sign-in and reset forms, or null when
+ * there is none or it is a Cloudflare test key where test keys are refused
+ * (the same rule as the public forms, src/lib/forms/config.ts). Without it the
+ * sign-in page says the admin area is not set up.
+ */
+export function adminTurnstileSiteKey(env: Env): string | null {
+  const key = env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() ?? "";
+  if (!key) return null;
+  try {
+    if (isTurnstileTestKey(key) && !turnstileTestKeysAllowed(env, selectBackendKind(env))) return null;
+  } catch {
+    return null;
+  }
+  return key;
 }

@@ -42,7 +42,7 @@ always fail, so they are for this local setup and the browser tests only. They a
 database, on a Vercel production deploy, and when `NODE_ENV=production` without `PTC_E2E_ALLOW_FAKE_BACKEND=1`:
 the forms then show the "not working right now" message and the server log says `turnstile_test_key_refused`.
 `.env.example` leaves both keys blank on purpose. Each form's widget sends its own action (`visit`, `contact`,
-`rsvp`, `guestbook`) and the server checks it; set `SITE_HOSTNAME` to also check the hostname.
+`rsvp`, `guestbook`; the admin forms `admin_login` and `admin_reset`) and the server checks it; set `SITE_HOSTNAME` to also check the hostname.
 
 ### Visitor IP and the rate limit
 
@@ -64,7 +64,7 @@ ExCom admins sign in at `/admin` (see `docs/admin-guide.md` for the one-page gui
 with cookie sessions (`@supabase/ssr`); every admin read and write goes through PostgREST with the anon key and the
 admin's own session, so the database rules (RLS with `is_admin()`) decide. The service-role key is never used, and
 there is no public sign-up: the owner invites admins in Supabase (Authentication, Users, Invite user) and adds the
-first admin as `docs/database.md` describes. After that, admins add each other on the Team screen.
+first admin as `docs/database.md` describes. After that, admins add each other by email on the Team screen.
 
 - `src/proxy.ts` refreshes the session, sends signed-out visitors to `/admin/login`, and marks admin responses
   `no-store` and `noindex`. Every admin page and Server Action checks the session and `is_admin()` again on the server.
@@ -74,14 +74,32 @@ first admin as `docs/database.md` describes. After that, admins add each other o
 - Saves refresh the public pages at once with `updateTag`; public reads are cached for at most a minute
   (`src/lib/content/cache.ts`).
 
-Supabase settings the admin pages need on a real project: email sign-ups off; the site URL and
-`https://<site>/admin/auth/confirm` in the redirect allow list; and the "Reset password" email template linking to
-`{{ .SiteURL }}/admin/auth/confirm?token_hash={{ .TokenHash }}&type=recovery` (the default link also works through the
-same page).
+### Supabase setup for the admin pages
+
+On the real Supabase project (dashboard), before anyone signs in:
+
+1. Authentication, Sign In / Providers: turn off "Allow new users to sign up" and turn off anonymous sign-ins. Admins
+   are only ever invited (Authentication, Users, Invite user).
+2. Authentication, URL Configuration: set the Site URL to the site's address (for example `https://<site>`), and put
+   the site's addresses in the redirect allow list, including `https://<site>/admin/auth/confirm`. Add a preview
+   address only if admins must sign in there.
+3. Authentication, Attack Protection: enable CAPTCHA protection, choose Turnstile as the provider, and paste the
+   Turnstile secret key (the same Cloudflare widget whose site key is `NEXT_PUBLIC_TURNSTILE_SITE_KEY`). The sign-in
+   and "Forgot password" forms show the Turnstile widget (actions `admin_login` and `admin_reset`) and pass its token
+   to Supabase Auth as `captchaToken`; Supabase Auth checks it. The forms refuse without a token and never call Auth.
+   Without a site key the sign-in page says the admin area is not set up.
+4. Authentication, Emails: the "Reset password" template links to
+   `{{ .SiteURL }}/admin/auth/confirm?token_hash={{ .TokenHash }}&type=recovery` (the default link also works through the
+   same page).
+
+Sessions live in cookies set by the server only (HttpOnly, SameSite=Lax, Secure in production; there is no browser
+Supabase client). A new password can be set only within 15 minutes of opening a reset link (the session's `amr` claim
+must say `recovery` or `otp`); a signed-in admin who wants a new password uses "Forgot password".
 
 To try the admin pages locally, add `PTC_ADMIN_AUTH=fake` to the fake-backend settings above and sign in as
-`admin.test@example.com` with `test-admin-password` (a non-admin login and a second login are in
-`src/lib/admin/fake-users.ts`). The fake sign-in is refused wherever the fake backend is refused.
+`admin.test@example.com` with `test-admin-password` (a non-admin login, a second login and an invited login that never
+confirmed its email are in `src/lib/admin/fake-users.ts`). The fake sign-in checks the Turnstile token the way the
+public forms do (Cloudflare's test keys locally). It is refused wherever the fake backend is refused.
 
 ## Test it
 

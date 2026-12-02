@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FakeFormsBackend, FakeStore, type FakeState } from "@/lib/forms/backend/fake";
 import { FakeAdminData } from "./fake-data";
-import { FAKE_ADMIN, FAKE_HELPER, FAKE_MEMBER } from "./fake-users";
+import { FAKE_ADMIN, FAKE_HELPER, FAKE_MEMBER, FAKE_UNCONFIRMED } from "./fake-users";
 import { isAdminError } from "./types";
 
 const P1 = "11111111-0000-4000-8000-000000000001";
@@ -51,10 +51,9 @@ describe("FakeAdminData mirrors RLS", () => {
     expect(await member.isAdmin()).toBe(false);
     expect(await member.listWishes("pending")).toEqual([]);
     expect(await member.listPeople()).toEqual([]);
-    expect(await member.listAdmins()).toEqual([]);
     expect(await member.counts()).toEqual({ pendingWishes: 0, newGuests: 0, newMessages: 0 });
     expect(await refusal(member.setWishStatus(W1, "approved"))).toBe("not_allowed");
-    expect(await refusal(member.addAdmin(FAKE_MEMBER.id))).toBe("not_allowed");
+    expect(await refusal(member.addAdminByEmail(FAKE_MEMBER.email))).toBe("not_allowed");
   });
 });
 
@@ -105,15 +104,45 @@ describe("A6 consent masking", () => {
 });
 
 describe("A8 team", () => {
-  it("adds and removes an admin; the last admin cannot be removed; added_by is the acting admin", async () => {
+  it("adds an admin by email and removes one; the last admin cannot be removed; added_by is the acting admin", async () => {
     const { admin, store } = setup();
-    await admin.addAdmin(FAKE_HELPER.id);
+    await admin.addAdminByEmail(`  ${FAKE_HELPER.email.toUpperCase()} `);
     expect(store.state.admin_users.find((a) => a.user_id === FAKE_HELPER.id)?.added_by).toBe(FAKE_ADMIN.id);
-    expect(await refusal(admin.addAdmin(FAKE_HELPER.id))).toBe("duplicate");
-    expect(await refusal(admin.addAdmin("99999999-0000-4000-8000-000000000000"))).toBe("not_found");
+    expect(store.state.audit_log.filter((l) => l.table_name === "admin_users" && l.row_id === FAKE_HELPER.id)).toHaveLength(1);
+    // already an admin: nothing happens, no second audit row
+    await admin.addAdminByEmail(FAKE_HELPER.email);
+    expect(store.state.admin_users.filter((a) => a.user_id === FAKE_HELPER.id)).toHaveLength(1);
+    expect(store.state.audit_log.filter((l) => l.table_name === "admin_users" && l.row_id === FAKE_HELPER.id)).toHaveLength(1);
     await admin.removeAdmin(FAKE_HELPER.id);
     expect(await refusal(admin.removeAdmin(FAKE_ADMIN.id))).toBe("last_admin");
     expect((await admin.listAdmins()).map((a) => a.userId)).toEqual([FAKE_ADMIN.id]);
+  });
+
+  it("an unknown and an unconfirmed email give the same refusal", async () => {
+    const { admin, store } = setup();
+    for (const email of ["nobody.test@example.com", FAKE_UNCONFIRMED.email, ""]) {
+      const e = await admin.addAdminByEmail(email).then(
+        () => null,
+        (err: unknown) => err,
+      );
+      expect(isAdminError(e) && [e.code, e.detail]).toEqual(["not_found", "no_confirmed_user"]);
+    }
+    expect(store.state.admin_users).toHaveLength(1);
+  });
+
+  it("lists admins with their emails and who added them", async () => {
+    const { admin } = setup();
+    await admin.addAdminByEmail(FAKE_HELPER.email);
+    expect((await admin.listAdmins()).map((a) => [a.email, a.addedByEmail])).toEqual([
+      [FAKE_ADMIN.email, null],
+      [FAKE_HELPER.email, FAKE_ADMIN.email],
+    ]);
+  });
+
+  it("a non-admin cannot add by email or list admins (42501)", async () => {
+    const { member } = setup();
+    expect(await refusal(member.addAdminByEmail(FAKE_MEMBER.email))).toBe("not_allowed");
+    expect(await refusal(member.listAdmins())).toBe("not_allowed");
   });
 });
 

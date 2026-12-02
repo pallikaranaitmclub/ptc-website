@@ -69,7 +69,8 @@ grant usage on schema auth to anon, authenticated, service_role, ptc_migrator;
 
 create table if not exists auth.users (
   id uuid primary key default gen_random_uuid(),
-  email text
+  email text,
+  email_confirmed_at timestamptz
 );
 grant select, references on auth.users to ptc_migrator;
 grant select on auth.users to service_role;

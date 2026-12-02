@@ -60,16 +60,25 @@ export function TeamManager({ rows, add, remove }: { rows: TeamRow[]; add: Actio
 
       <section aria-labelledby="add-admin" className={`${cardClass} space-y-4`}>
         <h2 id="add-admin" className="text-h3 font-semibold text-loyal-blue">
-          Add an admin
+          Add an admin by email
         </h2>
         <ol className="list-decimal space-y-1 pl-5 text-small">
           <li>The website owner invites the person by email in Supabase (Authentication, Users, Invite user).</li>
-          <li>The person opens the invite, sets a password and signs in here. They see their user ID.</li>
-          <li>They send you that user ID. Paste it below.</li>
+          <li>The person opens the invite and sets a password.</li>
+          <li>Enter the email they were invited with below.</li>
         </ol>
         <form action={runAdd} className="space-y-4" noValidate>
           {addState.status === "ok" && <Notice tone="ok">{addState.message}</Notice>}
-          <Input id="new-admin" name="user_id" label="Their user ID" hint="It looks like 1a2b3c4d-1234-5678-9abc-1234567890ab." error={addState.status === "error" ? addState.fieldErrors.user_id ?? addState.message : undefined} autoComplete="off" />
+          <Input
+            id="new-admin"
+            name="email"
+            type="email"
+            label="Their email"
+            hint="The email the website owner invited."
+            inputMode="email"
+            autoComplete="off"
+            error={addState.status === "error" ? addState.fieldErrors.email ?? addState.message : undefined}
+          />
           <button type="submit" disabled={adding} className={buttonClasses("primary", "w-full sm:w-auto")}>
             {adding ? "Adding..." : "Add as admin"}
           </button>

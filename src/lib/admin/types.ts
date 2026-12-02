@@ -100,7 +100,8 @@ export type PersonInput = Omit<Person, "id" | "photoPath">;
 
 export type Setting = { key: string; value: unknown; isPublic: boolean };
 
-export type AdminRow = { userId: string; addedBy: string | null; createdAt: string };
+/** One admin as public.admin_list_admins() returns it. */
+export type AdminRow = { userId: string; email: string | null; addedByEmail: string | null; createdAt: string };
 
 export type DashboardCounts = {
   pendingWishes: number;
@@ -138,8 +139,14 @@ export interface AdminData {
   listSettings(): Promise<Setting[]>;
   saveSettings(rows: Setting[]): Promise<void>;
 
+  /** public.admin_list_admins(): admins only (not_allowed otherwise). */
   listAdmins(): Promise<AdminRow[]>;
-  addAdmin(userId: string): Promise<void>;
+  /**
+   * public.admin_add_by_email(): adds the confirmed login with this email.
+   * Already an admin: nothing happens. No confirmed login with that email:
+   * not_found with detail no_confirmed_user (the same for unknown and unconfirmed).
+   */
+  addAdminByEmail(email: string): Promise<void>;
   removeAdmin(userId: string): Promise<void>;
 }
 
@@ -147,7 +154,8 @@ export interface AdminData {
  * A refusal or failure the screens can explain in plain words.
  * not_allowed: RLS said no (not an admin). duplicate: a unique value is taken
  * (detail names it). invalid: a database check failed. last_admin: the last
- * admin cannot be removed. not_found: no such row or login. public_file:
+ * admin cannot be removed. not_found: no such row or login (detail
+ * no_confirmed_user: no confirmed login has that email). public_file:
  * PT409 move_or_delete_public_file_first. unavailable: timeout or network.
  */
 export type AdminErrorCode =

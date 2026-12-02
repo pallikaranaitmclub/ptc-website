@@ -287,17 +287,27 @@ export class FakeAdminData implements AdminData {
     this.save();
   }
 
-  async listAdmins(): Promise<AdminRow[]> {
-    return this.rows(this.s.admin_users).map((a) => ({ userId: a.user_id, addedBy: a.added_by, createdAt: a.created_at }));
+  private emailOf(userId: string | null): string | null {
+    return FAKE_USERS.find((u) => u.id === userId)?.email ?? null;
   }
 
-  async addAdmin(userId: string): Promise<void> {
+  /** public.admin_list_admins(): refuses a non-admin (42501), like the function. */
+  async listAdmins(): Promise<AdminRow[]> {
     this.mustBeAdmin();
-    // the foreign key to auth.users, then the primary key
-    if (!FAKE_USERS.some((u) => u.id === userId)) throw new AdminError("not_found", "user");
-    if (this.s.admin_users.some((a) => a.user_id === userId)) throw new AdminError("duplicate", "user_id");
-    this.s.admin_users.push({ user_id: userId, added_by: this.userId, created_at: this.now().toISOString() });
-    this.audit("admin_users", userId, "insert", ["user_id", "added_by"]);
+    return [...this.s.admin_users]
+      .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.user_id.localeCompare(b.user_id))
+      .map((a) => ({ userId: a.user_id, email: this.emailOf(a.user_id), addedByEmail: this.emailOf(a.added_by), createdAt: a.created_at }));
+  }
+
+  /** public.admin_add_by_email(): a confirmed login only; already an admin is a no-op. */
+  async addAdminByEmail(email: string): Promise<void> {
+    this.mustBeAdmin();
+    const wanted = email.trim().toLowerCase();
+    const user = FAKE_USERS.find((u) => u.emailConfirmed && u.email.toLowerCase() === wanted);
+    if (!wanted || !user) throw new AdminError("not_found", "no_confirmed_user");
+    if (this.s.admin_users.some((a) => a.user_id === user.id)) return;
+    this.s.admin_users.push({ user_id: user.id, added_by: this.userId, created_at: this.now().toISOString() });
+    this.audit("admin_users", user.id, "insert", ["user_id", "added_by"]);
     this.save();
   }
 

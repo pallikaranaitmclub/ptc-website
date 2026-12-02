@@ -27,6 +27,9 @@ function all(fd: FormData, name: string): string[] {
 
 const chars = (s: string) => [...s].length;
 
+/** The agenda (meetings.agenda): at most 60 rows; time, segment and who capped per row. */
+export const AGENDA_LIMITS = { rows: 60, time: 20, item: 120, who: 120 } as const;
+
 export const MEETING_KINDS: readonly { value: MeetingKind; label: string; hint: string }[] = [
   { value: "regular", label: "Regular meeting", hint: "A usual club meeting." },
   { value: "milestone", label: "100th Milestone Meeting", hint: "Shows on the 100th Milestone Meeting page and takes RSVPs there." },
@@ -78,13 +81,21 @@ export function parseMeetingForm(fd: FormData): Parsed<{ meeting: MeetingInput; 
   const items = all(fd, "agenda_item");
   const whos = all(fd, "agenda_who");
   const agenda: AgendaRow[] = [];
-  items.forEach((item, i) => {
-    const row = { time: times[i] ?? "", item, who: whos[i] ?? "" };
-    if (row.item === "" && row.time === "" && row.who === "") return; // an empty row is ignored
-    if (row.item === "") errors.agenda = `Agenda row ${i + 1}: say what happens (the segment).`;
-    if (chars(row.time) > 20 || chars(row.item) > 200 || chars(row.who) > 100) errors.agenda = `Agenda row ${i + 1} is too long.`;
+  let agendaError: string | null = null;
+  for (let i = 0; i < items.length; i++) {
+    const row = { time: times[i] ?? "", item: items[i], who: whos[i] ?? "" };
+    if (row.item === "" && row.time === "" && row.who === "") continue; // an empty row is ignored
+    if (agenda.length === AGENDA_LIMITS.rows) {
+      agendaError = `Keep the agenda to ${AGENDA_LIMITS.rows} rows or fewer.`;
+      break;
+    }
+    if (row.item === "") agendaError ??= `Agenda row ${i + 1}: say what happens (the segment).`;
+    else if (chars(row.time) > AGENDA_LIMITS.time) agendaError ??= `Agenda row ${i + 1}: keep the time to ${AGENDA_LIMITS.time} characters or fewer.`;
+    else if (chars(row.item) > AGENDA_LIMITS.item) agendaError ??= `Agenda row ${i + 1}: keep the segment to ${AGENDA_LIMITS.item} characters or fewer.`;
+    else if (chars(row.who) > AGENDA_LIMITS.who) agendaError ??= `Agenda row ${i + 1}: keep who leads it to ${AGENDA_LIMITS.who} characters or fewer.`;
     agenda.push(row);
-  });
+  }
+  if (agendaError) errors.agenda = agendaError;
 
   const people = all(fd, "guest_person");
   const roles = all(fd, "guest_role");
@@ -124,6 +135,12 @@ export function parseMeetingForm(fd: FormData): Parsed<{ meeting: MeetingInput; 
 }
 
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+/** A plain email shape check (254 characters at most), for the forms. */
+export function isEmail(value: string): boolean {
+  return value.length <= 254 && EMAIL.test(value);
+}
+
 const PHONE = /^\+?[0-9][0-9 ()-]{4,19}$/;
 
 export function parsePersonForm(fd: FormData): Parsed<PersonInput> {

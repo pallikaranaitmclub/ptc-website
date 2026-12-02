@@ -9,6 +9,7 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false, nocache: true, googleBot: { index: false, follow: false } },
 };
 
+/** Admin pages: their own header (AdminHeader in the (auth) and (panel) layouts), never the public site menu. */
 export default function AdminRootLayout({ children }: LayoutProps<"/admin">) {
-  return <div className="bg-white">{children}</div>;
+  return <div className="flex flex-1 flex-col bg-white">{children}</div>;
 }

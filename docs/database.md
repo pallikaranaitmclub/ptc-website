@@ -79,8 +79,10 @@ Visitors (role `anon`) have no rights on any table. Everything they see or send 
 | public_celebration() | anon, authenticated | jsonb: next (or latest) published milestone meeting, agenda, public chief guests |
 | submit_guest_registration, submit_rsvp, submit_guestbook_entry, submit_contact_message | the Next.js server only (needs the gate secret) | new row id |
 | mark_alert_status(gate, form, id, 'sent' or 'failed') | the Next.js server only | true if the row exists |
+| admin_add_by_email(p_email) | admins (authenticated; refuses others with 42501) | nothing; see "Admin functions" |
+| admin_list_admins() | admins (authenticated; refuses others with 42501) | user_id, email, added_at, added_by_email |
 
-`is_admin()` is callable by logged-in users only. Everything else (helpers, triggers, retention) lives in schema `private`, which the API cannot reach. The first migration revokes the API roles' default rights and turns RLS on for each table as it is created, so nothing is reachable before the access rules exist.
+`is_admin()` is callable by logged-in users only, like the two admin functions. Everything else (helpers, triggers, retention) lives in schema `private`, which the API cannot reach. The first migration revokes the API roles' default rights and turns RLS on for each table as it is created, so nothing is reachable before the access rules exist.
 
 Write doors check, in order: gate secret, inputs, rate limit, then save. Errors the server can map:
 
@@ -90,6 +92,20 @@ Write doors check, in order: gate secret, inputs, rate limit, then save. Errors 
 - `PT429` `rate_limited`: show "Please try again in a few minutes". More than 5 per ip_hash per form in 10 minutes (30 for the guestbook).
 
 The `ip_hash` is only as good as the IP the server reads. The server trusts only a header the host sets: on Vercel `x-vercel-forwarded-for` (then `x-real-ip`), elsewhere the header named in `TRUSTED_IP_HEADER`; never `x-forwarded-for`. This is trusted on Vercel only while the Cloudflare DNS record stays DNS only, not proxied. With no trusted IP the server does not call a write door at all (see README, "Visitor IP and the rate limit").
+
+## Admin functions
+
+Admins cannot read `auth.users` through the API, so two functions in `public` read it with the owner's rights
+(SECURITY DEFINER, empty `search_path`, no rights for anon, execute for authenticated). Each one first checks
+`public.is_admin()` and raises `42501` for anyone else.
+
+- `admin_add_by_email(p_email)`: finds the login whose email matches (any case, spaces trimmed) and whose email is
+  confirmed (`email_confirmed_at` set), and adds it to `admin_users` with `added_by` = the caller (the audit trigger
+  writes the row). Already an admin: nothing happens. No such confirmed login: `PT404` `no_confirmed_user`, the same
+  for an unknown and an unconfirmed email, with no detail. Show: "That email has no confirmed account yet. Ask them to
+  accept the invite first." It returns nothing, so it never reveals a user id.
+- `admin_list_admins()`: every admin with their email, when they were added (`added_at`) and the email of the admin
+  who added them, oldest first. The Team screen shows these emails.
 
 ## Consent masking
 
@@ -119,7 +135,7 @@ To rotate, repeat with a new secret, then update the server.
 insert into public.admin_users (user_id) select id from auth.users where email = 'their-address@example.com';
 ```
 
-After that, admins add and remove other admins from the admin screens.
+After that, admins add other admins by email on the Team screen (`admin_add_by_email`) and remove them there.
 
 ## Retention
 
@@ -143,7 +159,7 @@ Needs `psql` and any Postgres 15 or newer where you are a superuser (no Supabase
 PGHOST=127.0.0.1 PGPORT=5432 PGUSER=postgres supabase/tests/run.sh
 ```
 
-Optional: `PGPASSWORD`, `PGDATABASE` (default `postgres`), `PTC_TEST_DB_PREFIX` (default `ptc_test`), `PTC_TEST_KEEP=1` to keep the test databases. The runner builds two fresh databases with `shim.sql` (a small Supabase look-alike) and all migrations, applied as a non-superuser role, then runs each `*_test.sql` in its own copy with `fixtures.sql` (invented people, fake numbers). It also checks a database with only the first migration (`first_migration_only.sql`), and the retention schedule with and without a pg_cron stand-in (`cron_stub.sql`). It prints one `ok` or `not ok` line per check and exits non-zero on any failure. Never apply `shim.sql` to a real Supabase project.
+Optional: `PGPASSWORD`, `PGDATABASE` (default `postgres`), `PTC_TEST_DB_PREFIX` (default `ptc_test`), `PTC_TEST_KEEP=1` to keep the test databases. The runner builds two fresh databases with `shim.sql` (a small Supabase look-alike) and all migrations, applied as a non-superuser role, then runs each `*_test.sql` in its own copy with `fixtures.sql` (invented people, fake numbers). The shim's `auth.users` has only `id`, `email` and `email_confirmed_at`. It also checks a database with only the first migration (`first_migration_only.sql`), and the retention schedule with and without a pg_cron stand-in (`cron_stub.sql`). It prints one `ok` or `not ok` line per check and exits non-zero on any failure. Never apply `shim.sql` to a real Supabase project.
 
 ## Phase 2: how it fits
 

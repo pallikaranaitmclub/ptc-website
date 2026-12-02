@@ -8,6 +8,40 @@ function form(values: Record<string, string | string[]>): FormData {
   return fd;
 }
 
+describe("parseMeetingForm agenda limits", () => {
+  const base = { number: "105", date: "2026-12-20", start_time: "16:00", intent: "publish" };
+  const rows = (n: number, row: { time?: string; item?: string; who?: string } = {}) => ({
+    agenda_time: Array.from({ length: n }, () => row.time ?? "4:00 PM"),
+    agenda_item: Array.from({ length: n }, (_, i) => row.item ?? `Segment ${i + 1}`),
+    agenda_who: Array.from({ length: n }, () => row.who ?? "Test Leader"),
+  });
+
+  it("accepts 60 rows at the longest allowed text", () => {
+    const r = parseMeetingForm(form({ ...base, ...rows(60, { time: "t".repeat(20), item: "s".repeat(120), who: "w".repeat(120) }) }));
+    expect(r.ok && r.value.meeting.agenda).toHaveLength(60);
+  });
+
+  it("refuses more than 60 rows", () => {
+    const r = parseMeetingForm(form({ ...base, ...rows(61) }));
+    expect(!r.ok && r.fieldErrors.agenda).toBe("Keep the agenda to 60 rows or fewer.");
+  });
+
+  it("refuses more than 60 rows even when sent without blank-row padding", () => {
+    // blank rows do not count, but a flood of filled rows is refused
+    const r = parseMeetingForm(form({ ...base, ...rows(5000) }));
+    expect(r.ok).toBe(false);
+  });
+
+  it.each([
+    ["time", { time: "t".repeat(21) }, "Agenda row 1: keep the time to 20 characters or fewer."],
+    ["segment", { item: "s".repeat(121) }, "Agenda row 1: keep the segment to 120 characters or fewer."],
+    ["who", { who: "w".repeat(121) }, "Agenda row 1: keep who leads it to 120 characters or fewer."],
+  ])("caps the %s of each row", (_name, row, message) => {
+    const r = parseMeetingForm(form({ ...base, ...rows(1, row) }));
+    expect(!r.ok && r.fieldErrors.agenda).toBe(message);
+  });
+});
+
 describe("parseMeetingForm (A5)", () => {
   it("reads a meeting typed in India time, with two agenda rows, as UTC", () => {
     const r = parseMeetingForm(

@@ -1,6 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { isAdminPublicPath, readAdminAuthConfig } from "@/lib/admin/auth-config";
+import { isAdminPublicPath, readAdminAuthConfig, sessionCookieOptions } from "@/lib/admin/auth-config";
 import { FAKE_SESSION_COOKIE, fakeSessionUser } from "@/lib/admin/fake-auth";
 
 /**
@@ -28,6 +28,8 @@ export async function proxy(request: NextRequest) {
     signedIn = fakeSessionUser(cfg.signingKey, request.cookies.get(FAKE_SESSION_COOKIE)?.value) !== null;
   } else if (cfg?.kind === "supabase") {
     const supabase = createServerClient(cfg.url, cfg.anonKey, {
+      // The same options as every other Supabase client here: HttpOnly, SameSite=Lax, Secure in production.
+      cookieOptions: sessionCookieOptions(),
       cookies: {
         getAll: () => request.cookies.getAll(),
         setAll(list, headers) {
