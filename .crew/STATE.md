@@ -15,18 +15,28 @@ Build. Checkpoint 1 (spec) approved 1 Dec. Checkpoint 2 (home page, option A) ap
 - Resend: not created yet. Needs the domain.
 
 ## Slices
-| Slice | Status | Branch |
-| --- | --- | --- |
-| Scaffold + home page (option A) | done, all gates green | wip/build-snapshot |
-| Database schema, access rules, tests | done, security review fix round 1, 591 checks | wip/build-snapshot |
-| Guest form, contact, privacy | done, security + UX reviews, fix round 1 | wip/build-snapshot |
-| 100th Milestone Meeting + RSVP, guestbook | done, review, fix round 1 | wip/build-snapshot |
-| Admin core + public pages read the database | building | wip/build-snapshot |
-| Supabase project setup + verify on hosted DB | waiting on Suresh (org + project) | |
-| Launch checks, checkpoint 3 | planned | |
-| Wave 2 pages (journey, FAQ, meetings, gallery, wall of fame, testimonials, newsletter, ExCom) | planned | |
+| Slice | Status |
+| --- | --- |
+| Scaffold + home page (option A) | done |
+| Database schema, access rules, tests | done, reviewed, applied to live Supabase 2 Dec |
+| Guest form, contact, privacy | done, reviewed, fixed |
+| 100th Milestone Meeting + RSVP, guestbook | done, reviewed, fixed |
+| Admin core + public pages read the database | done, reviewed, fixed |
+| Wave 2 pages (meetings, recaps, journey, FAQ, wall of fame, testimonials, ExCom) | done, reviewed, fixed |
+| Gallery + newsletter | done, reviewed, fixed; storage limits applied live |
+| Vercel env vars, Turnstile, Resend, auth settings | waiting on Suresh (Vercel token, Cloudflare) |
+| Launch checks, checkpoint 3 | planned |
 
-Tests at c48a92d: 376 unit, 72 browser, 591 SQL checks.
+All work is on branch wip/build-snapshot (no PR yet). Tests at 6aabf62: 744 unit, 157 browser, 648 SQL.
+
+## Live Supabase (project Ptc, Mumbai)
+- 9 migrations applied through the Management API (token on the ptc-website cloud environment).
+- Loaded: 56 meetings from T360 (#45 to #103, no names), 18 members and 61 awards from The Pulse Issue 1
+  (all consent off), 6 milestones, 3 FAQs, social links. Security advisors: 0 errors.
+
+## Lessons
+- 2 Dec: migrations were applied live while a builder was still editing supabase/. It matched by luck.
+  Rule: apply to live only from a committed tree with no builder touching supabase/.
 
 ## Decisions log
 See the spec's "Decisions needed" table. Club facts confirmed 2 Dec: venue Little Millennium Preschool,
