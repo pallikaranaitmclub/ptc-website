@@ -146,3 +146,26 @@ update public.meetings set status = 'draft' where number = 150;
 select tests.as_anon();
 select tests.ok(public.public_celebration() is null, 'DB3 public_celebration is empty when the milestone meeting is a draft');
 rollback;
+
+-- Two layers keep unconsented photos private: table constraints keep
+-- them out of the public bucket, and the doors check the flags too.
+begin;
+select tests.throws($$insert into public.photos (storage_path, published) values ('public-media/photos/x.jpg', true)$$,
+                    '23514', 'DB3 an unconsented photo cannot be stored in public-media', 'photos_public_needs_consent');
+select tests.throws($$update public.people set consent_photo = false where full_name = 'Asha Testperson'$$,
+                    '23514', 'DB3 photo consent cannot be withdrawn while the file is in public-media',
+                    'people_public_photo_needs_consent');
+-- door layer on its own: lift the constraints inside this transaction
+alter table public.photos drop constraint photos_public_needs_consent;
+alter table public.people drop constraint people_public_photo_needs_consent;
+insert into public.photos (storage_path, consent_confirmed, published, sort_order)
+values ('public-media/photos/layer-test.jpg', false, true, 9);
+update public.people set consent_photo = false where full_name = 'Asha Testperson';
+select tests.as_anon();
+select tests.ok(not exists (select 1 from public.public_photos(null) where storage_path = 'public-media/photos/layer-test.jpg'),
+                'DB3 public_photos itself hides an unconsented photo');
+select tests.ok((select photo_path is null from public.public_people() where full_name = 'Asha Testperson')
+            and (select photo_path is null from public.public_testimonials() where quote = 'Great club')
+            and (select photo_path is null from public.public_excom() where role = 'President'),
+                'DB3 read doors themselves hide a photo whose consent is off');
+rollback;
