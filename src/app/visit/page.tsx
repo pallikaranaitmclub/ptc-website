@@ -34,6 +34,7 @@ export default async function VisitPage() {
   const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? "";
   const expectations = [
     `Please arrive by ${schedule.arriveBy}. The meeting runs ${schedule.startTime} to ${schedule.endTime} every ${schedule.weekday} (${schedule.timeZoneLabel}).`,
+    "Your first two visits are free.",
     "You can just watch and see how a meeting works.",
   ];
   const frame: FormFrame = {

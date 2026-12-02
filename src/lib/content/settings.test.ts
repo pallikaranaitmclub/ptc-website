@@ -64,6 +64,15 @@ describe("settingsFromRows", () => {
     expect(s.social.instagram).toBeNull();
   });
 
+  it("reads the WhatsApp channel link from social.whatsapp_channel", () => {
+    const s = settingsFromRows(
+      [{ key: "social.whatsapp_channel", value: "https://whatsapp.com/channel/example" }],
+      siteSettings,
+    );
+    expect(s.social.whatsappChannel).toBe("https://whatsapp.com/channel/example");
+    expect(SETTING_KEYS.some((k) => k.key === "social.whatsapp_channel")).toBe(true);
+  });
+
   it("documents every key with a label and keeps keys valid for the database", () => {
     for (const k of SETTING_KEYS) {
       expect(k.key).toMatch(/^[a-z0-9_.-]{1,64}$/);

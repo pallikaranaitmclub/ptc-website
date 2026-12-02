@@ -39,7 +39,7 @@ the keys stable; the list lives in `src/lib/content/settings.ts`.
 | contact.name, contact.role | the person guests contact | always on |
 | contact.phone | their phone with country code; Call buttons, and WhatsApp unless contact.whatsapp is set | admin switch |
 | contact.whatsapp | optional separate WhatsApp number | always on |
-| social.facebook, social.instagram, social.linkedin, social.youtube | optional https links shown in the footer | always on |
+| social.facebook, social.instagram, social.linkedin, social.whatsapp_channel, social.youtube | optional https links shown in the footer | always on |
 
 ## Storage
 

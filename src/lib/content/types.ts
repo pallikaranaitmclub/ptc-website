@@ -62,6 +62,7 @@ export type SiteSettings = {
     facebook: string | null;
     instagram: string | null;
     linkedin: string | null;
+    whatsappChannel: string | null;
     youtube: string | null;
   };
 };

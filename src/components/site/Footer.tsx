@@ -12,6 +12,7 @@ export function Footer({ settings }: { settings: SiteSettings }) {
     ["Facebook", social.facebook],
     ["Instagram", social.instagram],
     ["LinkedIn", social.linkedin],
+    ["WhatsApp channel", social.whatsappChannel],
     ["YouTube", social.youtube],
   ] as const) {
     if (href) socialLinks.push([name, href]);

@@ -101,6 +101,7 @@ test.describe("visit form", () => {
     const main = page.getByRole("main");
     await expect(main).toContainText("Pallikaranai Toastmasters Club is a public speaking club in Chennai. Guests are welcome every Sunday.");
     await expect(main).toContainText("You can just watch and see how a meeting works.");
+    await expect(main).toContainText("Your first two visits are free.");
     await expect(main).not.toContainText("You may be invited to say a few words");
     await expect(main).not.toContainText("It only takes a minute");
     await expect(main).toContainText("Questions first? Message TM Guru R on WhatsApp.");

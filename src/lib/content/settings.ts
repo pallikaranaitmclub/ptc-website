@@ -54,6 +54,7 @@ export const SETTING_KEYS: readonly SettingKey[] = [
   { key: "social.facebook", label: "Facebook page", hint: "The full address, starting https://", kind: "url", group: "Social media", optional: true, seed: (s) => s.social.facebook ?? "" },
   { key: "social.instagram", label: "Instagram page", hint: "The full address, starting https://", kind: "url", group: "Social media", optional: true, seed: (s) => s.social.instagram ?? "" },
   { key: "social.linkedin", label: "LinkedIn page", hint: "The full address, starting https://", kind: "url", group: "Social media", optional: true, seed: (s) => s.social.linkedin ?? "" },
+  { key: "social.whatsapp_channel", label: "WhatsApp channel", hint: "The full address, starting https://whatsapp.com/channel/", kind: "url", group: "Social media", optional: true, seed: (s) => s.social.whatsappChannel ?? "" },
   { key: "social.youtube", label: "YouTube channel", hint: "The full address, starting https://", kind: "url", group: "Social media", optional: true, seed: (s) => s.social.youtube ?? "" },
 ];
 
@@ -118,8 +119,14 @@ export function settingsFromRows(rows: readonly { key: string; value: unknown }[
   const waDigits = wa ? phoneDigitsOf(wa) : null;
   if (waDigits) s.contact.whatsappDigits = waDigits;
 
-  for (const name of ["facebook", "instagram", "linkedin", "youtube"] as const) {
-    const url = get(`social.${name}`);
+  for (const [name, key] of [
+    ["facebook", "facebook"],
+    ["instagram", "instagram"],
+    ["linkedin", "linkedin"],
+    ["whatsappChannel", "whatsapp_channel"],
+    ["youtube", "youtube"],
+  ] as const) {
+    const url = get(`social.${key}`);
     const clean = url ? cleanUrl(url) : null;
     if (clean) s.social[name] = clean;
   }

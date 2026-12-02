@@ -46,7 +46,7 @@ export const siteSettings: SiteSettings = {
     toastmasters: "https://www.toastmasters.org",
     district: "https://district229.org/",
   },
-  social: { facebook: null, instagram: null, linkedin: null, youtube: null },
+  social: { facebook: null, instagram: null, linkedin: null, whatsappChannel: null, youtube: null },
 };
 
 export const meetings: Meeting[] = [
