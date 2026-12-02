@@ -28,7 +28,7 @@ export type CelebrationViewData = {
   serverCountdown: CountdownValue;
   /** Latest approved wishes; null when they cannot be read. */
   wishes: Wish[] | null;
-  schedule: { weekday: string; startTime: string; endTime: string };
+  schedule: { weekday: string; startTime: string; endTime: string; arriveBy: string };
   contact: { name: string; phoneDigits: string };
   whatsappUrl: string;
 };
@@ -169,7 +169,7 @@ function BeforeSections({ data, rsvp }: Props) {
   const expectations = [
     `The club was chartered in ${data.charteredMonth}. This meeting celebrates how far it has come.`,
     "Members and guests are all welcome. One RSVP can save up to 10 places, including you.",
-    `At our usual ${data.schedule.weekday} venue, ${data.venue.name}, at the usual time: ${data.timeLabel}.`,
+    `At our usual ${data.schedule.weekday} venue, ${data.venue.name}, at the usual time: ${data.timeLabel}. Please arrive by ${data.schedule.arriveBy}.`,
     "The theme, agenda and chief guests will be announced on this page.",
   ];
   const rsvpFrame: FormFrame = {

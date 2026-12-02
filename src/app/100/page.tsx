@@ -48,7 +48,7 @@ async function loadCelebration(): Promise<CelebrationViewData> {
     serverPhase: phaseAt(now, start, Date.parse(celebration.endsAt)),
     serverCountdown: countdownAt(now, start),
     wishes: latest?.wishes ?? null,
-    schedule: { weekday: schedule.weekday, startTime: schedule.startTime, endTime: schedule.endTime },
+    schedule: { weekday: schedule.weekday, startTime: schedule.startTime, endTime: schedule.endTime, arriveBy: schedule.arriveBy },
     contact: { name: contact.name, phoneDigits: contact.whatsappDigits },
     whatsappUrl: whatsappUrl(contact.whatsappDigits, `Hi, I have a question about the ${celebration.title}.`),
   };

@@ -62,7 +62,7 @@ test.describe("/100 before the meeting", () => {
     await expect(page.locator("h1")).toHaveCount(1);
     await expect(page.locator("h1")).toHaveText("100th Milestone Meeting");
     const main = (await page.getByRole("main").innerText()).replace(/\s+/g, " ");
-    for (const s of ["Sunday, 13 December 2026", "4:00 PM to 6:00 PM", "Little Millennium Preschool, Pallikaranai", ADDRESS]) {
+    for (const s of ["Sunday, 13 December 2026", "4:00 PM to 6:00 PM", "Please arrive by 3:45 PM.", "Little Millennium Preschool, Pallikaranai", ADDRESS]) {
       expect(main).toContain(s);
     }
     expect(await countdownText(page)).toMatch(/11 days 5 hours 0 minutes/);
