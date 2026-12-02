@@ -1,5 +1,5 @@
-import { FILE_MESSAGES, MEDIA_LIMITS, checkPdfBytes, sniffType } from "@/lib/media/files";
-import { inBucket, isPublicPath, isUploadName, joinPath, splitPath, type UploadKind } from "@/lib/media/paths";
+import { CHECK_BYTES, FILE_MESSAGES, MEDIA_LIMITS, checkPdfBytes, hasExif, sniffType } from "@/lib/media/files";
+import { UPLOAD_TYPES, inBucket, isPublicPath, isUploadName, joinPath, splitPath, type UploadKind } from "@/lib/media/paths";
 import { AdminError, isAdminError, type AdminData, type AdminNewsletter, type MediaBucket } from "./types";
 
 /**
@@ -8,13 +8,20 @@ import { AdminError, isAdminError, type AdminData, type AdminNewsletter, type Me
  * and 20261202090700_newsletter_files.sql). Shared by both data layers, so
  * the unit tests on the fake check the same order the real database sees.
  *
- * - Every upload lands in private-media first (signed upload URL).
+ * - Every upload lands in private-media first (signed upload URL, a new
+ *   random name each time) and is checked on the stored file: its content
+ *   type, its first bytes and, for pictures, no Exif (GPS) details.
  * - Make public: save the row with consent (photos) or published (issues) and
- *   the public-media path, then move the file there. If the move is refused,
- *   the row is put back.
+ *   the public-media path, then move the file there; a photo is marked
+ *   published only after its file is public. If the move is refused, the row
+ *   is put back. A later save repairs a publish that stopped half way: a
+ *   public row whose file is still in private-media gets its file moved.
  * - Make private: move the file back to private-media first, then change the
  *   row. A photo is first switched to "not published" (allowed while the file
- *   is public), so the page never lists a file that is being moved.
+ *   is public), so the page never lists a file that is being moved. If the
+ *   private name is taken (an upload link can be used again until it
+ *   expires), the public file is deleted instead and the private copy kept:
+ *   withdrawal always wins.
  * - Delete: remove the file, then the row.
  */
 
@@ -39,6 +46,9 @@ export const MEDIA_MESSAGES = {
   notUploaded: "That file did not arrive. Please upload it again.",
   storedImageTooBig: "That picture is still too large after shrinking. Choose a smaller photo.",
   notPicture: "That file is not a JPEG or WebP picture. Please choose the photo again.",
+  wrongType: "That file was not saved as a JPEG, WebP or PDF file. Please upload it again from this page.",
+  hiddenDetails:
+    "That picture still has hidden details in it, such as the place it was taken. Please upload it again from the admin page, which removes them.",
 } as const;
 
 /** Re-throws PT409 with what it was about, so the message can say "this photo" or "this issue". */
@@ -55,13 +65,24 @@ async function about<T>(what: "photo" | "newsletter", run: () => Promise<T>): Pr
 async function checkUpload(data: AdminData, kind: UploadKind, name: string): Promise<string | null> {
   const info = await data.fileInfo("private-media", name);
   if (!info) return MEDIA_MESSAGES.notUploaded;
-  const start = (await data.readFileStart("private-media", name, 16)) ?? new Uint8Array();
-  let problem: string | null;
-  if (kind === "newsletter_pdf") {
-    problem = checkPdfBytes(info.size, start);
-  } else {
-    const type = sniffType(start);
-    problem = type !== "image/webp" && type !== "image/jpeg" ? MEDIA_MESSAGES.notPicture : info.size > MEDIA_LIMITS.storedImageBytes ? MEDIA_MESSAGES.storedImageTooBig : null;
+  let problem: string | null = null;
+  // The type storage will serve it with (a public file keeps it), not only what its bytes say.
+  if (!info.contentType || !UPLOAD_TYPES[kind].includes(info.contentType)) problem = MEDIA_MESSAGES.wrongType;
+  if (!problem) {
+    const start = (await data.readFileStart("private-media", name, CHECK_BYTES)) ?? new Uint8Array();
+    if (kind === "newsletter_pdf") {
+      problem = checkPdfBytes(info.size, start);
+    } else {
+      const type = sniffType(start);
+      problem =
+        type !== "image/webp" && type !== "image/jpeg"
+          ? MEDIA_MESSAGES.notPicture
+          : hasExif(start)
+            ? MEDIA_MESSAGES.hiddenDetails
+            : info.size > MEDIA_LIMITS.storedImageBytes
+              ? MEDIA_MESSAGES.storedImageTooBig
+              : null;
+    }
   }
   if (problem) await data.removeFile("private-media", name);
   return problem;
@@ -119,9 +140,9 @@ export async function savePhotoChoice(data: AdminData, id: string, choice: Photo
     if (!isPublic && wantPublic) {
       // 1. the row first: consent on and the public path (not yet published, so no page lists it)
       await data.updatePhoto(id, { ...words, consentConfirmed: true, published: false, storagePath: inBucket(photo.storagePath, "public-media") });
-      // 2. then the file
+      // 2. then the file (already there after a lost answer: fine)
       try {
-        await data.moveFile(file.name, "private-media", "public-media");
+        await moveIfThere(data, file.name, "private-media", "public-media");
       } catch (e) {
         await data.updatePhoto(id, { storagePath: photo.storagePath, consentConfirmed: photo.consentConfirmed, published: photo.published });
         throw e;
@@ -133,18 +154,21 @@ export async function savePhotoChoice(data: AdminData, id: string, choice: Photo
     if (isPublic && !wantPublic) {
       // 0. off the page at once (keeps path and consent, always allowed)
       if (photo.published) await data.updatePhoto(id, { published: false });
-      // 1. the file back to private-media first
-      await moveIfThere(data, file.name, "public-media", "private-media");
+      // 1. the file out of public-media first
+      await withdrawFile(data, file.name);
       // 2. then consent and the path
       await data.updatePhoto(id, { ...words, consentConfirmed: want.consent, published: want.published, storagePath: inBucket(photo.storagePath, "private-media") });
       return { isPublic: false };
     }
+    // A public row whose file is still in private-media (a publish that stopped
+    // half way): move the file first, so the page never lists a missing file.
+    if (isPublic && want.published) await moveIfThere(data, file.name, "private-media", "public-media");
     await data.updatePhoto(id, { ...words, consentConfirmed: want.consent, published: want.published });
     return { isPublic };
   });
 }
 
-/** Moves a file unless it is already where it should be. */
+/** Moves a file unless it is already where it should be (or in neither bucket). */
 async function moveIfThere(data: AdminData, name: string, from: MediaBucket, to: MediaBucket): Promise<void> {
   try {
     await data.moveFile(name, from, to);
@@ -152,6 +176,21 @@ async function moveIfThere(data: AdminData, name: string, from: MediaBucket, to:
     if (isAdminError(e) && e.code === "not_found" && (await data.fileInfo(to, name))) return;
     if (isAdminError(e) && e.code === "not_found" && !(await data.fileInfo(from, name))) return;
     throw e;
+  }
+}
+
+/**
+ * Takes a file out of public-media: moves it back to private-media, or, when
+ * that name is taken in private-media (an upload link can be used again until
+ * it expires), deletes the public file and keeps the private copy. Withdrawal
+ * always wins.
+ */
+async function withdrawFile(data: AdminData, name: string): Promise<void> {
+  try {
+    await moveIfThere(data, name, "public-media", "private-media");
+  } catch (e) {
+    if (!(isAdminError(e) && e.code === "duplicate")) throw e;
+    await data.removeFile("public-media", name);
   }
 }
 
@@ -203,7 +242,11 @@ async function numbered<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Publishes: the row first (published, public paths), then the files. Puts everything back if a move is refused. */
+/**
+ * Publishes: the row first (published, public paths; the database refuses a
+ * public file for a draft issue), then the files. Puts everything back if a
+ * move is refused.
+ */
 async function publishIssue(data: AdminData, id: string, n: AdminNewsletter): Promise<void> {
   const paths = filesOf(n);
   await data.updateNewsletter(id, {
@@ -215,11 +258,11 @@ async function publishIssue(data: AdminData, id: string, n: AdminNewsletter): Pr
   try {
     for (const p of paths) {
       const name = splitPath(p)!.name;
-      if (splitPath(p)!.bucket === "private-media") await data.moveFile(name, "private-media", "public-media");
+      await moveIfThere(data, name, "private-media", "public-media");
       moved.push(name);
     }
   } catch (e) {
-    for (const name of moved) await moveIfThere(data, name, "public-media", "private-media");
+    for (const name of moved) await withdrawFile(data, name);
     await data.updateNewsletter(id, { published: n.published, pdfPath: n.pdfPath, coverPath: n.coverPath });
     throw e;
   }
@@ -227,7 +270,7 @@ async function publishIssue(data: AdminData, id: string, n: AdminNewsletter): Pr
 
 /** Unpublishes: the files back to private-media first, then the row. */
 async function unpublishIssue(data: AdminData, id: string, n: AdminNewsletter): Promise<AdminNewsletter> {
-  for (const p of filesOf(n).filter((x) => isPublicPath(x))) await moveIfThere(data, splitPath(p)!.name, "public-media", "private-media");
+  for (const p of filesOf(n).filter((x) => isPublicPath(x))) await withdrawFile(data, splitPath(p)!.name);
   const priv = (p: string | null) => p && inBucket(p, "private-media");
   const next = { ...n, published: false, pdfPath: priv(n.pdfPath), coverPath: priv(n.coverPath) };
   await data.updateNewsletter(id, { published: false, pdfPath: next.pdfPath, coverPath: next.coverPath });
@@ -280,6 +323,8 @@ async function changeIssue(data: AdminData, id: string, want: NewsletterChoice):
   if (want.published && !pdfPath) throw new FieldProblem("pdf", MEDIA_MESSAGES.pdfNeeded);
 
   const stillPublic = n.published && filesOf(n).some((p) => isPublicPath(p));
+  // A published issue whose file is still in private-media (a publish that stopped half way): move it now.
+  if (stillPublic) for (const p of filesOf(n).filter((x) => isPublicPath(x))) await moveIfThere(data, splitPath(p)!.name, "private-media", "public-media");
   await numbered(() =>
     data.updateNewsletter(id, { issueNumber: want.issueNumber, title: want.title, publishedOn: want.publishedOn, pdfPath, coverPath, published: stillPublic }),
   );

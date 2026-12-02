@@ -773,8 +773,12 @@ export class SupabaseAdminData implements AdminData {
 
   async createUploadUrl(name: string): Promise<UploadTarget> {
     joinPath("private-media", name);
-    // Needs the insert policy now; the link then works for 2 hours without a session
-    // (node_modules/@supabase/storage-js/src/packages/StorageFileApi.ts, createSignedUploadUrl).
+    // Needs the insert policy now; the link then works for 2 hours without a session, and can be
+    // used again for this name until then (it never replaces a file: no upsert). 2 hours is the
+    // shortest the API offers: createSignedUploadUrl takes no expiry option
+    // (node_modules/@supabase/storage-js/src/packages/StorageFileApi.ts). So every upload gets a
+    // new random name (src/app/admin/_actions/media.ts), the buckets accept only JPEG, WebP and
+    // PDF up to 10 MB (20261202090800_storage_limits.sql), and media-flows.ts checks each file.
     const { data, error } = await this.db.storage.from("private-media").createSignedUploadUrl(name);
     if (error || !data) throw storageError(error);
     return { url: data.signedUrl, name };

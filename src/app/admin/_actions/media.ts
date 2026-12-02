@@ -44,7 +44,11 @@ function problem(e: unknown): AdminActionState {
   return failed(adminErrorMessage(e));
 }
 
-/** A signed upload URL in private-media for one file. Every upload starts private. */
+/**
+ * A signed upload URL in private-media for one file. Every upload starts
+ * private and gets a new random name (the link can be used again until it
+ * expires, so a name is never handed out twice).
+ */
 export async function prepareUpload(_prev: AdminActionState, fd: FormData): Promise<AdminActionState> {
   const gate = await adminGate();
   if (!gate.ok) return failed(gate.message);

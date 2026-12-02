@@ -4,7 +4,8 @@
 --
 -- It provides: roles anon, authenticated, service_role, authenticator;
 -- schemas auth, storage, extensions; auth.users; auth.uid(); auth.jwt();
--- pgcrypto in schema extensions; minimal storage.buckets and
+-- pgcrypto in schema extensions; minimal storage.buckets (with the real
+-- limit columns file_size_limit and allowed_mime_types) and
 -- storage.objects with RLS on; Supabase-style default privileges.
 --
 -- It also creates ptc_migrator, a NON-superuser role that the test
@@ -115,7 +116,9 @@ create table if not exists storage.buckets (
   owner uuid,
   public boolean default false,
   created_at timestamptz default now(),
-  updated_at timestamptz default now()
+  updated_at timestamptz default now(),
+  file_size_limit bigint,
+  allowed_mime_types text[]
 );
 alter table storage.buckets owner to supabase_storage_admin;
 

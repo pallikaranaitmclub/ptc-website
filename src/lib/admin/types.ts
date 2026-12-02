@@ -173,7 +173,7 @@ export type MediaBucket = "public-media" | "private-media";
 /** What the store knows about one file. */
 export type StoredFile = { size: number; contentType: string | null };
 
-/** A place the browser can send one file to: a signed upload URL into private-media (valid for 2 hours). */
+/** A place the browser can send one file to: a signed upload URL into private-media (valid for 2 hours, reusable for its one name until then). */
 export type UploadTarget = { url: string; name: string };
 
 /** public.photos with the meeting number, for the gallery screen. */

@@ -47,6 +47,32 @@ export function sniffType(bytes: Uint8Array): SniffedType | null {
   return null;
 }
 
+/** How many first bytes the server reads to check a stored file (type, Exif). */
+export const CHECK_BYTES = 32;
+
+/**
+ * Does a picture still carry Exif details (which can hold the GPS place it was
+ * taken)? Looks only at the first CHECK_BYTES bytes: a JPEG whose first
+ * segments (within those bytes) include APP1 "Exif", or an extended WebP
+ * (VP8X) whose flags byte (offset 20) has the EXIF bit (0x08). The browser
+ * re-encodes photos on the admin page, which leaves no Exif.
+ */
+export function hasExif(bytes: Uint8Array): boolean {
+  const b = bytes.subarray(0, CHECK_BYTES);
+  const at = (i: number, ...v: number[]) => v.every((x, j) => b[i + j] === x);
+  const ascii = (t: string) => [...t].map((c) => c.charCodeAt(0));
+  if (b.length >= 21 && at(0, ...ascii("RIFF")) && at(8, ...ascii("WEBP")) && at(12, ...ascii("VP8X"))) return (b[20] & 0x08) !== 0;
+  if (b.length >= 4 && at(0, 0xff, 0xd8)) {
+    // walk the APPn segments that start within the bytes read
+    let pos = 2;
+    while (pos + 4 <= b.length && b[pos] === 0xff && b[pos + 1] >= 0xe0 && b[pos + 1] <= 0xef) {
+      if (b[pos + 1] === 0xe1 && at(pos + 4, ...ascii("Exif"))) return true;
+      pos += 2 + ((b[pos + 2] << 8) | b[pos + 3]);
+    }
+  }
+  return false;
+}
+
 /** A PDF file starts with "%PDF-". */
 export function looksLikePdf(bytes: Uint8Array): boolean {
   return bytes.length >= 5 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46 && bytes[4] === 0x2d;

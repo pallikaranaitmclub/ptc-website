@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FakeFormsBackend, FakeStore, type FakeState } from "@/lib/forms/backend/fake";
 import { fakeRead, fakeUpload } from "@/lib/media/fake-storage";
+import { hasExif } from "@/lib/media/files";
 import { FakeAdminData } from "./fake-data";
 import { FAKE_ADMIN, FAKE_MEMBER } from "./fake-users";
 import { adminErrorMessage } from "./messages";
@@ -104,7 +105,7 @@ describe("GA1: a photo uploaded without consent stays private", () => {
     expect(t.inBucket("private-media", photoName(2))).toBe(false);
   });
 
-  it("an upload link works once, only for its own name, and not after it expires", async () => {
+  it("an upload link works only for its own name, is reusable until it expires (as on Supabase), and never replaces a file", async () => {
     const t = setup();
     const target = await t.data.createUploadUrl(photoName(3));
     const token = new URL(target.url, "http://x").searchParams.get("token")!;
@@ -112,8 +113,31 @@ describe("GA1: a photo uploaded without consent stays private", () => {
     expect(put(photoName(4)).status).toBe(403);
     expect(put(photoName(3), new Date(NOW.getTime() + 3 * 3600_000)).status).toBe(403);
     expect(put(photoName(3)).status).toBe(200);
-    expect(put(photoName(3)).status).toBe(403);
+    expect(put(photoName(3)).status).toBe(409);
     expect(t.store.state.audit_log.some((a) => a.table_name === "storage.objects" && a.row_id === `private-media/${photoName(3)}` && a.action === "insert")).toBe(true);
+    // once the name is free again (moved or deleted), the same link works again until it expires
+    await t.data.removeFile("private-media", photoName(3));
+    expect(put(photoName(3)).status).toBe(200);
+    expect(put(photoName(3), new Date(NOW.getTime() + 3 * 3600_000)).status).toBe(403);
+  });
+
+  it("refuses a stored file whose content type is not allowed for its kind, and removes it", async () => {
+    const t = setup();
+    await t.upload(photoName(5), WEBP, "text/html");
+    await t.upload(photoName(6), WEBP, "application/pdf");
+    const result = await addUploadedPhotos(t.data, MEETING.id, [photoName(5), photoName(6)]);
+    expect(result).toEqual({ added: 0, problems: [MEDIA_MESSAGES.wrongType, MEDIA_MESSAGES.wrongType] });
+    expect(t.store.state.storage_objects).toEqual([]);
+    expect(t.store.state.photos).toEqual([]);
+  });
+
+  it("refuses a stored file with no content type, and removes it", async () => {
+    const t = setup();
+    const target = await t.data.createUploadUrl(photoName(7));
+    const token = new URL(target.url, "http://x").searchParams.get("token")!;
+    expect(fakeUpload(t.store, { name: photoName(7), token, bytes: WEBP, contentType: null, cacheControl: null, now: NOW }).status).toBe(200);
+    expect(await addUploadedPhotos(t.data, MEETING.id, [photoName(7)])).toEqual({ added: 0, problems: [MEDIA_MESSAGES.wrongType] });
+    expect(t.inBucket("private-media", photoName(7))).toBe(false);
   });
 });
 
@@ -274,5 +298,181 @@ describe("GA5: newsletters stay private until published", () => {
     await deleteNewsletterAndFiles(t.data, id);
     expect(t.store.state.storage_objects).toEqual([]);
     expect(t.store.state.newsletters).toEqual([]);
+  });
+});
+
+/** Generated headers only (no real photos). */
+const ascii = (t: string) => [...t].map((c) => c.charCodeAt(0));
+const filler = (n: number) => new Array(n).fill(7);
+/** JPEG whose first segment is APP1 "Exif" (what a phone camera writes, with GPS inside). */
+const JPEG_EXIF = new Uint8Array([0xff, 0xd8, 0xff, 0xe1, 0x00, 0x40, ...ascii("Exif"), 0, 0, ...filler(40)]);
+/** JPEG with APP0 "JFIF" first, then APP1 "Exif" within the first 32 bytes. */
+const JPEG_JFIF_THEN_EXIF = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, ...ascii("JFIF"), 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0xff, 0xe1, 0x00, 0x40, ...ascii("Exif"), 0, 0, ...filler(20)]);
+/** JPEG as a browser canvas writes it: APP0 "JFIF", no Exif. */
+const JPEG_CLEAN = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, ...ascii("JFIF"), 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0xff, 0xdb, 0x00, 0x43, ...filler(30)]);
+/** Extended WebP (VP8X) whose flags byte (offset 20) says it carries EXIF. */
+const webpVp8x = (flags: number) => new Uint8Array([...ascii("RIFF"), 0x40, 0, 0, 0, ...ascii("WEBP"), ...ascii("VP8X"), 0x0a, 0, 0, 0, flags, 0, 0, 0, ...filler(30)]);
+const WEBP_EXIF = webpVp8x(0x08);
+const WEBP_ALPHA_ONLY = webpVp8x(0x10);
+
+describe("GA6: a picture that still carries Exif (GPS) details is refused on the server", () => {
+  it("hasExif reads only the first 32 bytes: JPEG APP1 Exif and WebP VP8X with the EXIF flag", () => {
+    expect(hasExif(JPEG_EXIF)).toBe(true);
+    expect(hasExif(JPEG_JFIF_THEN_EXIF)).toBe(true);
+    expect(hasExif(WEBP_EXIF)).toBe(true);
+    expect(hasExif(JPEG_CLEAN)).toBe(false);
+    expect(hasExif(WEBP_ALPHA_ONLY)).toBe(false);
+    expect(hasExif(WEBP)).toBe(false);
+    expect(hasExif(PDF)).toBe(false);
+    expect(hasExif(new Uint8Array())).toBe(false);
+  });
+
+  it("a photo with Exif is removed and the admin is told to upload it again from the admin page", async () => {
+    const t = setup();
+    await t.upload(photoName(1), JPEG_EXIF, "image/jpeg");
+    await t.upload(photoName(2), WEBP_EXIF, "image/webp");
+    await t.upload(photoName(3), JPEG_CLEAN, "image/jpeg");
+    await t.upload(photoName(4), WEBP_ALPHA_ONLY, "image/webp");
+    const result = await addUploadedPhotos(t.data, MEETING.id, [photoName(1), photoName(2), photoName(3), photoName(4)]);
+    expect(result).toEqual({ added: 2, problems: [MEDIA_MESSAGES.hiddenDetails, MEDIA_MESSAGES.hiddenDetails] });
+    expect(MEDIA_MESSAGES.hiddenDetails).toMatch(/upload it again from the admin page/);
+    expect(t.inBucket("private-media", photoName(1))).toBe(false);
+    expect(t.inBucket("private-media", photoName(2))).toBe(false);
+    expect(t.store.state.photos.map((p) => p.storage_path)).toEqual([`private-media/${photoName(3)}`, `private-media/${photoName(4)}`]);
+  });
+
+  it("a newsletter cover with Exif is refused and removed", async () => {
+    const t = setup();
+    const pdf = "newsletters/7/b1c2d3e4-0001.pdf";
+    const cover = "newsletters/7/b1c2d3e4-0009-cover.jpg";
+    await t.upload(pdf, PDF, "application/pdf");
+    await t.upload(cover, JPEG_EXIF, "image/jpeg");
+    const want: NewsletterChoice = { issueNumber: 7, title: "Test issue", publishedOn: null, published: false, newPdf: pdf, newCover: cover, removeCover: false };
+    await expect(saveNewsletterChoice(t.data, null, want)).rejects.toEqual(new FieldProblem("cover", MEDIA_MESSAGES.hiddenDetails));
+    expect(t.inBucket("private-media", cover)).toBe(false);
+    expect(t.store.state.newsletters).toEqual([]);
+  });
+});
+
+describe("GA7: withdrawal wins when the private name is taken again (reused upload link)", () => {
+  const tokenOf = (url: string) => new URL(url, "http://x").searchParams.get("token")!;
+
+  it("unticking consent removes the public file even if a file now has its private name, keeps that private copy and saves the row", async () => {
+    const t = setup();
+    const target = await t.data.createUploadUrl(photoName(1));
+    const put = () => fakeUpload(t.store, { name: photoName(1), token: tokenOf(target.url), bytes: WEBP, contentType: "image/webp", cacheControl: null, now: NOW });
+    expect(put().status).toBe(200);
+    await addUploadedPhotos(t.data, MEETING.id, [photoName(1)]);
+    const photo = (await t.data.listPhotos(MEETING.id))[0];
+    await savePhotoChoice(t.data, photo.id, { caption: null, altText: "Members", consent: true, published: true });
+    expect(t.publicFile(photoName(1))).not.toBeNull();
+    // the old link still works until it expires, and the private name is free now
+    expect(put().status).toBe(200);
+    expect(await savePhotoChoice(t.data, photo.id, { caption: null, altText: "Members", consent: false, published: false })).toEqual({ isPublic: false });
+    expect(t.publicFile(photoName(1))).toBeNull();
+    expect(t.inBucket("private-media", photoName(1))).toBe(true);
+    expect(await t.data.getPhoto(photo.id)).toMatchObject({ storagePath: `private-media/${photoName(1)}`, consentConfirmed: false, published: false });
+    expect(await t.doors.publicPhotos(null)).toEqual([]);
+  });
+
+  it("unpublishing an issue removes the public PDF even if its private name is taken, and saves the row", async () => {
+    const t = setup();
+    const pdf = "newsletters/7/b1c2d3e4-0001.pdf";
+    const target = await t.data.createUploadUrl(pdf);
+    const put = () => fakeUpload(t.store, { name: pdf, token: tokenOf(target.url), bytes: PDF, contentType: "application/pdf", cacheControl: null, now: NOW });
+    expect(put().status).toBe(200);
+    const want: NewsletterChoice = { issueNumber: 7, title: "Test issue", publishedOn: null, published: true, newPdf: pdf, newCover: null, removeCover: false };
+    const id = await saveNewsletterChoice(t.data, null, want);
+    expect(t.publicFile(pdf)).not.toBeNull();
+    expect(put().status).toBe(200);
+    await saveNewsletterChoice(t.data, id, { ...want, newPdf: null, published: false });
+    expect(t.publicFile(pdf)).toBeNull();
+    expect(t.inBucket("private-media", pdf)).toBe(true);
+    expect(await t.data.getNewsletter(id)).toMatchObject({ pdfPath: `private-media/${pdf}`, published: false });
+    expect(await t.doors.publicNewsletters()).toEqual([]);
+  });
+});
+
+/** The next move happens in storage, but the caller gets an error (a timeout after the server did the work). */
+function loseNextMoveAnswer(data: FakeAdminData) {
+  const move = data.moveFile.bind(data);
+  let lost = false;
+  data.moveFile = async (...args) => {
+    await move(...args);
+    if (!lost) {
+      lost = true;
+      throw new AdminError("unavailable");
+    }
+  };
+}
+
+describe("GA8: a save repairs a publish that stopped half way (crash between steps)", () => {
+  it("photo: row already public (consent, public path) but the file still private; the next save moves the file before publishing", async () => {
+    const t = setup();
+    const photo = await uploadedPhoto(t);
+    // what step 1 of publishing leaves behind if the server stops before the move
+    await t.data.updatePhoto(photo.id, { altText: "Members", consentConfirmed: true, published: false, storagePath: `public-media/${photoName(1)}` });
+    expect(await savePhotoChoice(t.data, photo.id, { caption: null, altText: "Members", consent: true, published: true })).toEqual({ isPublic: true });
+    expect(t.inBucket("private-media", photoName(1))).toBe(false);
+    expect(t.publicFile(photoName(1))).not.toBeNull();
+    expect(await t.data.getPhoto(photo.id)).toMatchObject({ published: true });
+    // the file moved before the row was published
+    const steps = t.store.state.audit_log.map((a) => `${a.table_name}:${a.changed_columns.join(",")}`);
+    expect(steps.slice(-2)).toEqual(["storage.objects:bucket_id", "photos:published"]);
+  });
+
+  it("photo: the move went through but its answer was lost; the next save finishes publishing", async () => {
+    const t = setup();
+    const photo = await uploadedPhoto(t);
+    loseNextMoveAnswer(t.data);
+    await expect(savePhotoChoice(t.data, photo.id, { caption: null, altText: "Members", consent: true, published: true })).rejects.toBeInstanceOf(AdminError);
+    expect(await savePhotoChoice(t.data, photo.id, { caption: null, altText: "Members", consent: true, published: true })).toEqual({ isPublic: true });
+    expect(t.publicFile(photoName(1))).not.toBeNull();
+    expect(await t.data.getPhoto(photo.id)).toMatchObject({ storagePath: `public-media/${photoName(1)}`, published: true });
+  });
+
+  it("newsletter: row published with public paths but the files still private; the next save moves them", async () => {
+    const t = setup();
+    const pdf = "newsletters/7/b1c2d3e4-0001.pdf";
+    const cover = "newsletters/7/b1c2d3e4-0009-cover.webp";
+    await t.upload(pdf, PDF, "application/pdf");
+    await t.upload(cover, WEBP, "image/webp");
+    const want: NewsletterChoice = { issueNumber: 7, title: "Test issue", publishedOn: null, published: false, newPdf: pdf, newCover: cover, removeCover: false };
+    const id = await saveNewsletterChoice(t.data, null, want);
+    // what step 1 of publishing leaves behind if the server stops before the moves
+    await t.data.updateNewsletter(id, { published: true, pdfPath: `public-media/${pdf}`, coverPath: `public-media/${cover}` });
+    await saveNewsletterChoice(t.data, id, { ...want, newPdf: null, newCover: null, title: "Test issue, fixed", published: true });
+    expect(t.publicFile(pdf)).not.toBeNull();
+    expect(t.publicFile(cover)).not.toBeNull();
+    expect(t.inBucket("private-media", pdf)).toBe(false);
+    expect(await t.data.getNewsletter(id)).toMatchObject({ published: true, title: "Test issue, fixed", pdfPath: `public-media/${pdf}` });
+  });
+
+  it("newsletter: the PDF move went through but its answer was lost, so the cover never moved; the next save moves it", async () => {
+    const t = setup();
+    const pdf = "newsletters/7/b1c2d3e4-0001.pdf";
+    const cover = "newsletters/7/b1c2d3e4-0009-cover.webp";
+    await t.upload(pdf, PDF, "application/pdf");
+    await t.upload(cover, WEBP, "image/webp");
+    const want: NewsletterChoice = { issueNumber: 7, title: "Test issue", publishedOn: null, published: false, newPdf: pdf, newCover: cover, removeCover: false };
+    const id = await saveNewsletterChoice(t.data, null, want);
+    loseNextMoveAnswer(t.data);
+    await expect(saveNewsletterChoice(t.data, id, { ...want, newPdf: null, newCover: null, published: true })).rejects.toBeInstanceOf(AdminError);
+    expect(t.inBucket("private-media", cover)).toBe(true);
+    await saveNewsletterChoice(t.data, id, { ...want, newPdf: null, newCover: null, published: true });
+    expect(t.publicFile(pdf)).not.toBeNull();
+    expect(t.publicFile(cover)).not.toBeNull();
+    expect(await t.data.getNewsletter(id)).toMatchObject({ published: true, pdfPath: `public-media/${pdf}`, coverPath: `public-media/${cover}` });
+  });
+});
+
+describe("GA5b: newsletter files must be stored with an allowed content type", () => {
+  it("a PDF stored as an image type is refused and removed", async () => {
+    const t = setup();
+    const pdf = "newsletters/7/b1c2d3e4-0001.pdf";
+    await t.upload(pdf, PDF, "image/webp");
+    const want: NewsletterChoice = { issueNumber: 7, title: "Test issue", publishedOn: null, published: false, newPdf: pdf, newCover: null, removeCover: false };
+    await expect(saveNewsletterChoice(t.data, null, want)).rejects.toEqual(new FieldProblem("pdf", MEDIA_MESSAGES.wrongType));
+    expect(t.store.state.storage_objects).toEqual([]);
   });
 });

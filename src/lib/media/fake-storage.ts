@@ -48,8 +48,9 @@ export type FakeUploadResult = { status: 200 | 400 | 403 | 409; message: string 
 
 /**
  * PUT to a signed upload URL. As Supabase: the token alone allows it (the
- * insert policy was checked when the link was made), it is valid until it
- * expires, and an existing file is not replaced.
+ * insert policy was checked when the link was made), it can be used again
+ * and again until it expires (so a name that is free again, after a move or
+ * a delete, can be uploaded to again), and an existing file is not replaced.
  */
 export function fakeUpload(
   store: FakeStore,
@@ -70,7 +71,6 @@ export function fakeUpload(
     cache_control: args.cacheControl,
     created_at: args.now.toISOString(),
   });
-  s.storage_tokens = s.storage_tokens.filter((x) => x !== t);
   s.audit_log.push({
     actor: t.actor,
     table_name: "storage.objects",

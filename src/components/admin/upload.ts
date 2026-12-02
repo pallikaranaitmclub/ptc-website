@@ -13,7 +13,8 @@ export type UploadResult = { ok: true; name: string } | { ok: false; message: st
  * then the browser PUTs the bytes to it, as supabase-js uploadToSignedUrl
  * does (node_modules/@supabase/storage-js/src/packages/StorageFileApi.ts).
  * Large PDFs never pass through the website's own server. No session or key
- * is stored in the browser: the URL's token allows this one upload only.
+ * is stored in the browser: the URL's token allows uploads to this one new,
+ * random name only (until it expires; storage never replaces a file there).
  */
 export async function uploadFile(blob: Blob, contentType: string, kind: UploadKind, group: number): Promise<UploadResult> {
   const fd = new FormData();
