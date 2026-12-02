@@ -24,13 +24,15 @@ Build. Checkpoint 1 (spec) approved 1 Dec. Checkpoint 2 (home page, option A) ap
 | Admin core + public pages read the database | done, reviewed, fixed |
 | Wave 2 pages (meetings, recaps, journey, FAQ, wall of fame, testimonials, ExCom) | done, reviewed, fixed |
 | Gallery + newsletter | done, reviewed, fixed; storage limits applied live |
-| Vercel env vars, Turnstile, Resend, auth settings | waiting on Suresh (Vercel token, Cloudflare) |
+| Vercel preview env vars, form gate hash, Supabase Auth (sign-up off, redirects) | done 2 Dec |
+| Turnstile, Resend, CAPTCHA on Auth, production env | waiting on Suresh (Cloudflare, Resend) |
 | Launch checks, checkpoint 3 | planned |
 
 All work is on branch wip/build-snapshot (no PR yet). Tests at 6aabf62: 744 unit, 157 browser, 648 SQL.
 
 ## Live Supabase (project Ptc, Mumbai)
 - 9 migrations applied through the Management API (token on the ptc-website cloud environment).
+- Loaded: meetings #100 (13 Dec, milestone, agenda) and #104 (6 Dec); 2026-27 ExCom (only TM Guru R shown).
 - Loaded: 56 meetings from T360 (#45 to #103, no names), 18 members and 61 awards from The Pulse Issue 1
   (all consent off), 6 milestones, 3 FAQs, social links. Security advisors: 0 errors.
 
