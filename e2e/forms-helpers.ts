@@ -2,12 +2,13 @@ import { createHmac, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
-import type { FakeState } from "../src/lib/forms/backend/fake";
+import { emptyFakeState, type FakeState } from "../src/lib/forms/backend/fake";
 
 /** Test-only values, shared with playwright.config.ts. None of these are real secrets. */
 export const TEST_ENV = {
   PTC_BACKEND: "fake",
   PTC_E2E_ALLOW_FAKE_BACKEND: "1",
+  PTC_E2E_ALLOW_TEST_CLOCK: "1",
   FORMS_GATE_SECRET: "test-gate-secret-not-real",
   IP_HASH_SALT: "test-salt-not-real",
   NEXT_PUBLIC_TURNSTILE_SITE_KEY: "1x00000000000000000000AA",
@@ -27,9 +28,9 @@ export function storeFile(port: number): string {
 
 export function readStore(port = 3100): FakeState {
   try {
-    return JSON.parse(readFileSync(storeFile(port), "utf8")) as FakeState;
+    return { ...emptyFakeState(), ...(JSON.parse(readFileSync(storeFile(port), "utf8")) as Partial<FakeState>) };
   } catch {
-    return { guest_registrations: [], contact_messages: [], form_rate_limits: [], outbox: [] };
+    return emptyFakeState();
   }
 }
 

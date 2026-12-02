@@ -49,12 +49,22 @@ export default async function PrivacyPage() {
             <li>
               <strong>Contact:</strong> your name, your phone number or email, and your message. We use them to reply to you.
             </li>
+            <li>
+              <strong>RSVP for the 100th Milestone Meeting:</strong> your name, mobile number, email if you give it, whether you are a
+              member or a guest, and how many people are coming. We use them to plan the meeting.
+            </li>
+            <li>
+              <strong>Guestbook:</strong> your name, how you know the club if you say, and your wish. No phone number or email.
+            </li>
           </ul>
           <p>
-            Both forms ask for your agreement first. When you send one, our {contact.role}, {contact.name}, gets an email with your
-            details so they can get in touch.
+            The guest, contact and RSVP forms ask for your agreement first. When you send a guest or contact form, our {contact.role},{" "}
+            {contact.name}, gets an email with your details so they can get in touch.
           </p>
-          <p>Only the club&rsquo;s website admins can see what you send. It never appears on the website.</p>
+          <p>
+            Only the club&rsquo;s website admins can see what you send. It never appears on the website, except a guestbook wish, which is
+            shown with your name once an admin approves it.
+          </p>
           <p>
             Your details are stored in a database hosted in Mumbai, India.{" "}
             <span className="inline-block rounded-button bg-happy-yellow px-2 text-small font-semibold text-loyal-blue">

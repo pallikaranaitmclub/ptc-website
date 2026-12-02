@@ -5,14 +5,16 @@
  * variables) the same cases also run as SQL against a fresh database built
  * from supabase/tests/shim.sql and every migration, as the anon role, the
  * way PostgREST calls them. Without Postgres that part is reported skipped.
+ * H7 adds the RSVP and guestbook write doors and the public_guestbook and
+ * public_celebration read doors, against the same seeded rows in both.
  */
 import { spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { indiaDate } from "../visit-dates";
-import { FakeFormsBackend, FakeStore } from "./fake";
-import { DoorError, type FormsBackend } from "./types";
+import { FakeFormsBackend, FakeStore, type FakeState } from "./fake";
+import { DoorError, type DoorsBackend } from "./types";
 
 const GATE = "test-gate-secret-not-real";
 const RUN = Math.random().toString(36).slice(2, 8);
@@ -23,13 +25,17 @@ function addDays(ymd: string, days: number): string {
 
 const today = indiaDate(new Date());
 
-type Value = string | boolean | null;
+type Value = string | number | boolean | null;
 type Call =
   | { door: "submit_guest_registration"; args: Record<string, Value> }
   | { door: "submit_contact_message"; args: Record<string, Value> }
   | { door: "mark_alert_status"; args: Record<string, Value> }
-  | { door: "guest_then_mark"; args: Record<string, Value> };
-type Outcome = string; // "ok:uuid", "ok:true", "ok:false" or "PT400 invalid_input visit_date"
+  | { door: "guest_then_mark"; args: Record<string, Value> }
+  | { door: "submit_rsvp"; args: Record<string, Value> }
+  | { door: "submit_guestbook_entry"; args: Record<string, Value> }
+  | { door: "public_guestbook"; args: { p_limit: number; p_offset: number } }
+  | { door: "public_celebration"; args: Record<string, never> };
+type Outcome = string; // "ok:uuid", "ok:true", "ok:false", "ok:<json>" or "PT400 invalid_input visit_date"
 
 function guest(ip: string, over: Record<string, Value> = {}): Call {
   return {
@@ -72,6 +78,114 @@ function mark(over: Record<string, Value> = {}): Call {
 }
 
 const ip = (name: string) => `ip-${RUN}-${name}`;
+
+// Rows both the fake and the SQL database start with (H7). Times are relative to now.
+const NOW = Date.now();
+const HOUR = 3_600_000;
+const at = (hours: number) => new Date(NOW + hours * HOUR).toISOString();
+const uuid = (prefix: string, n: number) => `${prefix}000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const M = { open: uuid("c1", 100), past: uuid("c1", 90), draftMilestone: uuid("c1", 101), inProgress: uuid("c1", 99), draft: uuid("c1", 98) };
+const P = { a: uuid("c2", 1), b: uuid("c2", 2), c: uuid("c2", 3) };
+const W = [1, 2, 3, 4, 5, 6].map((n) => uuid("c3", n));
+
+const SEED: Pick<FakeState, "meetings" | "people" | "meeting_guests" | "guestbook_entries"> = {
+  meetings: [
+    { id: M.open, number: 100, title: "Contract Celebration", theme: null, starts_at: at(168), ends_at: at(170), status: "published", kind: "milestone", venue_override: null, agenda: [{ time: "4:00 PM", item: "Welcome" }] },
+    { id: M.past, number: 90, title: "Past Milestone", theme: "Old", starts_at: at(-720), ends_at: at(-718), status: "published", kind: "milestone", venue_override: "Test Hall", agenda: [] },
+    { id: M.draftMilestone, number: 101, title: "Draft Milestone", theme: null, starts_at: at(72), ends_at: at(74), status: "draft", kind: "milestone", venue_override: null, agenda: [] },
+    { id: M.inProgress, number: 99, title: "In Progress", theme: null, starts_at: at(-1), ends_at: at(1), status: "published", kind: "regular", venue_override: null, agenda: [] },
+    { id: M.draft, number: 98, title: "Draft Regular", theme: null, starts_at: at(48), ends_at: at(50), status: "draft", kind: "regular", venue_override: null, agenda: [] },
+  ],
+  people: [
+    { id: P.a, full_name: "Contract Guest A", bio: "Bio A", photo_path: "public-media/people/contract-a.jpg", phone: "+91 90000 00021", email: "a@example.com", consent_profile: true, consent_photo: true, consent_phone: false, consent_email: true },
+    { id: P.b, full_name: "Contract Guest B", bio: "Hidden", photo_path: null, phone: "+91 90000 00022", email: "b@example.com", consent_profile: false, consent_photo: false, consent_phone: true, consent_email: true },
+    { id: P.c, full_name: "Contract Guest C", bio: null, photo_path: "private-media/people/contract-c.jpg", phone: "+91 90000 00023", email: "c@example.com", consent_profile: true, consent_photo: false, consent_phone: true, consent_email: false },
+  ],
+  meeting_guests: [
+    { meeting_id: M.open, person_id: P.a, role_label: "Chief Guest", sort_order: 2 },
+    { meeting_id: M.open, person_id: P.b, role_label: "Chief Guest", sort_order: 0 },
+    { meeting_id: M.open, person_id: P.c, role_label: "Guest of Honour", sort_order: 1 },
+  ],
+  guestbook_entries: [
+    { id: W[0], display_name: "Oldest Wisher", message: "First!", relation: "Member", status: "approved", created_at: at(-72) },
+    { id: W[1], display_name: "Tie Wisher One", message: "Line one\nLine two", relation: null, status: "approved", created_at: at(-48) },
+    { id: W[2], display_name: "கவியா 🎉", message: "<b>வாழ்த்துகள்</b> 100!", relation: "Guest", status: "approved", created_at: at(-24) },
+    { id: W[3], display_name: "Pending Wisher", message: "Not yet", relation: null, status: "pending", created_at: at(-1) },
+    { id: W[4], display_name: "Rejected Wisher", message: "No", relation: null, status: "rejected", created_at: at(-0.5) },
+    { id: W[5], display_name: "Tie Wisher Two", message: "Same time", relation: "Family or friend", status: "approved", created_at: at(-48) },
+  ],
+};
+
+function rsvp(ipName: string, over: Record<string, Value> = {}): Call {
+  return {
+    door: "submit_rsvp",
+    args: {
+      p_gate_secret: GATE,
+      p_ip_hash: ip(ipName),
+      p_meeting_number: 100,
+      p_full_name: "Contract Rsvp",
+      p_phone: "+91 90000 00031",
+      p_email: null,
+      p_attendee_type: "member",
+      p_party_size: 1,
+      p_consent: true,
+      ...over,
+    },
+  };
+}
+
+function wish(ipName: string, over: Record<string, Value> = {}): Call {
+  return {
+    door: "submit_guestbook_entry",
+    args: { p_gate_secret: GATE, p_ip_hash: ip(ipName), p_display_name: "Contract Wisher", p_message: "Happy 100th!", p_relation: null, ...over },
+  };
+}
+
+const book = (p_limit: number, p_offset: number): Call => ({ door: "public_guestbook", args: { p_limit, p_offset } });
+
+/** Sorted keys, timestamps as ISO UTC: the same value from jsonb text and from the fake. */
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.keys(value)
+        .sort()
+        .map((k) => [k, canonical((value as Record<string, unknown>)[k])]),
+    );
+  }
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}(:\d{2})?)$/.test(value)) {
+    return new Date(value).toISOString();
+  }
+  return value;
+}
+
+const okJson = (value: unknown): Outcome => `ok:${JSON.stringify(canonical(value))}`;
+
+/** Read results arrive as "ok:<json>"; compare them in canonical form. */
+function normalise(outcome: Outcome): Outcome {
+  const m = /^ok:([[{][\s\S]*|null)$/.exec(outcome);
+  return m ? okJson(JSON.parse(m[1])) : outcome;
+}
+
+const listed = (...rows: (typeof SEED.guestbook_entries)[number][]) =>
+  okJson(rows.map((r) => ({ id: r.id, display_name: r.display_name, message: r.message, relation: r.relation, created_at: r.created_at })));
+const [w1, w2, w3, , , w6] = SEED.guestbook_entries;
+const ALL_APPROVED = listed(w3, w2, w6, w1);
+
+const CELEBRATION = okJson({
+  id: M.open,
+  number: 100,
+  title: "Contract Celebration",
+  theme: null,
+  starts_at: SEED.meetings[0].starts_at,
+  ends_at: SEED.meetings[0].ends_at,
+  venue_override: null,
+  agenda: [{ time: "4:00 PM", item: "Welcome" }],
+  chief_guests: [
+    { person_id: P.c, full_name: "Contract Guest C", role_label: "Guest of Honour", bio: null, photo_path: null, phone: "+91 90000 00023", email: null },
+    { person_id: P.a, full_name: "Contract Guest A", role_label: "Chief Guest", bio: "Bio A", photo_path: "public-media/people/contract-a.jpg", phone: null, email: "a@example.com" },
+  ],
+});
 
 type Case = { name: string; calls: Call[]; expected: Outcome[] };
 
@@ -129,11 +243,70 @@ const CASES: Case[] = [
   { name: "mark bad form", calls: [mark({ p_form: "rsvp" })], expected: ["PT400 invalid_input form"] },
   { name: "mark wrong gate", calls: [mark({ p_gate_secret: "nope" })], expected: ["PT403 gate_rejected"] },
   { name: "mark an existing row", calls: [{ door: "guest_then_mark", args: { ip: ip("m1"), status: "failed" } }], expected: ["ok:true"] },
+
+  // H7: submit_rsvp
+  { name: "rsvp ok, member, party of 1", calls: [rsvp("r1")], expected: ["ok:uuid"] },
+  { name: "rsvp ok, guest, party of 10", calls: [rsvp("r2", { p_attendee_type: "guest", p_party_size: 10 })], expected: ["ok:uuid"] },
+  { name: "rsvp party of 0", calls: [rsvp("r3", { p_party_size: 0 })], expected: ["PT400 invalid_input party_size"] },
+  { name: "rsvp party of 11", calls: [rsvp("r4", { p_party_size: 11 })], expected: ["PT400 invalid_input party_size"] },
+  { name: "rsvp no party size", calls: [rsvp("r5", { p_party_size: null })], expected: ["PT400 invalid_input party_size"] },
+  { name: "rsvp attendee type friend", calls: [rsvp("r6", { p_attendee_type: "friend" })], expected: ["PT400 invalid_input attendee_type"] },
+  { name: "rsvp no attendee type", calls: [rsvp("r7", { p_attendee_type: null })], expected: ["PT400 invalid_input attendee_type"] },
+  { name: "rsvp attendee checked before party size", calls: [rsvp("r8", { p_attendee_type: "x", p_party_size: 0 })], expected: ["PT400 invalid_input attendee_type"] },
+  { name: "rsvp party size checked before consent", calls: [rsvp("r9", { p_party_size: 0, p_consent: false })], expected: ["PT400 invalid_input party_size"] },
+  { name: "rsvp no consent", calls: [rsvp("r10", { p_consent: false })], expected: ["PT400 invalid_input consent"] },
+  { name: "rsvp missing phone", calls: [rsvp("r11", { p_phone: null })], expected: ["PT400 invalid_input phone"] },
+  { name: "rsvp bad email", calls: [rsvp("r12", { p_email: "nope" })], expected: ["PT400 invalid_input email"] },
+  { name: "rsvp name 101", calls: [rsvp("r13", { p_full_name: "a".repeat(101) })], expected: ["PT400 invalid_input full_name"] },
+  { name: "rsvp unknown meeting", calls: [rsvp("r14", { p_meeting_number: 12345 })], expected: ["PT400 invalid_input meeting_number"] },
+  { name: "rsvp draft meeting", calls: [rsvp("r15", { p_meeting_number: 98 })], expected: ["PT400 invalid_input meeting_number"] },
+  { name: "rsvp draft milestone", calls: [rsvp("r16", { p_meeting_number: 101 })], expected: ["PT400 invalid_input meeting_number"] },
+  { name: "rsvp closed once the meeting has started", calls: [rsvp("r17", { p_meeting_number: 99 })], expected: ["PT400 rsvp_closed meeting_number"] },
+  { name: "rsvp closed after the meeting", calls: [rsvp("r18", { p_meeting_number: 90 })], expected: ["PT400 rsvp_closed meeting_number"] },
+  { name: "rsvp inputs checked before closed", calls: [rsvp("r19", { p_meeting_number: 99, p_phone: "x" })], expected: ["PT400 invalid_input phone"] },
+  { name: "rsvp wrong gate", calls: [rsvp("r20", { p_gate_secret: "nope", p_party_size: 0 })], expected: ["PT403 gate_rejected"] },
+  {
+    name: "rsvp rate limit: 6th in 10 minutes refused",
+    calls: Array.from({ length: 6 }, () => rsvp("rrate")),
+    expected: [...Array(5).fill("ok:uuid"), "PT429 rate_limited"],
+  },
+  {
+    name: "closed RSVPs do not use up the rate limit",
+    calls: [...Array.from({ length: 5 }, () => rsvp("rrate2", { p_meeting_number: 99 })), rsvp("rrate2")],
+    expected: [...Array(5).fill("PT400 rsvp_closed meeting_number"), "ok:uuid"],
+  },
+
+  // H7: submit_guestbook_entry
+  { name: "wish ok", calls: [wish("w1")], expected: ["ok:uuid"] },
+  { name: "wish Tamil, emoji and line breaks", calls: [wish("w2", { p_display_name: "கவியா 🎤", p_message: "வாழ்த்துகள்!\n🎉", p_relation: "Guest" })], expected: ["ok:uuid"] },
+  { name: "wish 300 emoji", calls: [wish("w3", { p_message: "🎉".repeat(300) })], expected: ["ok:uuid"] },
+  { name: "wish 301", calls: [wish("w4", { p_message: "a".repeat(301) })], expected: ["PT400 invalid_input message"] },
+  { name: "wish blank", calls: [wish("w5", { p_message: "   " })], expected: ["PT400 invalid_input message"] },
+  { name: "wish no name", calls: [wish("w6", { p_display_name: "" })], expected: ["PT400 invalid_input display_name"] },
+  { name: "wish name 101", calls: [wish("w7", { p_display_name: "a".repeat(101) })], expected: ["PT400 invalid_input display_name"] },
+  { name: "wish relation 101", calls: [wish("w8", { p_relation: "r".repeat(101) })], expected: ["PT400 invalid_input relation"] },
+  { name: "wish wrong gate", calls: [wish("w9", { p_gate_secret: "nope" })], expected: ["PT403 gate_rejected"] },
+  {
+    name: "wish rate limit: 31st in 10 minutes refused",
+    calls: Array.from({ length: 31 }, () => wish("wrate")),
+    expected: [...Array(30).fill("ok:uuid"), "PT429 rate_limited"],
+  },
+  { name: "rate limits are per form (guestbook vs rsvp)", calls: [rsvp("wrate")], expected: ["ok:uuid"] },
+
+  // H7: public_guestbook and public_celebration
+  { name: "guestbook lists only approved wishes, newest first, no contact fields", calls: [book(20, 0)], expected: [ALL_APPROVED] },
+  { name: "guestbook limit and offset", calls: [book(2, 1)], expected: [listed(w2, w6)] },
+  { name: "guestbook limit below 1 becomes 1", calls: [book(0, 0)], expected: [listed(w3)] },
+  { name: "guestbook negative offset becomes 0", calls: [book(1, -5)], expected: [listed(w3)] },
+  { name: "guestbook limit above 100 becomes 100", calls: [book(500, 0)], expected: [ALL_APPROVED] },
+  { name: "guestbook past the end is empty", calls: [book(20, 40)], expected: ["ok:[]"] },
+  { name: "a new wish is pending and not listed", calls: [wish("w10"), book(20, 0)], expected: ["ok:uuid", ALL_APPROVED] },
+  { name: "celebration: next published milestone, public chief guests only, masked", calls: [{ door: "public_celebration", args: {} }], expected: [CELEBRATION] },
 ];
 
 // The fake -----------------------------------------------------------------
 
-async function runFake(backend: FormsBackend, call: Call): Promise<Outcome> {
+async function runFake(backend: DoorsBackend, call: Call): Promise<Outcome> {
   try {
     switch (call.door) {
       case "submit_guest_registration":
@@ -154,6 +327,16 @@ async function runFake(backend: FormsBackend, call: Call): Promise<Outcome> {
         });
         return `ok:${found}`;
       }
+      case "submit_rsvp":
+        await backend.submitRsvp(call.args as never);
+        return "ok:uuid";
+      case "submit_guestbook_entry":
+        await backend.submitGuestbookEntry(call.args as never);
+        return "ok:uuid";
+      case "public_guestbook":
+        return okJson(await backend.publicGuestbook(call.args.p_limit, call.args.p_offset));
+      case "public_celebration":
+        return okJson(await backend.publicCelebration());
     }
   } catch (error) {
     if (error instanceof DoorError) return [error.code, error.reason, error.detail].filter(Boolean).join(" ");
@@ -162,11 +345,11 @@ async function runFake(backend: FormsBackend, call: Call): Promise<Outcome> {
 }
 
 describe("fake adapter follows the door contract (F13)", () => {
-  const backend = new FakeFormsBackend({ store: new FakeStore(), gateSecret: GATE });
+  const backend = new FakeFormsBackend({ store: new FakeStore(null, SEED), gateSecret: GATE });
   for (const c of CASES) {
     it(c.name, async () => {
       const got: Outcome[] = [];
-      for (const call of c.calls) got.push(await runFake(backend, call));
+      for (const call of c.calls) got.push(normalise(await runFake(backend, call)));
       expect(got).toEqual(c.expected);
     });
   }
@@ -206,7 +389,7 @@ function psql(db: string, args: string[]): string {
 
 function lit(value: Value, key: string): string {
   if (value === null) return "null";
-  if (typeof value === "boolean") return String(value);
+  if (typeof value === "boolean" || typeof value === "number") return String(value);
   const quoted = `'${value.replace(/'/g, "''")}'`;
   if (key === "p_visit_date") return `${quoted}::date`;
   if (key === "p_id") return `${quoted}::uuid`;
@@ -222,6 +405,12 @@ function sqlFor(call: Call, tag: string): string {
     body = `v_id := public.submit_guest_registration(${gArgs});
       v_found := public.mark_alert_status('${GATE}', 'guest_registration', v_id, ${lit(String(call.args.status), "")});
       ${report("v_found::text")}`;
+  } else if (call.door === "public_guestbook") {
+    body = report(`(select coalesce(jsonb_agg(to_jsonb(g) - 'ord' order by g.ord), '[]'::jsonb)::text
+      from public.public_guestbook(${call.args.p_limit}, ${call.args.p_offset}) with ordinality
+        as g(id, display_name, message, relation, created_at, ord))`);
+  } else if (call.door === "public_celebration") {
+    body = report("coalesce(public.public_celebration()::text, 'null')");
   } else {
     const args = Object.entries(call.args).map(([k, v]) => `${k} => ${lit(v, k)}`).join(", ");
     const expr = call.door === "mark_alert_status" ? `public.${call.door}(${args})::text` : `case when public.${call.door}(${args}) is not null then 'uuid' end`;
@@ -233,6 +422,20 @@ function sqlFor(call: Call, tag: string): string {
     get stacked diagnostics st = returned_sqlstate, msg = message_text, det = pg_exception_detail;
     raise notice 'RESULT|${tag}|% % %', st, msg, coalesce(det, '');
   end $$;`;
+}
+
+const q = (v: unknown) => (v === null ? "null" : typeof v === "string" ? `'${v.replace(/'/g, "''")}'` : String(v));
+
+/** The SEED rows as SQL, run as the owner before the doors are called as anon. */
+function seedSql(): string {
+  const rows = (table: string, list: Record<string, unknown>[]) =>
+    list.map((r) => `insert into public.${table} (${Object.keys(r).join(", ")}) values (${Object.values(r).map(q).join(", ")});`).join("\n");
+  return [
+    rows("meetings", SEED.meetings.map((m) => ({ ...m, agenda: JSON.stringify(m.agenda) }))),
+    rows("people", SEED.people),
+    rows("meeting_guests", SEED.meeting_guests),
+    rows("guestbook_entries", SEED.guestbook_entries),
+  ].join("\n");
 }
 
 describe.skipIf(!reachable)("fake matches the real doors in SQL (F13)", () => {
@@ -252,6 +455,7 @@ describe.skipIf(!reachable)("fake matches the real doors in SQL (F13)", () => {
         "-c",
         `insert into private.app_secrets (name, secret_hash) values ('form_gate', encode(sha256(convert_to('${GATE}', 'UTF8')), 'hex'))`,
       ]);
+      psql(DB, ["-1", "-c", seedSql()]);
     } catch (error) {
       psql("postgres", ["-c", `drop database if exists ${DB} with (force)`]);
       throw error;
@@ -274,7 +478,7 @@ describe.skipIf(!reachable)("fake matches the real doors in SQL (F13)", () => {
 
   CASES.forEach((c, i) => {
     it(c.name, () => {
-      const got = c.calls.map((_, j) => outcomes.get(`${i}.${j}`) ?? "missing");
+      const got = c.calls.map((_, j) => normalise(outcomes.get(`${i}.${j}`) ?? "missing"));
       expect(got).toEqual(c.expected);
     });
   });

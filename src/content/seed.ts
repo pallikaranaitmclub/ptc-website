@@ -74,10 +74,37 @@ export const homeTestimonials: Testimonials = {
   ],
 };
 
+// The 100th Milestone Meeting. Date, time and page name are approved (2 Dec 2026).
+// Theme, agenda and chief guests are not announced yet, so they are placeholders.
 export const celebration: Celebration = {
   title: "100th Milestone Meeting",
+  meeting: {
+    // PENDING CONFIRMATION: must match the published meeting row in the database,
+    // which is what submit_rsvp checks. Meeting #104 is listed for 6 Dec above.
+    number: 100,
+    isPendingConfirmation: true,
+  },
   date: "2026-12-13",
+  startsAt: "2026-12-13T10:30:00.000Z",
+  endsAt: "2026-12-13T12:30:00.000Z",
   path: "/100",
+  venueOverride: null,
+  theme: { isPlaceholder: true, value: null },
+  agenda: {
+    isPlaceholder: true,
+    items: [
+      { time: null, title: null },
+      { time: null, title: null },
+      { time: null, title: null },
+    ],
+  },
+  chiefGuests: {
+    isPlaceholder: true,
+    items: [
+      { name: null, role: "Chief guest", bio: null },
+      { name: null, role: "Chief guest", bio: null },
+    ],
+  },
   details: {
     isPlaceholder: true,
     agenda: "Agenda to be announced",

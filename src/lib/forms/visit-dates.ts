@@ -103,26 +103,51 @@ export type VisitCalendarInput = {
   stamp: Date;
 };
 
-/** An .ics file for a guest visit on one Sunday. */
-export function buildVisitIcs(input: VisitCalendarInput): string {
-  const start = indiaTimeToUtc(input.date, input.startTime);
-  const end = indiaTimeToUtc(input.date, input.endTime);
+export type EventCalendarInput = {
+  uid: string;
+  /** Who made the file, for PRODID. */
+  prodName: string;
+  summary: string;
+  location: string;
+  description: string;
+  start: Date;
+  end: Date;
+  /** When the file was made. */
+  stamp: Date;
+};
+
+/** An .ics file with one event (RFC 5545), shared by /visit and /100. */
+export function buildEventIcs(input: EventCalendarInput): string {
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    `PRODID:-//${icsText(input.clubName)}//Website//EN`,
+    `PRODID:-//${icsText(input.prodName)}//Website//EN`,
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
     "BEGIN:VEVENT",
-    `UID:guest-visit-${input.date}@pallikaranai-toastmasters-club`,
+    `UID:${input.uid}`,
     `DTSTAMP:${icsStamp(input.stamp)}`,
-    `DTSTART:${icsStamp(start)}`,
-    `DTEND:${icsStamp(end)}`,
-    `SUMMARY:${icsText(`${input.clubName} meeting (guest visit)`)}`,
-    `LOCATION:${icsText(`${input.venueName}, ${input.address}`)}`,
-    `DESCRIPTION:${icsText(`Please arrive by ${input.arriveBy}. The meeting runs ${input.startTime} to ${input.endTime} India time.`)}`,
+    `DTSTART:${icsStamp(input.start)}`,
+    `DTEND:${icsStamp(input.end)}`,
+    `SUMMARY:${icsText(input.summary)}`,
+    `LOCATION:${icsText(input.location)}`,
+    `DESCRIPTION:${icsText(input.description)}`,
     "END:VEVENT",
     "END:VCALENDAR",
   ];
   return lines.map(fold).join("\r\n") + "\r\n";
+}
+
+/** An .ics file for a guest visit on one Sunday. */
+export function buildVisitIcs(input: VisitCalendarInput): string {
+  return buildEventIcs({
+    uid: `guest-visit-${input.date}@pallikaranai-toastmasters-club`,
+    prodName: input.clubName,
+    summary: `${input.clubName} meeting (guest visit)`,
+    location: `${input.venueName}, ${input.address}`,
+    description: `Please arrive by ${input.arriveBy}. The meeting runs ${input.startTime} to ${input.endTime} India time.`,
+    start: indiaTimeToUtc(input.date, input.startTime),
+    end: indiaTimeToUtc(input.date, input.endTime),
+    stamp: input.stamp,
+  });
 }

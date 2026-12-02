@@ -15,7 +15,7 @@ const IP = "203.0.113.9";
 const SALT = "test-salt-not-real";
 const GATE = "test-gate-secret-not-real";
 
-export const MEETING: FakeMeetingRow = {
+const MEETING: FakeMeetingRow = {
   id: "00000000-0000-4000-8000-000000000100",
   number: 100,
   title: "100th Milestone Meeting",

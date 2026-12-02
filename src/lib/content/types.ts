@@ -65,15 +65,62 @@ export type Testimonials = {
   items: Testimonial[];
 };
 
+/** Something the club has not announced yet. The page shows it with a "To be announced" mark. */
+export type MaybeAnnounced<T> = { isPlaceholder: boolean; value: T };
+
+export type AgendaItem = {
+  /** India time as written, e.g. "4:00 PM"; null until announced. */
+  time: string | null;
+  title: string | null;
+};
+
+export type ChiefGuest = {
+  name: string | null;
+  role: string;
+  bio: string | null;
+};
+
 export type Celebration = {
   title: string;
+  /** The meeting row the RSVPs belong to (submit_rsvp takes its number). */
+  meeting: {
+    number: number;
+    /** True until the club confirms the number. */
+    isPendingConfirmation: boolean;
+  };
   /** Calendar date, YYYY-MM-DD, in India. */
   date: string;
+  /** ISO 8601 UTC instants. */
+  startsAt: string;
+  endsAt: string;
   path: string;
-  /** Agenda and chief guests are not announced yet. */
+  /** null means the usual venue from the site settings. */
+  venueOverride: string | null;
+  theme: { isPlaceholder: boolean; value: string | null };
+  agenda: { isPlaceholder: boolean; items: AgendaItem[] };
+  chiefGuests: { isPlaceholder: boolean; items: ChiefGuest[] };
+  /** Agenda and chief guests are not announced yet. Short lines for the home page. */
   details: {
     isPlaceholder: boolean;
     agenda: string;
     chiefGuests: string;
   };
+};
+
+/** An approved guestbook wish, ready to show. */
+export type Wish = {
+  id: string;
+  name: string;
+  relation: string | null;
+  /** Plain text with line breaks; never HTML. */
+  message: string;
+  /** ISO 8601 UTC instant. */
+  createdAt: string;
+};
+
+export type WishPage = {
+  page: number;
+  perPage: number;
+  wishes: Wish[];
+  hasMore: boolean;
 };

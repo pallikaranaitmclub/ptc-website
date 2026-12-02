@@ -127,9 +127,11 @@ type SelectFieldProps = {
   options: readonly string[];
   error?: string;
   optional?: boolean;
+  /** Preselected option; without it the empty "Choose one" option is selected. */
+  defaultValue?: string;
 };
 
-export function SelectField({ id, name, label, options, error, optional }: SelectFieldProps) {
+export function SelectField({ id, name, label, options, error, optional, defaultValue }: SelectFieldProps) {
   const errorId = `${id}-error`;
   return (
     <div>
@@ -137,12 +139,12 @@ export function SelectField({ id, name, label, options, error, optional }: Selec
       <select
         id={id}
         name={name}
-        defaultValue=""
+        defaultValue={defaultValue ?? ""}
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy(error && errorId)}
         className={`mt-2 ${inputBase} ${inputBorder} appearance-auto`}
       >
-        <option value="">Choose one</option>
+        {defaultValue === undefined && <option value="">Choose one</option>}
         {options.map((o) => (
           <option key={o} value={o}>
             {o}
