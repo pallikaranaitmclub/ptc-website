@@ -79,9 +79,11 @@ type InputProps = {
   inputMode?: "text" | "tel" | "email" | "numeric" | "url";
   required?: boolean;
   readOnly?: boolean;
+  /** The id of a datalist with suggestions. */
+  list?: string;
 };
 
-export function Input({ id, name, label, defaultValue, error, hint, optional, type = "text", autoComplete, inputMode, required, readOnly }: InputProps) {
+export function Input({ id, name, label, defaultValue, error, hint, optional, type = "text", autoComplete, inputMode, required, readOnly, list }: InputProps) {
   const hintId = hint ? `${id}-hint` : undefined;
   const errorId = `${id}-error`;
   return (
@@ -104,6 +106,7 @@ export function Input({ id, name, label, defaultValue, error, hint, optional, ty
         inputMode={inputMode}
         required={required}
         readOnly={readOnly}
+        list={list}
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy(hintId, error && errorId)}
         className={`mt-2 ${inputBase} ${inputBorder} ${readOnly ? "bg-fair-gray" : ""}`}
@@ -211,5 +214,57 @@ export function PhoneLinks({ phone, message }: { phone: string; message?: string
         WhatsApp
       </a>
     </span>
+  );
+}
+
+/** A labelled select, 48px tall, label above (DESIGN.md inputs). */
+export function Select({
+  id,
+  name,
+  label,
+  options,
+  defaultValue,
+  error,
+  hint,
+  placeholder,
+}: {
+  id: string;
+  name: string;
+  label: string;
+  options: readonly { value: string; label: string }[];
+  defaultValue?: string;
+  error?: string;
+  hint?: ReactNode;
+  placeholder?: string;
+}) {
+  const hintId = hint ? `${id}-hint` : undefined;
+  const errorId = `${id}-error`;
+  return (
+    <div>
+      <label htmlFor={id} className="block font-semibold text-ink">
+        {label}
+      </label>
+      {hint && (
+        <p id={hintId} className="mt-1 text-small text-ink-soft">
+          {hint}
+        </p>
+      )}
+      <select
+        id={id}
+        name={name}
+        defaultValue={defaultValue ?? ""}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy(hintId, error && errorId)}
+        className={`mt-2 ${inputBase} ${inputBorder} appearance-auto`}
+      >
+        {placeholder !== undefined && <option value="">{placeholder}</option>}
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+      <FieldError id={errorId}>{error}</FieldError>
+    </div>
   );
 }

@@ -1,7 +1,6 @@
 # Admin guide for ExCom
 
 A short guide to the club website's admin pages. Screenshots will be added later.
-
 ## Sign in
 1. Open the website address followed by `/admin` on your phone or laptop.
 2. Enter your email and password. Wait a moment for the spam check under the form, then tap **Sign in**.
@@ -17,6 +16,7 @@ A short guide to the club website's admin pages. Screenshots will be added later
 4. For the 100th Milestone Meeting, choose **100th Milestone Meeting** as the kind of meeting.
 5. Tap **Publish**. The meeting shows on the website at once. **Save as draft** keeps it hidden.
 6. To change it later: **Meetings**, tap the meeting, change it, tap **Save changes**.
+7. Awards: on the meeting's page, under **Awards at this meeting**, choose the award, the winner and tap **Add this award**.
 
 ## Approve guestbook wishes
 1. Open **Guestbook**. Wishes waiting for approval are listed first.
@@ -25,9 +25,16 @@ A short guide to the club website's admin pages. Screenshots will be added later
 4. Approved wishes show on the guestbook page within a minute.
 
 ## Guests, RSVPs and messages
-1. **Guests and RSVPs** lists guest sign-ups, newest first, and RSVPs with the number of people.
-2. Tap **Call** or **WhatsApp** to reach a guest, then tap **Mark as followed up**.
-3. **Messages** works the same way: reply by email or WhatsApp, then tap **Mark as answered**.
+1. **Guests and RSVPs** lists guest sign-ups and RSVPs. Tap **Call** or **WhatsApp**, then **Mark as followed up**.
+2. **Messages** works the same way: reply by email or WhatsApp, then tap **Mark as answered**.
+
+## Club pages (each save shows on the website at once)
+- **Awards**: every award for the Wall of Fame, with a filter; add contest and Pathways awards here.
+- **Journey**: milestones for Our journey (date, title, a short story, optional meeting number).
+- **FAQs**: questions for New to Toastmasters; **Move up** and **Move down** set the order.
+- **Testimonials**: a member's own words. Turn on **They said yes to this quote** only after they agree.
+- **ExCom**: officers for each term (like 2026-27). Phone, email and photo follow the People switches.
+- **Show on the website** off keeps an item as a draft. **Delete this ...** asks once more before deleting.
 
 ## People and consent
 1. Open **People**, tap a person, or tap **Add a person**.
@@ -41,12 +48,10 @@ A short guide to the club website's admin pages. Screenshots will be added later
 3. Tap **Save settings**. Every page, including the WhatsApp buttons, uses the new details at once.
 
 ## Add another admin
-1. The website owner invites the person by email in Supabase (Authentication, Users, Invite user).
-2. The person opens the invite and sets a password.
-3. Open **Team**. Under **Add an admin by email**, enter the email they were invited with and tap **Add as admin**.
-4. If you see "That email has no confirmed account yet. Ask them to accept the invite first.", the person has not
-   opened the invite yet, or the email is different. Ask them to open the invite, then try again.
-5. To remove an admin, tap **Remove**, then **Yes, remove**. The last admin can never be removed.
+1. The website owner invites the person by email in Supabase (Authentication, Users, Invite user). They set a password.
+2. Open **Team**. Under **Add an admin by email**, enter the email they were invited with and tap **Add as admin**.
+3. "That email has no confirmed account yet" means they have not opened the invite, or the email is different.
+4. To remove an admin, tap **Remove**, then **Yes, remove**. The last admin can never be removed.
 
 ## Never do this
 - Never share your password, or sign in for someone else. Each admin has their own login.

@@ -5,7 +5,8 @@
  */
 import { SETTING_KEYS, TEXT_SETTING_MAX, cleanUrl, phoneDigitsOf } from "@/lib/content/settings";
 import { indiaToUtc } from "./times";
-import type { AgendaRow, MeetingGuest, MeetingInput, MeetingKind, PersonInput, PersonKind, Setting } from "./types";
+import { OFFICER_ROLES } from "@/lib/content/officer-roles";
+import type { AgendaRow, AwardCategory, FaqInput, MeetingGuest, MeetingInput, MeetingKind, PersonInput, PersonKind, Setting, TestimonialInput } from "./types";
 
 export type FieldErrors = Record<string, string>;
 export type Parsed<T> = { ok: true; value: T } | { ok: false; fieldErrors: FieldErrors };
@@ -206,4 +207,160 @@ export function parseNewPassword(fd: FormData): Parsed<string> {
   if (password.length > 72) return { ok: false, fieldErrors: { password: "Use 72 characters or fewer." } };
   if (password !== again) return { ok: false, fieldErrors: { password_again: "The two passwords are not the same." } };
   return { ok: true, value: password };
+}
+
+// Club content forms (Wave 2) ---------------------------------------------------
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+function isDate(value: string): boolean {
+  if (!DATE.test(value)) return false;
+  const d = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
+}
+
+/** An optional meeting number field: null when empty, undefined when it is not a number. */
+function optionalNumber(fd: FormData, name: string): number | null | undefined {
+  const v = str(fd, name);
+  if (v === "") return null;
+  return /^\d{1,6}$/.test(v) && Number(v) > 0 ? Number(v) : undefined;
+}
+
+const on = (fd: FormData, name: string) => fd.get(name) === "on";
+
+export const AWARD_CATEGORIES: readonly { value: AwardCategory; label: string }[] = [
+  { value: "meeting_award", label: "Meeting award" },
+  { value: "contest", label: "Contest" },
+  { value: "pathways", label: "Pathways" },
+];
+
+/** Usual meeting award names, offered as suggestions. */
+export const AWARD_TITLES = ["Best Speaker", "Best Evaluator", "Best Table Topics Speaker", "Best Role Player"] as const;
+
+export type AwardForm = {
+  category: AwardCategory;
+  title: string;
+  personId: string;
+  /** Typed meeting number; the action finds the meeting. */
+  meetingNumber: number | null;
+  /** YYYY-MM-DD, or null to use the meeting's date. */
+  awardedOn: string | null;
+  published: boolean;
+};
+
+export function parseAwardForm(fd: FormData): Parsed<AwardForm> {
+  const errors: FieldErrors = {};
+  const category = AWARD_CATEGORIES.find((c) => c.value === str(fd, "category"))?.value;
+  if (!category) errors.category = "Choose meeting award, contest or Pathways.";
+  const title = str(fd, "title");
+  if (title === "") errors.title = 'Say what the award is, for example "Best Speaker".';
+  else if (chars(title) > 200) errors.title = "Keep the award name to 200 characters or fewer.";
+  const personId = str(fd, "person_id");
+  if (!isUuid(personId)) errors.person_id = "Choose the person from the list.";
+  const meetingNumber = optionalNumber(fd, "meeting_number");
+  if (meetingNumber === undefined) errors.meeting_number = "Enter a meeting number like 105, or leave it empty.";
+  const date = str(fd, "awarded_on");
+  if (date !== "" && !isDate(date)) errors.awarded_on = "Choose the date of the award.";
+  else if (date === "" && meetingNumber === null) errors.awarded_on = "Choose the date of the award, or enter the meeting number.";
+  if (Object.keys(errors).length > 0) return { ok: false, fieldErrors: errors };
+  return {
+    ok: true,
+    value: { category: category!, title, personId, meetingNumber: meetingNumber ?? null, awardedOn: date || null, published: on(fd, "published") },
+  };
+}
+
+export const MILESTONE_KINDS: readonly { value: string; label: string }[] = [
+  { value: "milestone", label: "Milestone meeting" },
+  { value: "contest", label: "Contest" },
+  { value: "charter", label: "Charter" },
+  { value: "other", label: "Something else" },
+];
+
+export const MILESTONE_BODY_MAX = 500;
+
+export type MilestoneForm = {
+  happenedOn: string;
+  title: string;
+  body: string | null;
+  kind: string;
+  meetingNumber: number | null;
+  published: boolean;
+};
+
+export function parseMilestoneForm(fd: FormData): Parsed<MilestoneForm> {
+  const errors: FieldErrors = {};
+  const happenedOn = str(fd, "happened_on");
+  if (!isDate(happenedOn)) errors.happened_on = "Choose the date it happened.";
+  const title = str(fd, "title");
+  if (title === "") errors.title = "Give the milestone a short title.";
+  else if (chars(title) > 200) errors.title = "Keep the title to 200 characters or fewer.";
+  const body = str(fd, "body");
+  if (chars(body) > MILESTONE_BODY_MAX) errors.body = `Keep the story to ${MILESTONE_BODY_MAX} characters or fewer.`;
+  const kind = MILESTONE_KINDS.find((k) => k.value === (str(fd, "kind") || "other"))?.value;
+  if (!kind) errors.kind = "Choose what kind of milestone this is.";
+  const meetingNumber = optionalNumber(fd, "meeting_number");
+  if (meetingNumber === undefined) errors.meeting_number = "Enter a meeting number like 105, or leave it empty.";
+  if (Object.keys(errors).length > 0) return { ok: false, fieldErrors: errors };
+  return { ok: true, value: { happenedOn, title, body: body || null, kind: kind!, meetingNumber: meetingNumber ?? null, published: on(fd, "published") } };
+}
+
+export function parseFaqForm(fd: FormData): Parsed<FaqInput> {
+  const errors: FieldErrors = {};
+  const question = str(fd, "question");
+  if (question === "") errors.question = "Write the question.";
+  else if (chars(question) > 300) errors.question = "Keep the question to 300 characters or fewer.";
+  const answer = str(fd, "answer");
+  if (answer === "") errors.answer = "Write the answer. A question without an answer is not shown.";
+  else if (chars(answer) > 2000) errors.answer = "Keep the answer to 2,000 characters or fewer.";
+  if (Object.keys(errors).length > 0) return { ok: false, fieldErrors: errors };
+  return { ok: true, value: { question, answer, published: on(fd, "published") } };
+}
+
+export const QUOTE_MAX = 400;
+
+export function parseTestimonialForm(fd: FormData): Parsed<TestimonialInput> {
+  const errors: FieldErrors = {};
+  const personId = str(fd, "person_id");
+  if (!isUuid(personId)) errors.person_id = "Choose the person from the list.";
+  const quote = str(fd, "quote");
+  if (quote === "") errors.quote = "Write their words.";
+  else if (chars(quote) > QUOTE_MAX) errors.quote = `Keep the quote to ${QUOTE_MAX} characters or fewer.`;
+  if (Object.keys(errors).length > 0) return { ok: false, fieldErrors: errors };
+  return { ok: true, value: { personId, quote, consent: on(fd, "consent"), published: on(fd, "published") } };
+}
+
+export type OfficerForm = { personId: string; role: string; termLabel: string; sortOrder: number };
+
+/** "2026-27": a year and the next year's last two digits. */
+export function isTermLabel(value: string): boolean {
+  const m = /^(\d{4})-(\d{2})$/.exec(value);
+  return !!m && (Number(m[1]) + 1) % 100 === Number(m[2]);
+}
+
+export function parseOfficerForm(fd: FormData): Parsed<OfficerForm> {
+  const errors: FieldErrors = {};
+  const termLabel = str(fd, "term_label");
+  if (!isTermLabel(termLabel)) errors.term_label = "Write the term like 2026-27.";
+  const role = OFFICER_ROLES.find((r) => r === str(fd, "role"));
+  if (!role) errors.role = "Choose the role from the list.";
+  const personId = str(fd, "person_id");
+  if (!isUuid(personId)) errors.person_id = "Choose the person from the list.";
+  const orderText = str(fd, "sort_order");
+  let sortOrder = role ? OFFICER_ROLES.indexOf(role) : 0;
+  if (orderText !== "") {
+    if (!/^\d{1,3}$/.test(orderText)) errors.sort_order = "Enter a whole number, for example 0 for the first.";
+    else sortOrder = Number(orderText);
+  }
+  if (Object.keys(errors).length > 0) return { ok: false, fieldErrors: errors };
+  return { ok: true, value: { personId, role: role!, termLabel, sortOrder } };
+}
+
+/** The list with one id moved one place up or down; null if it cannot move. */
+export function movedOrder(ids: readonly string[], id: string, direction: string): string[] | null {
+  const i = ids.indexOf(id);
+  const j = direction === "up" ? i - 1 : direction === "down" ? i + 1 : -1;
+  if (i < 0 || j < 0 || j >= ids.length) return null;
+  const next = [...ids];
+  [next[i], next[j]] = [next[j], next[i]];
+  return next;
 }

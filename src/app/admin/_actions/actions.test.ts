@@ -18,6 +18,7 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
+import * as club from "./club";
 import * as inbox from "./inbox";
 import * as meetings from "./meetings";
 import * as people from "./people";
@@ -33,7 +34,7 @@ function trapData(): AdminData {
   });
 }
 
-const ACTIONS = Object.entries({ ...inbox, ...meetings, ...people, ...settings, ...team }).filter(
+const ACTIONS = Object.entries({ ...club, ...inbox, ...meetings, ...people, ...settings, ...team }).filter(
   (e): e is [string, (prev: typeof IDLE, fd: FormData) => Promise<typeof IDLE>] => typeof e[1] === "function",
 );
 
@@ -54,6 +55,21 @@ function fullForm(): FormData {
     kind: "regular",
     intent: "publish",
     full_name: "Test Person",
+    category: "meeting_award",
+    title: "Best Speaker",
+    person_id: id,
+    meeting_number: "105",
+    awarded_on: "2026-12-06",
+    happened_on: "2026-12-13",
+    question: "What is a test?",
+    answer: "A check.",
+    quote: "A test quote.",
+    consent: "on",
+    published: "on",
+    direction: "up",
+    role: "President",
+    term_label: "2026-27",
+    sort_order: "0",
   })) {
     fd.set(k, v);
   }
@@ -63,7 +79,29 @@ function fullForm(): FormData {
 describe("admin Server Actions refuse without an admin session", () => {
   it("covers every exported action", () => {
     expect(ACTIONS.map(([name]) => name).sort()).toEqual(
-      ["addAdmin", "removeAdmin", "saveMeeting", "savePerson", "saveSettings", "setGuestHandled", "setMessageHandled", "setWishStatus"].sort(),
+      [
+        "addAdmin",
+        "removeAdmin",
+        "saveMeeting",
+        "savePerson",
+        "saveSettings",
+        "setGuestHandled",
+        "setMessageHandled",
+        "setWishStatus",
+        // Wave 2: awards, journey, FAQs, testimonials and ExCom
+        "saveAward",
+        "deleteAward",
+        "saveMilestone",
+        "deleteMilestone",
+        "saveFaq",
+        "deleteFaq",
+        "moveFaq",
+        "saveTestimonial",
+        "deleteTestimonial",
+        "moveTestimonial",
+        "saveOfficer",
+        "deleteOfficer",
+      ].sort(),
     );
   });
 

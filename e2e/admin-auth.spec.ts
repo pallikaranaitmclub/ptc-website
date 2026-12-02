@@ -20,9 +20,16 @@ const ADMIN_ROUTES = [
   "/admin/people/new",
   "/admin/settings",
   "/admin/team",
+  "/admin/awards",
+  "/admin/journey",
+  "/admin/faqs",
+  "/admin/testimonials",
+  "/admin/excom",
+  "/admin/excom/new",
 ];
 
-const SECRETS = [SEED_GUESTS[0].name, SEED_GUESTS[0].phone, SEED_MESSAGE.text, SEED_WISHES.toReject.message];
+// "Seed quote without consent." is an admin-only row (no consent yet).
+const SECRETS = [SEED_GUESTS[0].name, SEED_GUESTS[0].phone, SEED_MESSAGE.text, SEED_WISHES.toReject.message, "Seed quote without consent."];
 
 test.describe("A1 signed out", () => {
   for (const path of ADMIN_ROUTES) {

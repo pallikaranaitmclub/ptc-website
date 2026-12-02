@@ -2,6 +2,16 @@ import type { FakeMeetingRow, FakePersonRow, FakeStore } from "@/lib/forms/backe
 import { FAKE_USERS } from "./fake-users";
 import {
   AdminError,
+  type AdminAward,
+  type AdminFaq,
+  type AdminMilestone,
+  type AdminOfficer,
+  type AdminTestimonial,
+  type AwardInput,
+  type FaqInput,
+  type MilestoneInput,
+  type OfficerInput,
+  type TestimonialInput,
   type AdminData,
   type AdminRow,
   type AgendaRow,
@@ -285,6 +295,257 @@ export class FakeAdminData implements AdminData {
       }
     }
     this.save();
+  }
+
+  // Club content: awards, milestones, FAQs, testimonials, officers -----------------
+
+  private personName(id: string): string | null {
+    return this.s.people.find((p) => p.id === id)?.full_name ?? null;
+  }
+
+  private meetingNumber(id: string | null): number | null {
+    return id === null ? null : (this.s.meetings.find((m) => m.id === id)?.number ?? null);
+  }
+
+  /** Foreign keys: a missing person or meeting is refused (23503). */
+  private mustExist(personId: string | null, meetingId: string | null): void {
+    if (personId !== null && !this.s.people.some((p) => p.id === personId)) throw new AdminError("not_found", "reference");
+    if (meetingId !== null && !this.s.meetings.some((m) => m.id === meetingId)) throw new AdminError("not_found", "reference");
+  }
+
+  /** Insert or replace a row in one of the club tables, with an audit row. */
+  private upsert<T extends { id: string }>(table: "awards" | "milestones" | "faqs" | "testimonials" | "officer_terms", id: string | null, row: Omit<T, "id">): string {
+    const list = this.s[table] as unknown as T[];
+    const full = { ...row, id: id ?? this.newId() } as T;
+    if (id === null) {
+      list.push(full);
+      this.audit(table, full.id, "insert", Object.keys(full));
+    } else {
+      const i = list.findIndex((r) => r.id === id);
+      if (i < 0) throw new AdminError("not_found");
+      list[i] = { ...list[i], ...full };
+      this.audit(table, id, "update", Object.keys(row));
+    }
+    this.save();
+    return full.id;
+  }
+
+  private remove(table: "awards" | "milestones" | "faqs" | "testimonials" | "officer_terms", id: string): void {
+    this.mustBeAdmin();
+    const list = this.s[table] as unknown as { id: string }[];
+    const i = list.findIndex((r) => r.id === id);
+    if (i < 0) throw new AdminError("not_found");
+    list.splice(i, 1);
+    this.audit(table, id, "delete", []);
+    this.save();
+  }
+
+  private reorder(table: "faqs" | "testimonials", ids: string[]): void {
+    this.mustBeAdmin();
+    const list = this.s[table] as { id: string; sort_order: number }[];
+    ids.forEach((id, i) => {
+      const row = list.find((r) => r.id === id);
+      if (!row) throw new AdminError("not_found");
+      if (row.sort_order !== i) this.audit(table, id, "update", ["sort_order"]);
+      row.sort_order = i;
+    });
+    this.save();
+  }
+
+  private toAward(a: FakeStore["state"]["awards"][number]): AdminAward {
+    return {
+      id: a.id,
+      personId: a.person_id,
+      personName: this.personName(a.person_id),
+      meetingId: a.meeting_id,
+      meetingNumber: this.meetingNumber(a.meeting_id),
+      category: a.category,
+      title: a.title,
+      awardedOn: a.awarded_on,
+      published: a.published,
+    };
+  }
+
+  async listAwards(): Promise<AdminAward[]> {
+    return this.rows(this.s.awards)
+      .map((a) => this.toAward(a))
+      .sort((a, b) => b.awardedOn.localeCompare(a.awardedOn) || a.title.localeCompare(b.title));
+  }
+
+  async getAward(id: string): Promise<AdminAward | null> {
+    const a = this.rows(this.s.awards).find((x) => x.id === id);
+    return a ? this.toAward(a) : null;
+  }
+
+  async saveAward(id: string | null, input: AwardInput): Promise<string> {
+    this.mustBeAdmin();
+    this.mustExist(input.personId, input.meetingId);
+    return this.upsert("awards", id, {
+      person_id: input.personId,
+      meeting_id: input.meetingId,
+      category: input.category,
+      title: input.title,
+      awarded_on: input.awardedOn,
+      published: input.published,
+    });
+  }
+
+  async deleteAward(id: string): Promise<void> {
+    this.remove("awards", id);
+  }
+
+  private toMilestone(m: FakeStore["state"]["milestones"][number]): AdminMilestone {
+    return {
+      id: m.id,
+      happenedOn: m.happened_on,
+      title: m.title,
+      body: m.body,
+      kind: m.kind,
+      meetingId: m.meeting_id,
+      meetingNumber: this.meetingNumber(m.meeting_id),
+      published: m.published,
+    };
+  }
+
+  async listMilestones(): Promise<AdminMilestone[]> {
+    return this.rows(this.s.milestones)
+      .map((m) => this.toMilestone(m))
+      .sort((a, b) => a.happenedOn.localeCompare(b.happenedOn) || a.title.localeCompare(b.title));
+  }
+
+  async getMilestone(id: string): Promise<AdminMilestone | null> {
+    const m = this.rows(this.s.milestones).find((x) => x.id === id);
+    return m ? this.toMilestone(m) : null;
+  }
+
+  async saveMilestone(id: string | null, input: MilestoneInput): Promise<string> {
+    this.mustBeAdmin();
+    this.mustExist(null, input.meetingId);
+    const existing = id === null ? null : this.s.milestones.find((m) => m.id === id);
+    return this.upsert("milestones", id, {
+      happened_on: input.happenedOn,
+      title: input.title,
+      body: input.body,
+      kind: input.kind,
+      meeting_id: input.meetingId,
+      photo_id: existing?.photo_id ?? null,
+      published: input.published,
+    });
+  }
+
+  async deleteMilestone(id: string): Promise<void> {
+    this.remove("milestones", id);
+  }
+
+  async listFaqs(): Promise<AdminFaq[]> {
+    return this.rows(this.s.faqs)
+      .map((f) => ({ id: f.id, question: f.question, answer: f.answer, sortOrder: f.sort_order, published: f.published }))
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+  }
+
+  async getFaq(id: string): Promise<AdminFaq | null> {
+    return (await this.listFaqs()).find((f) => f.id === id) ?? null;
+  }
+
+  private nextOrder(list: { sort_order: number }[]): number {
+    return list.reduce((max, r) => Math.max(max, r.sort_order + 1), 0);
+  }
+
+  async saveFaq(id: string | null, input: FaqInput): Promise<string> {
+    this.mustBeAdmin();
+    const existing = id === null ? null : this.s.faqs.find((f) => f.id === id);
+    return this.upsert("faqs", id, {
+      question: input.question,
+      answer: input.answer,
+      published: input.published,
+      sort_order: existing?.sort_order ?? this.nextOrder(this.s.faqs),
+    });
+  }
+
+  async deleteFaq(id: string): Promise<void> {
+    this.remove("faqs", id);
+  }
+
+  async setFaqOrder(ids: string[]): Promise<void> {
+    this.reorder("faqs", ids);
+  }
+
+  private toTestimonial(t: FakeStore["state"]["testimonials"][number]): AdminTestimonial {
+    return {
+      id: t.id,
+      personId: t.person_id,
+      personName: this.personName(t.person_id),
+      quote: t.quote,
+      consent: t.consent,
+      published: t.published,
+      sortOrder: t.sort_order,
+    };
+  }
+
+  async listTestimonials(): Promise<AdminTestimonial[]> {
+    return this.rows(this.s.testimonials)
+      .map((t) => this.toTestimonial(t))
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+  }
+
+  async getTestimonial(id: string): Promise<AdminTestimonial | null> {
+    const t = this.rows(this.s.testimonials).find((x) => x.id === id);
+    return t ? this.toTestimonial(t) : null;
+  }
+
+  async saveTestimonial(id: string | null, input: TestimonialInput): Promise<string> {
+    this.mustBeAdmin();
+    this.mustExist(input.personId, null);
+    const existing = id === null ? null : this.s.testimonials.find((t) => t.id === id);
+    return this.upsert("testimonials", id, {
+      person_id: input.personId,
+      quote: input.quote,
+      consent: input.consent,
+      published: input.published,
+      sort_order: existing?.sort_order ?? this.nextOrder(this.s.testimonials),
+    });
+  }
+
+  async deleteTestimonial(id: string): Promise<void> {
+    this.remove("testimonials", id);
+  }
+
+  async setTestimonialOrder(ids: string[]): Promise<void> {
+    this.reorder("testimonials", ids);
+  }
+
+  private toOfficer(o: FakeStore["state"]["officer_terms"][number]): AdminOfficer {
+    return { id: o.id, personId: o.person_id, personName: this.personName(o.person_id), role: o.role, termLabel: o.term_label, sortOrder: o.sort_order };
+  }
+
+  async listOfficers(): Promise<AdminOfficer[]> {
+    return this.rows(this.s.officer_terms)
+      .map((o) => this.toOfficer(o))
+      .sort((a, b) => b.termLabel.localeCompare(a.termLabel) || a.sortOrder - b.sortOrder || a.role.localeCompare(b.role));
+  }
+
+  async getOfficer(id: string): Promise<AdminOfficer | null> {
+    const o = this.rows(this.s.officer_terms).find((x) => x.id === id);
+    return o ? this.toOfficer(o) : null;
+  }
+
+  async saveOfficer(id: string | null, input: OfficerInput): Promise<string> {
+    this.mustBeAdmin();
+    this.mustExist(input.personId, null);
+    if (!/^[0-9]{4}-[0-9]{2}$/.test(input.termLabel)) throw new AdminError("invalid", "term_label");
+    const existing = id === null ? null : this.s.officer_terms.find((o) => o.id === id);
+    return this.upsert("officer_terms", id, {
+      person_id: input.personId,
+      role: input.role,
+      term_label: input.termLabel,
+      starts_on: existing?.starts_on ?? null,
+      ends_on: existing?.ends_on ?? null,
+      sort_order: input.sortOrder,
+    });
+  }
+
+  async deleteOfficer(id: string): Promise<void> {
+    this.remove("officer_terms", id);
   }
 
   private emailOf(userId: string | null): string | null {

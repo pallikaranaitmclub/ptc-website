@@ -100,6 +100,70 @@ export type PersonInput = Omit<Person, "id" | "photoPath">;
 
 export type Setting = { key: string; value: unknown; isPublic: boolean };
 
+export type AwardCategory = "meeting_award" | "contest" | "pathways";
+
+/** public.awards with the person's name and the meeting number, for the admin lists. */
+export type AdminAward = {
+  id: string;
+  personId: string;
+  personName: string | null;
+  meetingId: string | null;
+  meetingNumber: number | null;
+  category: AwardCategory;
+  title: string;
+  /** YYYY-MM-DD */
+  awardedOn: string;
+  published: boolean;
+};
+
+export type AwardInput = Omit<AdminAward, "id" | "personName" | "meetingNumber">;
+
+/** public.milestones. */
+export type AdminMilestone = {
+  id: string;
+  /** YYYY-MM-DD */
+  happenedOn: string;
+  title: string;
+  body: string | null;
+  kind: string;
+  meetingId: string | null;
+  meetingNumber: number | null;
+  published: boolean;
+};
+
+export type MilestoneInput = Omit<AdminMilestone, "id" | "meetingNumber">;
+
+/** public.faqs. */
+export type AdminFaq = { id: string; question: string; answer: string; sortOrder: number; published: boolean };
+
+export type FaqInput = { question: string; answer: string; published: boolean };
+
+/** public.testimonials with the person's name. */
+export type AdminTestimonial = {
+  id: string;
+  personId: string;
+  personName: string | null;
+  quote: string;
+  consent: boolean;
+  published: boolean;
+  sortOrder: number;
+};
+
+export type TestimonialInput = { personId: string; quote: string; consent: boolean; published: boolean };
+
+/** public.officer_terms with the person's name. */
+export type AdminOfficer = {
+  id: string;
+  personId: string;
+  personName: string | null;
+  role: string;
+  /** e.g. 2026-27 */
+  termLabel: string;
+  sortOrder: number;
+};
+
+export type OfficerInput = { personId: string; role: string; termLabel: string; sortOrder: number };
+
 /** One admin as public.admin_list_admins() returns it. */
 export type AdminRow = { userId: string; email: string | null; addedByEmail: string | null; createdAt: string };
 
@@ -138,6 +202,39 @@ export interface AdminData {
 
   listSettings(): Promise<Setting[]>;
   saveSettings(rows: Setting[]): Promise<void>;
+
+  /** Newest first. */
+  listAwards(): Promise<AdminAward[]>;
+  getAward(id: string): Promise<AdminAward | null>;
+  saveAward(id: string | null, input: AwardInput): Promise<string>;
+  deleteAward(id: string): Promise<void>;
+
+  /** Oldest first, as the journey shows them. */
+  listMilestones(): Promise<AdminMilestone[]>;
+  getMilestone(id: string): Promise<AdminMilestone | null>;
+  saveMilestone(id: string | null, input: MilestoneInput): Promise<string>;
+  deleteMilestone(id: string): Promise<void>;
+
+  /** In their order on the website. A new one goes last. */
+  listFaqs(): Promise<AdminFaq[]>;
+  getFaq(id: string): Promise<AdminFaq | null>;
+  saveFaq(id: string | null, input: FaqInput): Promise<string>;
+  deleteFaq(id: string): Promise<void>;
+  /** sort_order = position in this list. */
+  setFaqOrder(ids: string[]): Promise<void>;
+
+  /** In their order on the website. A new one goes last. */
+  listTestimonials(): Promise<AdminTestimonial[]>;
+  getTestimonial(id: string): Promise<AdminTestimonial | null>;
+  saveTestimonial(id: string | null, input: TestimonialInput): Promise<string>;
+  deleteTestimonial(id: string): Promise<void>;
+  setTestimonialOrder(ids: string[]): Promise<void>;
+
+  /** Newest term first, then sort order. */
+  listOfficers(): Promise<AdminOfficer[]>;
+  getOfficer(id: string): Promise<AdminOfficer | null>;
+  saveOfficer(id: string | null, input: OfficerInput): Promise<string>;
+  deleteOfficer(id: string): Promise<void>;
 
   /** public.admin_list_admins(): admins only (not_allowed otherwise). */
   listAdmins(): Promise<AdminRow[]>;

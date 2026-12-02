@@ -14,6 +14,12 @@ import {
   type SettingDoorRow,
   type TestimonialDoorRow,
   type RsvpArgs,
+  type AwardDoorRow,
+  type ExcomDoorRow,
+  type FaqDoorRow,
+  type MeetingDetailDoorRow,
+  type MilestoneDoorRow,
+  type PhotoDoorRow,
 } from "./types";
 
 /**
@@ -107,5 +113,30 @@ export class SupabaseFormsBackend implements DoorsBackend {
 
   async publicTestimonials(): Promise<TestimonialDoorRow[]> {
     return (await this.call<TestimonialDoorRow[] | null>("public_testimonials", {})) ?? [];
+  }
+
+  async publicMeeting(number: number): Promise<MeetingDetailDoorRow | null> {
+    const rows = (await this.call<MeetingDetailDoorRow[] | null>("public_meeting", { p_number: number })) ?? [];
+    return rows[0] ?? null;
+  }
+
+  async publicAwards(): Promise<AwardDoorRow[]> {
+    return (await this.call<AwardDoorRow[] | null>("public_awards", {})) ?? [];
+  }
+
+  async publicMilestones(): Promise<MilestoneDoorRow[]> {
+    return (await this.call<MilestoneDoorRow[] | null>("public_milestones", {})) ?? [];
+  }
+
+  async publicFaqs(): Promise<FaqDoorRow[]> {
+    return (await this.call<FaqDoorRow[] | null>("public_faqs", {})) ?? [];
+  }
+
+  async publicExcom(): Promise<ExcomDoorRow[]> {
+    return (await this.call<ExcomDoorRow[] | null>("public_excom", {})) ?? [];
+  }
+
+  async publicPhotos(meetingNumber: number | null): Promise<PhotoDoorRow[]> {
+    return (await this.call<PhotoDoorRow[] | null>("public_photos", { p_meeting_number: meetingNumber })) ?? [];
   }
 }

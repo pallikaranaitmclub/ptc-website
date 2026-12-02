@@ -4,7 +4,7 @@
  * with isPlaceholder or isPendingConfirmation so it is easy to find.
  * Instants are ISO 8601 UTC. 10:30Z is 4:00 PM in India.
  */
-import type { Celebration, Meeting, SiteSettings, Testimonials } from "@/lib/content/types";
+import type { Celebration, Faq, Meeting, Milestone, SiteSettings, Testimonials } from "@/lib/content/types";
 
 export const siteSettings: SiteSettings = {
   club: {
@@ -113,3 +113,64 @@ export const celebration: Celebration = {
     chiefGuests: "Chief guests to be announced",
   },
 };
+
+// The club's journey until the database has milestones. Approved facts only:
+// the charter, the two club contests held so far, and the 100th Milestone Meeting.
+export const milestones: Milestone[] = [
+  {
+    id: "seed-charter",
+    date: "2024-10-01",
+    title: "Club chartered",
+    body: "Pallikaranai Toastmasters Club was chartered in District 229, Division C, Area C05.",
+    kind: "charter",
+    meetingNumber: null,
+  },
+  {
+    id: "seed-contest-67",
+    date: "2026-02-22",
+    title: "Club International Speech and Table Topics contest",
+    body: "Held at Meeting #67.",
+    kind: "contest",
+    meetingNumber: 67,
+  },
+  {
+    id: "seed-contest-92",
+    date: "2026-08-30",
+    title: "Club Evaluation contest",
+    body: "Held during Meeting #92.",
+    kind: "contest",
+    meetingNumber: 92,
+  },
+  {
+    id: "seed-milestone-meeting",
+    date: celebration.date,
+    title: celebration.title,
+    body: "Members, guests and friends are welcome to celebrate with us.",
+    kind: "milestone",
+    meetingNumber: celebration.meeting.number,
+  },
+];
+
+// Questions for people new to Toastmasters, until the database has FAQs.
+// Only two answers are approved; the rest are marked as placeholders.
+export const faqs: Faq[] = [
+  {
+    id: "seed-what-happens",
+    question: "What happens at a meeting?",
+    answer: "Members give prepared speeches, take on impromptu Table Topics, and give each other feedback. Each meeting runs two hours.",
+    isPlaceholder: false,
+  },
+  {
+    id: "seed-when-where",
+    question: "When and where do you meet?",
+    answer: "Every Sunday, 4:00 PM to 6:00 PM, at Little Millennium Preschool, Pallikaranai. Please arrive by 3:45 PM.",
+    isPlaceholder: false,
+  },
+  ...[
+    "What is Toastmasters?",
+    "Can I come as a guest?",
+    "Do I have to speak?",
+    "What does membership cost?",
+    "How do I join?",
+  ].map((question, i) => ({ id: `seed-placeholder-${i + 1}`, question, answer: null, isPlaceholder: true })),
+];

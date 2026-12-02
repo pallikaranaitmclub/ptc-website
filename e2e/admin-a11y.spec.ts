@@ -19,6 +19,23 @@ const SIGNED_IN = [
   "/admin/people/new",
   "/admin/settings",
   "/admin/team",
+  // Wave 2
+  "/admin/meetings/ad5eed00-0000-4000-8000-000000000050",
+  "/admin/awards",
+  "/admin/awards/new",
+  "/admin/awards/ad5eed00-0000-4000-8000-000000000051",
+  "/admin/journey",
+  "/admin/journey/new",
+  "/admin/journey/ad5eed00-0000-4000-8000-000000000052",
+  "/admin/faqs",
+  "/admin/faqs/new",
+  "/admin/faqs/ad5eed00-0000-4000-8000-000000000053",
+  "/admin/testimonials",
+  "/admin/testimonials/new",
+  "/admin/testimonials/ad5eed00-0000-4000-8000-000000000054",
+  "/admin/excom",
+  "/admin/excom/new",
+  "/admin/excom/ad5eed00-0000-4000-8000-000000000055",
 ];
 
 test.describe("A12 admin screens at 375px", () => {

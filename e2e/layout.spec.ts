@@ -35,17 +35,22 @@ test("mobile menu opens, closes and is keyboard reachable", async ({ page }) => 
   const button = page.getByRole("button", { name: /menu/i });
   await expect(button).toHaveAttribute("aria-expanded", "false");
   const nav = page.getByRole("navigation", { name: "Main" });
-  await expect(nav.getByRole("link", { name: "Guestbook" })).toBeHidden();
+  await expect(nav.getByRole("link", { name: "Meetings" })).toBeHidden();
   await button.click();
   await expect(button).toHaveAttribute("aria-expanded", "true");
-  await expect(nav.getByRole("link", { name: "Guestbook" })).toBeVisible();
+  // a short menu: four primary links, the rest under "More"
+  await expect(nav.getByRole("link", { name: "Meetings" })).toBeVisible();
   await expect(nav.getByRole("link", { name: /100th/ })).toHaveAttribute("href", "/100");
+  await expect(nav.getByRole("link", { name: "Guestbook" })).toBeHidden();
+  await nav.getByText("More", { exact: true }).click();
+  await expect(nav.getByRole("link", { name: "Guestbook" })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Wall of Fame" })).toHaveAttribute("href", "/wall-of-fame");
   await page.keyboard.press("Escape");
   await expect(button).toHaveAttribute("aria-expanded", "false");
   await expect(button).toBeFocused();
 });
 
-test("desktop nav shows every link", async ({ page }) => {
+test("desktop nav shows the primary links and every other page under More", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "Main" });
@@ -53,10 +58,29 @@ test("desktop nav shows every link", async ({ page }) => {
     ["Home", "/"],
     ["100th Milestone Meeting", "/100"],
     ["Visit", "/visit"],
+    ["Meetings", "/meetings"],
+  ]) {
+    await expect(nav.getByRole("link", { name, exact: true })).toHaveAttribute("href", href);
+  }
+  await nav.getByText("More", { exact: true }).click();
+  for (const [name, href] of [
+    ["New to Toastmasters", "/new-to-toastmasters"],
+    ["Our journey", "/journey"],
+    ["Wall of Fame", "/wall-of-fame"],
+    ["What members say", "/testimonials"],
+    ["Our ExCom", "/excom"],
     ["Guestbook", "/guestbook"],
     ["Contact", "/contact"],
   ]) {
     await expect(nav.getByRole("link", { name, exact: true })).toHaveAttribute("href", href);
+  }
+});
+
+test("the footer links every club page", async ({ page }) => {
+  await page.goto("/");
+  const pages = page.getByRole("contentinfo").getByRole("list", { name: "Club pages" });
+  for (const href of ["/meetings", "/journey", "/wall-of-fame", "/testimonials", "/excom", "/new-to-toastmasters"]) {
+    await expect(pages.locator(`a[href="${href}"]`)).toHaveCount(1);
   }
 });
 

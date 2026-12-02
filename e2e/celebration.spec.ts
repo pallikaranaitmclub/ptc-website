@@ -364,7 +364,9 @@ test.describe("/100 metadata (H10)", () => {
     await expect(page).toHaveURL(/\/100$/);
     // Next.js keeps the previous page mounted but hidden, so ask for the visible heading.
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("100th Milestone Meeting");
-    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Guestbook", exact: true }).click();
+    const nav = page.getByRole("navigation", { name: "Main" });
+    await nav.getByText("More", { exact: true }).click();
+    await nav.getByRole("link", { name: "Guestbook", exact: true }).click();
     await expect(page).toHaveURL(/\/guestbook$/);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Guestbook");
   });

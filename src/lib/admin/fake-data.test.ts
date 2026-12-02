@@ -188,3 +188,30 @@ describe("A9 handled toggles and lists", () => {
     expect(await refusal(admin.saveMeeting(null, m))).toBe("duplicate");
   });
 });
+
+describe("Wave 2 club tables mirror RLS", () => {
+  it("a non-admin reads no awards, milestones, FAQs, testimonials or officers and cannot write any", async () => {
+    const { member, admin } = setup();
+    await admin.saveFaq(null, { question: "Q?", answer: "A.", published: true });
+    expect(await member.listFaqs()).toEqual([]);
+    expect(await member.listAwards()).toEqual([]);
+    expect(await member.listMilestones()).toEqual([]);
+    expect(await member.listTestimonials()).toEqual([]);
+    expect(await member.listOfficers()).toEqual([]);
+    expect(await refusal(member.saveFaq(null, { question: "Q?", answer: "A.", published: true }))).toBe("not_allowed");
+    expect(await refusal(member.saveAward(null, { personId: P1, meetingId: null, category: "contest", title: "T", awardedOn: "2026-12-01", published: true }))).toBe("not_allowed");
+    expect(await refusal(member.saveMilestone(null, { happenedOn: "2026-12-01", title: "T", body: null, kind: "other", meetingId: null, published: true }))).toBe("not_allowed");
+    expect(await refusal(member.saveTestimonial(null, { personId: P1, quote: "Q", consent: true, published: true }))).toBe("not_allowed");
+    expect(await refusal(member.saveOfficer(null, { personId: P1, role: "President", termLabel: "2026-27", sortOrder: 0 }))).toBe("not_allowed");
+    expect(await refusal(member.deleteFaq((await admin.listFaqs())[0].id))).toBe("not_allowed");
+  });
+
+  it("every club change writes an audit row with column names only", async () => {
+    const { admin, store } = setup();
+    const id = await admin.saveAward(null, { personId: P1, meetingId: null, category: "contest", title: "Winner", awardedOn: "2026-12-01", published: true });
+    await admin.deleteAward(id);
+    const rows = store.state.audit_log.filter((a) => a.table_name === "awards");
+    expect(rows.map((r) => r.action)).toEqual(["insert", "delete"]);
+    expect(JSON.stringify(rows)).not.toContain("Winner");
+  });
+});

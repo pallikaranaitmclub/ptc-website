@@ -2,6 +2,29 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { isAdminPublicPath, readAdminAuthConfig, sessionCookieOptions } from "@/lib/admin/auth-config";
 import { FAKE_SESSION_COOKIE, fakeSessionUser } from "@/lib/admin/fake-auth";
+import { meetings as seedMeetings } from "@/content/seed";
+import { meetingGate, parseMeetingNumber } from "@/lib/content/meeting-gate";
+import { publicReader } from "@/lib/forms/reader";
+
+/** Published meeting numbers, as /meetings lists them (the seed's while the database has none). */
+const isPublishedMeeting = meetingGate(async () => {
+  const reader = publicReader();
+  const rows = reader ? await reader.publicMeetings() : [];
+  return rows.length > 0 ? rows.map((r) => r.number) : seedMeetings.map((m) => m.number);
+});
+
+/**
+ * /meetings/<n>: an unknown or draft number gets the site's 404 page with a
+ * real 404 status (see src/lib/content/meeting-gate.ts). Rewriting to a path
+ * with no route renders app/not-found.tsx with status 404. Anything else goes on.
+ */
+async function meetingProxy(request: NextRequest): Promise<NextResponse> {
+  const segment = request.nextUrl.pathname.split("/")[2] ?? "";
+  const number = parseMeetingNumber(decodeURIComponent(segment));
+  const published = number === null ? false : await isPublishedMeeting(number);
+  if (published === false) return NextResponse.rewrite(new URL("/_not-found-meeting", request.url));
+  return NextResponse.next();
+}
 
 /**
  * Runs before every /admin request (Next.js 16 calls this file proxy.ts:
@@ -14,6 +37,7 @@ import { FAKE_SESSION_COOKIE, fakeSessionUser } from "@/lib/admin/fake-auth";
  * the session and is_admin() again on the server.
  */
 export async function proxy(request: NextRequest) {
+  if (request.nextUrl.pathname.startsWith("/meetings/")) return meetingProxy(request);
   let response = NextResponse.next({ request });
   let signedIn = false;
 
@@ -67,5 +91,5 @@ function noStore(response: NextResponse): NextResponse {
 }
 
 export const config = {
-  matcher: ["/admin", "/admin/:path*"],
+  matcher: ["/admin", "/admin/:path*", "/meetings/:number"],
 };

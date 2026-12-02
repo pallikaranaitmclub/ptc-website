@@ -3,6 +3,16 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { agendaFromJson } from "./fake-data";
 import {
   AdminError,
+  type AdminAward,
+  type AdminFaq,
+  type AdminMilestone,
+  type AdminOfficer,
+  type AdminTestimonial,
+  type AwardInput,
+  type FaqInput,
+  type MilestoneInput,
+  type OfficerInput,
+  type TestimonialInput,
   type AdminData,
   type AdminRow,
   type ContactMessage,
@@ -170,6 +180,95 @@ const toPerson = (p: PersonRow): Person => ({
   consentPhone: p.consent_phone,
   consentEmail: p.consent_email,
 });
+
+type AwardRow = {
+  id: string;
+  person_id: string;
+  meeting_id: string | null;
+  category: AdminAward["category"];
+  title: string;
+  awarded_on: string;
+  published: boolean;
+  people: { full_name: string } | null;
+  meetings: { number: number } | null;
+};
+
+type MilestoneRow = {
+  id: string;
+  happened_on: string;
+  title: string;
+  body: string | null;
+  kind: string;
+  meeting_id: string | null;
+  published: boolean;
+  meetings: { number: number } | null;
+};
+
+type FaqRow = { id: string; question: string; answer: string; sort_order: number; published: boolean };
+
+type TestimonialRow = {
+  id: string;
+  person_id: string;
+  quote: string;
+  consent: boolean;
+  published: boolean;
+  sort_order: number;
+  people: { full_name: string } | null;
+};
+
+type OfficerRow = { id: string; person_id: string; role: string; term_label: string; sort_order: number; people: { full_name: string } | null };
+
+const AWARD_COLUMNS = "id, person_id, meeting_id, category, title, awarded_on, published, people(full_name), meetings(number)";
+const MILESTONE_COLUMNS = "id, happened_on, title, body, kind, meeting_id, published, meetings(number)";
+const FAQ_COLUMNS = "id, question, answer, sort_order, published";
+const TESTIMONIAL_COLUMNS = "id, person_id, quote, consent, published, sort_order, people(full_name)";
+const OFFICER_COLUMNS = "id, person_id, role, term_label, sort_order, people(full_name)";
+
+const toAward = (a: AwardRow): AdminAward => ({
+  id: a.id,
+  personId: a.person_id,
+  personName: a.people?.full_name ?? null,
+  meetingId: a.meeting_id,
+  meetingNumber: a.meetings?.number ?? null,
+  category: a.category,
+  title: a.title,
+  awardedOn: a.awarded_on,
+  published: a.published,
+});
+
+const toMilestone = (m: MilestoneRow): AdminMilestone => ({
+  id: m.id,
+  happenedOn: m.happened_on,
+  title: m.title,
+  body: m.body,
+  kind: m.kind,
+  meetingId: m.meeting_id,
+  meetingNumber: m.meetings?.number ?? null,
+  published: m.published,
+});
+
+const toFaq = (f: FaqRow): AdminFaq => ({ id: f.id, question: f.question, answer: f.answer, sortOrder: f.sort_order, published: f.published });
+
+const toTestimonial = (t: TestimonialRow): AdminTestimonial => ({
+  id: t.id,
+  personId: t.person_id,
+  personName: t.people?.full_name ?? null,
+  quote: t.quote,
+  consent: t.consent,
+  published: t.published,
+  sortOrder: t.sort_order,
+});
+
+const toOfficer = (o: OfficerRow): AdminOfficer => ({
+  id: o.id,
+  personId: o.person_id,
+  personName: o.people?.full_name ?? null,
+  role: o.role,
+  termLabel: o.term_label,
+  sortOrder: o.sort_order,
+});
+
+type ClubTable = "awards" | "milestones" | "faqs" | "testimonials" | "officer_terms";
 
 const MEETING_COLUMNS = "id, number, title, theme, starts_at, ends_at, status, kind, agenda, recap, venue_override";
 const PERSON_COLUMNS = "id, full_name, kind, bio, phone, email, photo_path, consent_profile, consent_photo, consent_phone, consent_email";
@@ -402,6 +501,172 @@ export class SupabaseAdminData implements AdminData {
         { onConflict: "key" },
       ),
     );
+  }
+
+  // Club content ------------------------------------------------------------
+
+  /** Insert (id null) or update one row; returns the id. */
+  private async write(table: ClubTable, id: string | null, values: Record<string, unknown>): Promise<string> {
+    if (id === null) {
+      const row = check(await this.db.from(table).insert(values).select("id").single()) as { id: string };
+      return row.id;
+    }
+    const rows = check(await this.db.from(table).update(values).eq("id", id).select("id")) as { id: string }[];
+    if (rows.length === 0) throw new AdminError("not_found");
+    return id;
+  }
+
+  private async remove(table: ClubTable, id: string): Promise<void> {
+    const rows = check(await this.db.from(table).delete().eq("id", id).select("id")) as { id: string }[];
+    if (rows.length === 0) throw new AdminError("not_found");
+  }
+
+  private async one<T>(table: ClubTable, columns: string, id: string): Promise<T | null> {
+    return check(await this.db.from(table).select(columns).eq("id", id).maybeSingle()) as T | null;
+  }
+
+  /** The next sort_order for a new row: one more than the largest. */
+  private async nextOrder(table: "faqs" | "testimonials"): Promise<number> {
+    const rows = check(await this.db.from(table).select("sort_order").order("sort_order", { ascending: false }).limit(1)) as { sort_order: number }[];
+    return rows.length > 0 ? rows[0].sort_order + 1 : 0;
+  }
+
+  private async reorder(table: "faqs" | "testimonials", ids: string[]): Promise<void> {
+    // One small update per row, in order; the lists are short.
+    for (const [i, id] of ids.entries()) {
+      const rows = check(await this.db.from(table).update({ sort_order: i }).eq("id", id).select("id")) as { id: string }[];
+      if (rows.length === 0) throw new AdminError("not_found");
+    }
+  }
+
+  async listAwards(): Promise<AdminAward[]> {
+    const rows = check(
+      await this.db.from("awards").select(AWARD_COLUMNS).order("awarded_on", { ascending: false }).order("title").limit(LIST_LIMIT),
+    ) as unknown as AwardRow[];
+    return rows.map(toAward);
+  }
+
+  async getAward(id: string): Promise<AdminAward | null> {
+    const row = await this.one<AwardRow>("awards", AWARD_COLUMNS, id);
+    return row ? toAward(row) : null;
+  }
+
+  saveAward(id: string | null, a: AwardInput): Promise<string> {
+    return this.write("awards", id, {
+      person_id: a.personId,
+      meeting_id: a.meetingId,
+      category: a.category,
+      title: a.title,
+      awarded_on: a.awardedOn,
+      published: a.published,
+    });
+  }
+
+  deleteAward(id: string): Promise<void> {
+    return this.remove("awards", id);
+  }
+
+  async listMilestones(): Promise<AdminMilestone[]> {
+    const rows = check(
+      await this.db.from("milestones").select(MILESTONE_COLUMNS).order("happened_on").order("title").limit(LIST_LIMIT),
+    ) as unknown as MilestoneRow[];
+    return rows.map(toMilestone);
+  }
+
+  async getMilestone(id: string): Promise<AdminMilestone | null> {
+    const row = await this.one<MilestoneRow>("milestones", MILESTONE_COLUMNS, id);
+    return row ? toMilestone(row) : null;
+  }
+
+  saveMilestone(id: string | null, m: MilestoneInput): Promise<string> {
+    return this.write("milestones", id, {
+      happened_on: m.happenedOn,
+      title: m.title,
+      body: m.body,
+      kind: m.kind,
+      meeting_id: m.meetingId,
+      published: m.published,
+    });
+  }
+
+  deleteMilestone(id: string): Promise<void> {
+    return this.remove("milestones", id);
+  }
+
+  async listFaqs(): Promise<AdminFaq[]> {
+    const rows = check(await this.db.from("faqs").select(FAQ_COLUMNS).order("sort_order").order("created_at").limit(LIST_LIMIT)) as FaqRow[];
+    return rows.map(toFaq);
+  }
+
+  async getFaq(id: string): Promise<AdminFaq | null> {
+    const row = await this.one<FaqRow>("faqs", FAQ_COLUMNS, id);
+    return row ? toFaq(row) : null;
+  }
+
+  async saveFaq(id: string | null, f: FaqInput): Promise<string> {
+    const values: Record<string, unknown> = { question: f.question, answer: f.answer, published: f.published };
+    if (id === null) values.sort_order = await this.nextOrder("faqs");
+    return this.write("faqs", id, values);
+  }
+
+  deleteFaq(id: string): Promise<void> {
+    return this.remove("faqs", id);
+  }
+
+  setFaqOrder(ids: string[]): Promise<void> {
+    return this.reorder("faqs", ids);
+  }
+
+  async listTestimonials(): Promise<AdminTestimonial[]> {
+    const rows = check(
+      await this.db.from("testimonials").select(TESTIMONIAL_COLUMNS).order("sort_order").order("created_at").limit(LIST_LIMIT),
+    ) as unknown as TestimonialRow[];
+    return rows.map(toTestimonial);
+  }
+
+  async getTestimonial(id: string): Promise<AdminTestimonial | null> {
+    const row = await this.one<TestimonialRow>("testimonials", TESTIMONIAL_COLUMNS, id);
+    return row ? toTestimonial(row) : null;
+  }
+
+  async saveTestimonial(id: string | null, t: TestimonialInput): Promise<string> {
+    const values: Record<string, unknown> = { person_id: t.personId, quote: t.quote, consent: t.consent, published: t.published };
+    if (id === null) values.sort_order = await this.nextOrder("testimonials");
+    return this.write("testimonials", id, values);
+  }
+
+  deleteTestimonial(id: string): Promise<void> {
+    return this.remove("testimonials", id);
+  }
+
+  setTestimonialOrder(ids: string[]): Promise<void> {
+    return this.reorder("testimonials", ids);
+  }
+
+  async listOfficers(): Promise<AdminOfficer[]> {
+    const rows = check(
+      await this.db
+        .from("officer_terms")
+        .select(OFFICER_COLUMNS)
+        .order("term_label", { ascending: false })
+        .order("sort_order")
+        .order("role")
+        .limit(LIST_LIMIT),
+    ) as unknown as OfficerRow[];
+    return rows.map(toOfficer);
+  }
+
+  async getOfficer(id: string): Promise<AdminOfficer | null> {
+    const row = await this.one<OfficerRow>("officer_terms", OFFICER_COLUMNS, id);
+    return row ? toOfficer(row) : null;
+  }
+
+  saveOfficer(id: string | null, o: OfficerInput): Promise<string> {
+    return this.write("officer_terms", id, { person_id: o.personId, role: o.role, term_label: o.termLabel, sort_order: o.sortOrder });
+  }
+
+  deleteOfficer(id: string): Promise<void> {
+    return this.remove("officer_terms", id);
   }
 
   async listAdmins(): Promise<AdminRow[]> {

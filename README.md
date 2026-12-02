@@ -127,12 +127,15 @@ skipped and says so.
 - `src/content/brand.ts`: the two Toastmasters footer statements, tagline and logo files. Never reword the statements.
 - `src/content/seed.ts`: club facts and placeholder content. Items not yet approved are marked `isPlaceholder`.
 - `src/lib/content/`: the getters pages use to read content. Each reads a database read door (`public_settings`,
-  `public_meetings`, `public_testimonials`, `public_guestbook`, `public_celebration`) through the forms backend and falls
+  `public_meetings`, `public_testimonials`, `public_guestbook`, `public_celebration`; and in `club.ts` `public_meeting`,
+  `public_awards`, `public_milestones`, `public_faqs`, `public_excom`, `public_photos`) through the forms backend and falls
   back to the seed only when there is no backend, the read fails, or the database has nothing yet. `getCelebration()`
   is read per request by the RSVP action, so the RSVP always sends the meeting number the database holds. The site
   settings keys are listed in `src/lib/content/settings.ts` and `docs/database.md`.
 - `src/lib/forms/`: the public form pipeline, checks, Turnstile, alert email, and the two backends (`backend/supabase.ts`, `backend/fake.ts`).
 - `src/app/visit`, `src/app/contact`, `src/app/privacy`: the guest form, contact form and privacy page.
+- `src/app/meetings`, `journey`, `new-to-toastmasters`, `wall-of-fame`, `testimonials`, `excom`: the club pages. An unknown or
+  draft `/meetings/<n>` gets a real 404 from `src/proxy.ts` (`src/lib/content/meeting-gate.ts`).
 - `src/lib/datetime.ts`: the only date formatter. Data is stored in UTC and shown in India time.
 - `src/components/home/`: home page sections, shared by both hero designs.
 - `src/app/preview/home-b/`: design option B for the home page. Delete it once a design is chosen.

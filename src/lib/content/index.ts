@@ -9,11 +9,12 @@ import { cacheLife, cacheTag } from "next/cache";
 import { celebration, homeTestimonials, meetings, siteSettings } from "@/content/seed";
 import { parseIsoUtc } from "@/lib/datetime";
 import type { MeetingDoorRow, TestimonialDoorRow } from "@/lib/forms/backend/types";
-import { formLog } from "@/lib/forms/log";
 import { publicReader } from "@/lib/forms/reader";
+import { formLog } from "@/lib/forms/log";
 import { serverNow } from "@/lib/test-clock";
 import { CONTENT_TAGS, PUBLIC_CACHE_LIFE } from "./cache";
 import { celebrationFromReader, toIsoUtc } from "./celebration";
+import { readDoor } from "./read";
 import { settingsFromRows } from "./settings";
 import type { Celebration, Meeting, SiteSettings, Testimonials } from "./types";
 
@@ -41,17 +42,6 @@ export function testimonialsFromDoor(rows: readonly TestimonialDoorRow[]): Testi
   return { isPlaceholder: false, items: rows.map((r) => ({ name: r.full_name, quote: r.quote })) };
 }
 
-/** Runs a read door; null when there is no backend or the read fails (logged by name only). */
-async function readDoor<T>(what: string, read: (r: NonNullable<ReturnType<typeof publicReader>>) => Promise<T>): Promise<T | null> {
-  const reader = publicReader();
-  if (!reader) return null;
-  try {
-    return await read(reader);
-  } catch {
-    formLog("warn", "content_read_failed", { what });
-    return null;
-  }
-}
 
 export async function getSiteSettings(): Promise<SiteSettings> {
   "use cache";
@@ -75,6 +65,7 @@ export async function getNextMeeting(now: Date = serverNow()): Promise<Meeting |
   return pickNextMeeting(await getMeetings(), now);
 }
 
+/** Member quotes for the home teaser and /testimonials: public_testimonials(), else the marked placeholders. */
 export async function getHomeTestimonials(): Promise<Testimonials> {
   "use cache";
   cacheLife(PUBLIC_CACHE_LIFE);

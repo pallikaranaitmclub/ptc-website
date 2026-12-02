@@ -7,6 +7,10 @@
  * way PostgREST calls them. Without Postgres that part is reported skipped.
  * H7 adds the RSVP and guestbook write doors and the public_guestbook and
  * public_celebration read doors, against the same seeded rows in both.
+ * Wave 2 adds the read doors the content pages use (public_meetings,
+ * public_meeting, public_awards, public_milestones, public_faqs,
+ * public_excom, public_testimonials, public_photos), so the consent masking
+ * the fake applies is checked against the SQL.
  */
 import { spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
@@ -34,7 +38,17 @@ type Call =
   | { door: "submit_rsvp"; args: Record<string, Value> }
   | { door: "submit_guestbook_entry"; args: Record<string, Value> }
   | { door: "public_guestbook"; args: { p_limit: number; p_offset: number } }
-  | { door: "public_celebration"; args: Record<string, never> };
+  | { door: "public_celebration"; args: Record<string, never> }
+  | { door: "read"; args: { fn: ReadDoor; arg?: number | null } };
+type ReadDoor =
+  | "public_meetings"
+  | "public_meeting"
+  | "public_awards"
+  | "public_milestones"
+  | "public_faqs"
+  | "public_excom"
+  | "public_testimonials"
+  | "public_photos";
 type Outcome = string; // "ok:uuid", "ok:true", "ok:false", "ok:<json>" or "PT400 invalid_input visit_date"
 
 function guest(ip: string, over: Record<string, Value> = {}): Call {
@@ -88,7 +102,12 @@ const M = { open: uuid("c1", 100), past: uuid("c1", 90), draftMilestone: uuid("c
 const P = { a: uuid("c2", 1), b: uuid("c2", 2), c: uuid("c2", 3) };
 const W = [1, 2, 3, 4, 5, 6].map((n) => uuid("c3", n));
 
-const SEED: Pick<FakeState, "meetings" | "people" | "meeting_guests" | "guestbook_entries"> = {
+const PH = { pub: uuid("c4", 1), noConsent: uuid("c4", 2), unpublished: uuid("c4", 3), loose: uuid("c4", 4) };
+
+const SEED: Pick<
+  FakeState,
+  "meetings" | "people" | "meeting_guests" | "guestbook_entries" | "photos" | "awards" | "milestones" | "faqs" | "officer_terms" | "testimonials"
+> = {
   meetings: [
     { id: M.open, number: 100, title: "Contract Celebration", theme: null, starts_at: at(168), ends_at: at(170), status: "published", kind: "milestone", venue_override: null, agenda: [{ time: "4:00 PM", item: "Welcome" }] },
     { id: M.past, number: 90, title: "Past Milestone", theme: "Old", starts_at: at(-720), ends_at: at(-718), status: "published", kind: "milestone", venue_override: "Test Hall", agenda: [] },
@@ -113,6 +132,43 @@ const SEED: Pick<FakeState, "meetings" | "people" | "meeting_guests" | "guestboo
     { id: W[3], display_name: "Pending Wisher", message: "Not yet", relation: null, status: "pending", created_at: at(-1) },
     { id: W[4], display_name: "Rejected Wisher", message: "No", relation: null, status: "rejected", created_at: at(-0.5) },
     { id: W[5], display_name: "Tie Wisher Two", message: "Same time", relation: "Family or friend", status: "approved", created_at: at(-48) },
+  ],
+  photos: [
+    { id: PH.pub, meeting_id: M.past, storage_path: "public-media/photos/contract-1.jpg", caption: "Stage", alt_text: "A speaker", consent_confirmed: true, published: true, sort_order: 1 },
+    { id: PH.noConsent, meeting_id: M.past, storage_path: "private-media/photos/contract-2.jpg", caption: null, alt_text: null, consent_confirmed: false, published: true, sort_order: 0 },
+    { id: PH.unpublished, meeting_id: M.past, storage_path: "public-media/photos/contract-3.jpg", caption: null, alt_text: null, consent_confirmed: true, published: false, sort_order: 2 },
+    { id: PH.loose, meeting_id: null, storage_path: "public-media/photos/contract-4.jpg", caption: "Group", alt_text: "Members", consent_confirmed: true, published: true, sort_order: 3 },
+  ],
+  awards: [
+    { id: uuid("c5", 1), person_id: P.a, meeting_id: M.past, category: "meeting_award", title: "Best Speaker", awarded_on: "2026-11-01", published: true },
+    { id: uuid("c5", 2), person_id: P.b, meeting_id: M.past, category: "meeting_award", title: "Best Evaluator", awarded_on: "2026-11-02", published: true },
+    { id: uuid("c5", 3), person_id: P.a, meeting_id: M.past, category: "meeting_award", title: "Unpublished Award", awarded_on: "2026-11-03", published: false },
+    { id: uuid("c5", 4), person_id: P.c, meeting_id: null, category: "contest", title: "Contest Winner", awarded_on: "2026-10-04", published: true },
+    { id: uuid("c5", 5), person_id: P.a, meeting_id: M.draft, category: "pathways", title: "Level 1", awarded_on: "2026-09-05", published: true },
+  ],
+  milestones: [
+    { id: uuid("c6", 1), happened_on: "2024-10-01", title: "Chartered", body: "The start", kind: "charter", meeting_id: null, photo_id: PH.pub, published: true },
+    { id: uuid("c6", 2), happened_on: "2026-10-01", title: "Past meeting", body: null, kind: "milestone", meeting_id: M.past, photo_id: PH.noConsent, published: true },
+    { id: uuid("c6", 3), happened_on: "2026-11-01", title: "Draft meeting", body: null, kind: "other", meeting_id: M.draft, photo_id: null, published: true },
+    { id: uuid("c6", 4), happened_on: "2026-12-01", title: "Hidden", body: null, kind: "other", meeting_id: null, photo_id: null, published: false },
+  ],
+  faqs: [
+    { id: uuid("c7", 1), question: "Second?", answer: "Two", sort_order: 2, published: true },
+    { id: uuid("c7", 2), question: "First?", answer: "One", sort_order: 1, published: true },
+    { id: uuid("c7", 3), question: "Draft?", answer: "No", sort_order: 0, published: false },
+  ],
+  officer_terms: [
+    { id: uuid("c8", 1), person_id: P.a, role: "Secretary", term_label: "2025-26", starts_on: "2025-07-01", ends_on: "2026-06-30", sort_order: 4 },
+    { id: uuid("c8", 2), person_id: P.a, role: "President", term_label: "2026-27", starts_on: null, ends_on: null, sort_order: 0 },
+    { id: uuid("c8", 3), person_id: P.b, role: "Vice President Education", term_label: "2026-27", starts_on: null, ends_on: null, sort_order: 1 },
+    { id: uuid("c8", 4), person_id: P.c, role: "Vice President Membership", term_label: "2026-27", starts_on: null, ends_on: null, sort_order: 2 },
+  ],
+  testimonials: [
+    { id: uuid("c9", 1), person_id: P.c, quote: "Third quote", consent: true, published: true, sort_order: 3 },
+    { id: uuid("c9", 2), person_id: P.a, quote: "First quote", consent: true, published: true, sort_order: 1 },
+    { id: uuid("c9", 3), person_id: P.b, quote: "Hidden person", consent: true, published: true, sort_order: 0 },
+    { id: uuid("c9", 4), person_id: P.c, quote: "No consent", consent: false, published: true, sort_order: 2 },
+    { id: uuid("c9", 5), person_id: P.a, quote: "Not published", consent: true, published: false, sort_order: 4 },
   ],
 };
 
@@ -185,6 +241,57 @@ const CELEBRATION = okJson({
     { person_id: P.c, full_name: "Contract Guest C", role_label: "Guest of Honour", bio: null, photo_path: null, phone: "+91 90000 00023", email: null },
     { person_id: P.a, full_name: "Contract Guest A", role_label: "Chief Guest", bio: "Bio A", photo_path: "public-media/people/contract-a.jpg", phone: null, email: "a@example.com" },
   ],
+});
+
+const read = (fn: ReadDoor, arg?: number | null): Call => ({ door: "read", args: { fn, arg } });
+const pastRow = { id: M.past, number: 90, title: "Past Milestone", theme: "Old", starts_at: SEED.meetings[1].starts_at, ends_at: SEED.meetings[1].ends_at, kind: "milestone", venue_override: "Test Hall" };
+const meetingRow = (m: (typeof SEED.meetings)[number]) => ({
+  id: m.id,
+  number: m.number,
+  title: m.title,
+  theme: m.theme,
+  starts_at: m.starts_at,
+  ends_at: m.ends_at,
+  kind: m.kind,
+  venue_override: m.venue_override,
+});
+const PUBLISHED_MEETINGS = okJson([SEED.meetings[0], SEED.meetings[3], SEED.meetings[1]].map(meetingRow));
+
+const AWARDS = okJson([
+  { id: uuid("c5", 1), person_id: P.a, full_name: "Contract Guest A", category: "meeting_award", title: "Best Speaker", awarded_on: "2026-11-01", meeting_number: 90 },
+  { id: uuid("c5", 4), person_id: P.c, full_name: "Contract Guest C", category: "contest", title: "Contest Winner", awarded_on: "2026-10-04", meeting_number: null },
+  { id: uuid("c5", 5), person_id: P.a, full_name: "Contract Guest A", category: "pathways", title: "Level 1", awarded_on: "2026-09-05", meeting_number: null },
+]);
+
+const MILESTONES = okJson([
+  { id: uuid("c6", 1), happened_on: "2024-10-01", title: "Chartered", body: "The start", kind: "charter", meeting_number: null, photo_path: "public-media/photos/contract-1.jpg", photo_alt_text: "A speaker" },
+  { id: uuid("c6", 2), happened_on: "2026-10-01", title: "Past meeting", body: null, kind: "milestone", meeting_number: 90, photo_path: null, photo_alt_text: null },
+  { id: uuid("c6", 3), happened_on: "2026-11-01", title: "Draft meeting", body: null, kind: "other", meeting_number: null, photo_path: null, photo_alt_text: null },
+]);
+
+const FAQS = okJson([
+  { id: uuid("c7", 2), question: "First?", answer: "One", sort_order: 1 },
+  { id: uuid("c7", 1), question: "Second?", answer: "Two", sort_order: 2 },
+]);
+
+const EXCOM = okJson([
+  { term_label: "2026-27", role: "President", sort_order: 0, starts_on: null, ends_on: null, person_id: P.a, full_name: "Contract Guest A", photo_path: "public-media/people/contract-a.jpg", phone: null, email: "a@example.com" },
+  { term_label: "2026-27", role: "Vice President Membership", sort_order: 2, starts_on: null, ends_on: null, person_id: P.c, full_name: "Contract Guest C", photo_path: null, phone: "+91 90000 00023", email: null },
+  { term_label: "2025-26", role: "Secretary", sort_order: 4, starts_on: "2025-07-01", ends_on: "2026-06-30", person_id: P.a, full_name: "Contract Guest A", photo_path: "public-media/people/contract-a.jpg", phone: null, email: "a@example.com" },
+]);
+
+const TESTIMONIALS = okJson([
+  { id: uuid("c9", 2), person_id: P.a, full_name: "Contract Guest A", photo_path: "public-media/people/contract-a.jpg", quote: "First quote", sort_order: 1 },
+  { id: uuid("c9", 1), person_id: P.c, full_name: "Contract Guest C", photo_path: null, quote: "Third quote", sort_order: 3 },
+]);
+
+const photoRow = (p: (typeof SEED.photos)[number], meeting_number: number | null) => ({
+  id: p.id,
+  meeting_number,
+  storage_path: p.storage_path,
+  caption: p.caption,
+  alt_text: p.alt_text,
+  sort_order: p.sort_order,
 });
 
 type Case = { name: string; calls: Call[]; expected: Outcome[] };
@@ -302,6 +409,44 @@ const CASES: Case[] = [
   { name: "guestbook past the end is empty", calls: [book(20, 40)], expected: ["ok:[]"] },
   { name: "a new wish is pending and not listed", calls: [wish("w10"), book(20, 0)], expected: ["ok:uuid", ALL_APPROVED] },
   { name: "celebration: next published milestone, public chief guests only, masked", calls: [{ door: "public_celebration", args: {} }], expected: [CELEBRATION] },
+
+  // Wave 2: the read doors behind /meetings, /journey, /new-to-toastmasters, /wall-of-fame, /testimonials and /excom
+  { name: "meetings: published only, newest first, no agenda or recap", calls: [read("public_meetings")], expected: [PUBLISHED_MEETINGS] },
+  {
+    name: "meeting: one published meeting with agenda and recap",
+    calls: [read("public_meeting", 90)],
+    expected: [okJson([{ ...pastRow, agenda: [], recap: null }])],
+  },
+  { name: "meeting: a draft is not found", calls: [read("public_meeting", 98)], expected: ["ok:[]"] },
+  { name: "meeting: an unknown number is not found", calls: [read("public_meeting", 12345)], expected: ["ok:[]"] },
+  {
+    name: "awards: published awards of public people only; no meeting number for a draft meeting",
+    calls: [read("public_awards")],
+    expected: [AWARDS],
+  },
+  { name: "milestones: published only, oldest first, photo only with consent", calls: [read("public_milestones")], expected: [MILESTONES] },
+  { name: "faqs: published only, in order", calls: [read("public_faqs")], expected: [FAQS] },
+  {
+    name: "excom: public people only, newest term first, phone, email and photo only with their switches",
+    calls: [read("public_excom")],
+    expected: [EXCOM],
+  },
+  {
+    name: "testimonials: consented and published quotes of public people only, in order",
+    calls: [read("public_testimonials")],
+    expected: [TESTIMONIALS],
+  },
+  {
+    name: "photos for a meeting: consented, published, public-media only",
+    calls: [read("public_photos", 90)],
+    expected: [okJson([photoRow(SEED.photos[0], 90)])],
+  },
+  {
+    name: "photos: all public photos in order",
+    calls: [read("public_photos", null)],
+    expected: [okJson([photoRow(SEED.photos[0], 90), photoRow(SEED.photos[3], null)])],
+  },
+  { name: "photos for a meeting with none", calls: [read("public_photos", 100)], expected: ["ok:[]"] },
 ];
 
 // The fake -----------------------------------------------------------------
@@ -337,10 +482,35 @@ async function runFake(backend: DoorsBackend, call: Call): Promise<Outcome> {
         return okJson(await backend.publicGuestbook(call.args.p_limit, call.args.p_offset));
       case "public_celebration":
         return okJson(await backend.publicCelebration());
+      case "read":
+        return okJson(await runFakeRead(backend, call.args.fn, call.args.arg ?? null));
     }
   } catch (error) {
     if (error instanceof DoorError) return [error.code, error.reason, error.detail].filter(Boolean).join(" ");
     throw error;
+  }
+}
+
+async function runFakeRead(backend: DoorsBackend, fn: ReadDoor, arg: number | null): Promise<unknown> {
+  switch (fn) {
+    case "public_meetings":
+      return backend.publicMeetings();
+    case "public_meeting": {
+      const row = await backend.publicMeeting(arg ?? 0);
+      return row ? [row] : [];
+    }
+    case "public_awards":
+      return backend.publicAwards();
+    case "public_milestones":
+      return backend.publicMilestones();
+    case "public_faqs":
+      return backend.publicFaqs();
+    case "public_excom":
+      return backend.publicExcom();
+    case "public_testimonials":
+      return backend.publicTestimonials();
+    case "public_photos":
+      return backend.publicPhotos(arg);
   }
 }
 
@@ -411,6 +581,10 @@ function sqlFor(call: Call, tag: string): string {
         as g(id, display_name, message, relation, created_at, ord))`);
   } else if (call.door === "public_celebration") {
     body = report("coalesce(public.public_celebration()::text, 'null')");
+  } else if (call.door === "read") {
+    const arg = call.args.fn === "public_meeting" || call.args.fn === "public_photos" ? (call.args.arg ?? "null") : "";
+    body = report(`(select coalesce(jsonb_agg(to_jsonb(g) - 'ordinality' order by g.ordinality), '[]'::jsonb)::text
+      from public.${call.args.fn}(${arg}) with ordinality as g)`);
   } else {
     const args = Object.entries(call.args).map(([k, v]) => `${k} => ${lit(v, k)}`).join(", ");
     const expr = call.door === "mark_alert_status" ? `public.${call.door}(${args})::text` : `case when public.${call.door}(${args}) is not null then 'uuid' end`;
@@ -435,6 +609,12 @@ function seedSql(): string {
     rows("people", SEED.people),
     rows("meeting_guests", SEED.meeting_guests),
     rows("guestbook_entries", SEED.guestbook_entries),
+    rows("photos", SEED.photos),
+    rows("awards", SEED.awards),
+    rows("milestones", SEED.milestones),
+    rows("faqs", SEED.faqs),
+    rows("officer_terms", SEED.officer_terms),
+    rows("testimonials", SEED.testimonials),
   ].join("\n");
 }
 

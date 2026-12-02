@@ -7,7 +7,17 @@ import { getFormsRuntime } from "./runtime";
 
 export type PublicReader = Pick<
   DoorsBackend,
-  "publicGuestbook" | "publicCelebration" | "publicSettings" | "publicMeetings" | "publicTestimonials"
+  | "publicGuestbook"
+  | "publicCelebration"
+  | "publicSettings"
+  | "publicMeetings"
+  | "publicTestimonials"
+  | "publicMeeting"
+  | "publicAwards"
+  | "publicMilestones"
+  | "publicFaqs"
+  | "publicExcom"
+  | "publicPhotos"
 >;
 
 /**

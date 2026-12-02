@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { FakeGuestbookRow, FakeState } from "../src/lib/forms/backend/fake";
+import { clubSeedState } from "./club-seed";
 
 /**
  * Test-only rows for the fake database (invented names, no real data).
@@ -63,6 +64,8 @@ export const TEST_SALT = "test-salt-not-real";
 export function seedState(): Partial<FakeState> {
   const busy = createHmac("sha256", TEST_SALT).update(BUSY_IP).digest("hex");
   return {
+    // meetings, people, awards, testimonials and officers for the club pages (e2e/club-seed.ts)
+    ...clubSeedState(),
     guestbook_entries: [
       ...APPROVED,
       { id: id(90), display_name: PENDING_WISH.name, message: PENDING_WISH.message, relation: null, status: "pending", created_at: "2026-12-01T10:00:00.000Z" },

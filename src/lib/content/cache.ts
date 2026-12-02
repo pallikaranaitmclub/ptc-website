@@ -10,6 +10,11 @@ export const CONTENT_TAGS = {
   testimonials: "content-testimonials",
   /** Chief guests and anything else built from people (consent switches). */
   people: "content-people",
+  awards: "content-awards",
+  milestones: "content-milestones",
+  faqs: "content-faqs",
+  excom: "content-excom",
+  photos: "content-photos",
 } as const;
 
 export type ContentTag = (typeof CONTENT_TAGS)[keyof typeof CONTENT_TAGS];

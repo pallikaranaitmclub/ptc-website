@@ -140,3 +140,63 @@ export type WishPage = {
   wishes: Wish[];
   hasMore: boolean;
 };
+
+/** One part of a meeting's agenda as the read door returns it. Empty strings mean "not given". */
+export type MeetingAgendaRow = { time: string; item: string; who: string };
+
+/** One published meeting with what its recap page shows. */
+export type MeetingDetail = Meeting & {
+  title: string;
+  /** null means the usual venue from the site settings. */
+  venueOverride: string | null;
+  agenda: MeetingAgendaRow[];
+  /** Plain text with line breaks; never HTML. */
+  recap: string | null;
+};
+
+export type AwardCategory = "meeting_award" | "contest" | "pathways";
+
+/** A published award of a person who agreed to be shown. */
+export type Award = {
+  id: string;
+  personName: string;
+  category: AwardCategory;
+  title: string;
+  /** Calendar date, YYYY-MM-DD. */
+  awardedOn: string;
+  /** Only when the meeting is published. */
+  meetingNumber: number | null;
+};
+
+/** One entry of the club's journey. */
+export type Milestone = {
+  id: string;
+  /** Calendar date in India, YYYY-MM-DD. */
+  date: string;
+  title: string;
+  body: string | null;
+  /** charter, contest, milestone or other. */
+  kind: string;
+  meetingNumber: number | null;
+};
+
+export type Faq = {
+  id: string;
+  question: string;
+  /** null while the answer is not written yet (a placeholder). */
+  answer: string | null;
+  isPlaceholder: boolean;
+};
+
+/** One officer of a term, already masked by the read door. */
+export type Officer = {
+  role: string;
+  name: string;
+  /** "<bucket>/<file>" in public-media, only with photo consent. */
+  photoPath: string | null;
+  phone: string | null;
+  email: string | null;
+  sortOrder: number;
+};
+
+export type OfficerTerm = { termLabel: string; officers: Officer[] };

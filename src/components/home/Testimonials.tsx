@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Section } from "@/components/ui/Section";
 import type { HomeData } from "./load";
 
@@ -27,6 +28,13 @@ export function Testimonials({ data }: { data: HomeData }) {
           </li>
         ))}
       </ul>
+      {!testimonials.isPlaceholder && (
+        <p className="mt-8">
+          <Link href="/testimonials" className="inline-flex min-h-11 items-center font-semibold text-loyal-blue underline underline-offset-4 hover:no-underline">
+            Read more from our members
+          </Link>
+        </p>
+      )}
     </Section>
   );
 }

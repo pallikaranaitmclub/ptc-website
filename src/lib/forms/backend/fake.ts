@@ -4,6 +4,13 @@ import type { MailMessage, MailTransport } from "../mail";
 import { indiaDate } from "../visit-dates";
 import {
   DoorError,
+  type AwardCategory,
+  type AwardDoorRow,
+  type ExcomDoorRow,
+  type FaqDoorRow,
+  type MeetingDetailDoorRow,
+  type MilestoneDoorRow,
+  type PhotoDoorRow,
   type CelebrationJson,
   type MeetingDoorRow,
   type SettingDoorRow,
@@ -120,6 +127,53 @@ export type FakeTestimonialRow = {
   sort_order: number;
 };
 
+export type FakeAwardRow = {
+  id: string;
+  person_id: string;
+  meeting_id: string | null;
+  category: AwardCategory;
+  title: string;
+  /** YYYY-MM-DD */
+  awarded_on: string;
+  published: boolean;
+};
+
+export type FakeMilestoneRow = {
+  id: string;
+  /** YYYY-MM-DD */
+  happened_on: string;
+  title: string;
+  body: string | null;
+  kind: string;
+  meeting_id: string | null;
+  photo_id: string | null;
+  published: boolean;
+};
+
+export type FakeFaqRow = { id: string; question: string; answer: string; sort_order: number; published: boolean };
+
+export type FakeOfficerRow = {
+  id: string;
+  person_id: string;
+  role: string;
+  /** e.g. 2026-27 */
+  term_label: string;
+  starts_on: string | null;
+  ends_on: string | null;
+  sort_order: number;
+};
+
+export type FakePhotoRow = {
+  id: string;
+  meeting_id: string | null;
+  storage_path: string;
+  caption: string | null;
+  alt_text: string | null;
+  consent_confirmed: boolean;
+  published: boolean;
+  sort_order: number;
+};
+
 /** public.audit_log: column names only, never values. */
 export type FakeAuditRow = {
   actor: string | null;
@@ -143,6 +197,11 @@ export type FakeState = {
   site_settings: FakeSettingRow[];
   admin_users: FakeAdminRow[];
   testimonials: FakeTestimonialRow[];
+  awards: FakeAwardRow[];
+  milestones: FakeMilestoneRow[];
+  faqs: FakeFaqRow[];
+  officer_terms: FakeOfficerRow[];
+  photos: FakePhotoRow[];
   audit_log: FakeAuditRow[];
 };
 
@@ -160,6 +219,11 @@ export function emptyFakeState(): FakeState {
     site_settings: [],
     admin_users: [],
     testimonials: [],
+    awards: [],
+    milestones: [],
+    faqs: [],
+    officer_terms: [],
+    photos: [],
     audit_log: [],
   };
 }
@@ -438,6 +502,131 @@ export class FakeFormsBackend implements DoorsBackend {
       }));
   }
 
+  /** As public_meeting(p_number): one published meeting with agenda and recap, else nothing. */
+  async publicMeeting(number: number): Promise<MeetingDetailDoorRow | null> {
+    const m = this.store.state.meetings.find((x) => x.status === "published" && x.number === number);
+    if (!m) return null;
+    return {
+      id: m.id,
+      number: m.number,
+      title: m.title,
+      theme: m.theme,
+      starts_at: m.starts_at,
+      ends_at: m.ends_at,
+      kind: m.kind,
+      venue_override: m.venue_override,
+      agenda: structuredClone(m.agenda),
+      recap: m.recap ?? null,
+    };
+  }
+
+  /** The person when public (consent_profile), as the doors' join does. */
+  private publicPerson(id: string): FakePersonRow | undefined {
+    return this.store.state.people.find((p) => p.id === id && p.consent_profile);
+  }
+
+  private publishedMeetingNumber(id: string | null): number | null {
+    if (id === null) return null;
+    return this.store.state.meetings.find((m) => m.id === id && m.status === "published")?.number ?? null;
+  }
+
+  /** As public_awards(): published awards of public people, newest first; the meeting number only for a published meeting. */
+  async publicAwards(): Promise<AwardDoorRow[]> {
+    return this.store.state.awards
+      .filter((a) => a.published)
+      .flatMap((a) => {
+        const p = this.publicPerson(a.person_id);
+        return p ? [{ a, p }] : [];
+      })
+      .sort((x, y) => (x.a.awarded_on < y.a.awarded_on ? 1 : x.a.awarded_on > y.a.awarded_on ? -1 : byText(x.a.title, y.a.title)))
+      .map(({ a, p }) => ({
+        id: a.id,
+        person_id: p.id,
+        full_name: p.full_name,
+        category: a.category,
+        title: a.title,
+        awarded_on: a.awarded_on,
+        meeting_number: this.publishedMeetingNumber(a.meeting_id),
+      }));
+  }
+
+  private publicPhoto(id: string | null): FakePhotoRow | undefined {
+    if (id === null) return undefined;
+    return this.store.state.photos.find((ph) => ph.id === id && ph.consent_confirmed && ph.published && ph.storage_path.startsWith("public-media/"));
+  }
+
+  /** As public_milestones(): published milestones, oldest first; a photo only when consented and published. */
+  async publicMilestones(): Promise<MilestoneDoorRow[]> {
+    return this.store.state.milestones
+      .filter((m) => m.published)
+      .sort((a, b) => (a.happened_on < b.happened_on ? -1 : a.happened_on > b.happened_on ? 1 : byText(a.title, b.title)))
+      .map((m) => {
+        const photo = this.publicPhoto(m.photo_id);
+        return {
+          id: m.id,
+          happened_on: m.happened_on,
+          title: m.title,
+          body: m.body,
+          kind: m.kind,
+          meeting_number: this.publishedMeetingNumber(m.meeting_id),
+          photo_path: photo?.storage_path ?? null,
+          photo_alt_text: photo?.alt_text ?? null,
+        };
+      });
+  }
+
+  /** As public_faqs(): published questions by sort_order. */
+  async publicFaqs(): Promise<FaqDoorRow[]> {
+    return this.store.state.faqs
+      .filter((f) => f.published)
+      .sort((a, b) => a.sort_order - b.sort_order)
+      .map((f) => ({ id: f.id, question: f.question, answer: f.answer, sort_order: f.sort_order }));
+  }
+
+  /** As public_excom(): terms of public people, newest term first, then sort_order and role; masked by consent. */
+  async publicExcom(): Promise<ExcomDoorRow[]> {
+    return this.store.state.officer_terms
+      .flatMap((t) => {
+        const p = this.publicPerson(t.person_id);
+        return p ? [{ t, p }] : [];
+      })
+      .sort((x, y) => byText(y.t.term_label, x.t.term_label) || x.t.sort_order - y.t.sort_order || byText(x.t.role, y.t.role))
+      .map(({ t, p }) => ({
+        term_label: t.term_label,
+        role: t.role,
+        sort_order: t.sort_order,
+        starts_on: t.starts_on,
+        ends_on: t.ends_on,
+        person_id: p.id,
+        full_name: p.full_name,
+        photo_path: p.consent_photo && p.photo_path?.startsWith("public-media/") ? p.photo_path : null,
+        phone: p.consent_phone ? p.phone : null,
+        email: p.consent_email ? p.email : null,
+      }));
+  }
+
+  /** As public_photos(p_meeting_number): consented, published photos in public-media, of published meetings or none. */
+  async publicPhotos(meetingNumber: number | null): Promise<PhotoDoorRow[]> {
+    const { meetings } = this.store.state;
+    return this.store.state.photos
+      .filter((ph) => ph.consent_confirmed && ph.published && ph.storage_path.startsWith("public-media/"))
+      .flatMap((ph) => {
+        const m = ph.meeting_id === null ? null : meetings.find((x) => x.id === ph.meeting_id);
+        if (ph.meeting_id !== null && m?.status !== "published") return [];
+        if (meetingNumber !== null && m?.number !== meetingNumber) return [];
+        return [{ ph, number: m?.number ?? null }];
+      })
+      .sort((a, b) => a.ph.sort_order - b.ph.sort_order)
+      .map(({ ph, number }) => ({
+        id: ph.id,
+        meeting_number: number,
+        storage_path: ph.storage_path,
+        caption: ph.caption,
+        alt_text: ph.alt_text,
+        sort_order: ph.sort_order,
+      }));
+  }
+
   async publicCelebration(): Promise<CelebrationJson | null> {
     const now = this.now().getTime();
     const ends = (m: FakeMeetingRow) => Date.parse(m.ends_at ?? m.starts_at);
@@ -480,6 +669,10 @@ export class FakeFormsBackend implements DoorsBackend {
       chief_guests: guests,
     };
   }
+}
+
+function byText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 /** Records alert emails in the fake store. `fail` makes every send throw. */

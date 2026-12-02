@@ -23,6 +23,10 @@ export const SEED_WISHES = {
   toUndo: { name: "Undo Me Test", message: "Many happy returns to the club." },
 };
 export const SEED_PERSON = { name: "Private Person Test", phone: "+91 90000 00033" };
+/** Wave 2: a person who agreed to be shown, a past meeting, and one row of each club table (for the edit screens). */
+export const SEED_SHOWN = { id: id(41), name: "Shown Admin Test" };
+export const SEED_PAST_MEETING = { id: id(50), number: 103 };
+export const SEED_CLUB_IDS = { award: id(51), milestone: id(52), faq: id(53), testimonial: id(54), officer: id(55) };
 
 export function adminSeedState(): Partial<FakeState> {
   return {
@@ -88,7 +92,44 @@ export function adminSeedState(): Partial<FakeState> {
         consent_email: false,
         kind: "member",
       },
+      {
+        id: SEED_SHOWN.id,
+        full_name: SEED_SHOWN.name,
+        bio: null,
+        photo_path: null,
+        phone: "+91 90000 00034",
+        email: null,
+        consent_profile: true,
+        consent_photo: false,
+        consent_phone: false,
+        consent_email: false,
+        kind: "member",
+      },
     ],
+    meetings: [
+      {
+        id: SEED_PAST_MEETING.id,
+        number: SEED_PAST_MEETING.number,
+        title: `Meeting #${SEED_PAST_MEETING.number}`,
+        theme: "Test Theme Gratitude",
+        starts_at: "2026-11-29T10:30:00.000Z",
+        ends_at: "2026-11-29T12:30:00.000Z",
+        status: "published",
+        kind: "regular",
+        venue_override: null,
+        agenda: [],
+        recap: null,
+      },
+    ],
+    awards: [
+      { id: SEED_CLUB_IDS.award, person_id: SEED_SHOWN.id, meeting_id: null, category: "pathways", title: "Seed Pathways Test", awarded_on: "2026-10-04", published: false },
+    ],
+    milestones: [
+      { id: SEED_CLUB_IDS.milestone, happened_on: "2024-10-01", title: "Seed Milestone Test", body: null, kind: "charter", meeting_id: null, photo_id: null, published: false },
+    ],
+    faqs: [{ id: SEED_CLUB_IDS.faq, question: "Seed draft question?", answer: "Seed draft answer.", sort_order: 0, published: false }],
+    testimonials: [{ id: SEED_CLUB_IDS.testimonial, person_id: SEED_SHOWN.id, quote: "Seed quote without consent.", consent: false, published: true, sort_order: 0 }],
+    officer_terms: [{ id: SEED_CLUB_IDS.officer, person_id: id(40), role: "Treasurer", term_label: "2026-27", starts_on: null, ends_on: null, sort_order: 5 }],
   };
 }
 

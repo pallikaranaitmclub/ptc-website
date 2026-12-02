@@ -126,6 +126,67 @@ export type TestimonialDoorRow = {
   sort_order: number;
 };
 
+/** One row of public_meeting(p_number): one published meeting with its agenda and recap. */
+export type MeetingDetailDoorRow = MeetingDoorRow & {
+  /** As stored: an array of { time, item, who } objects (who is free text the admin typed). */
+  agenda: unknown;
+  recap: string | null;
+};
+
+export type AwardCategory = "meeting_award" | "contest" | "pathways";
+
+/** One row of public_awards(): published awards of public people. meeting_number is null unless the meeting is published. */
+export type AwardDoorRow = {
+  id: string;
+  person_id: string;
+  full_name: string;
+  category: AwardCategory;
+  title: string;
+  /** YYYY-MM-DD */
+  awarded_on: string;
+  meeting_number: number | null;
+};
+
+/** One row of public_milestones(): published milestones, oldest first. */
+export type MilestoneDoorRow = {
+  id: string;
+  /** YYYY-MM-DD */
+  happened_on: string;
+  title: string;
+  body: string | null;
+  kind: string;
+  meeting_number: number | null;
+  photo_path: string | null;
+  photo_alt_text: string | null;
+};
+
+/** One row of public_faqs(): published questions in their order. */
+export type FaqDoorRow = { id: string; question: string; answer: string; sort_order: number };
+
+/** One row of public_excom(): officer terms of public people, newest term first, masked by consent. */
+export type ExcomDoorRow = {
+  term_label: string;
+  role: string;
+  sort_order: number;
+  starts_on: string | null;
+  ends_on: string | null;
+  person_id: string;
+  full_name: string;
+  photo_path: string | null;
+  phone: string | null;
+  email: string | null;
+};
+
+/** One row of public_photos(p_meeting_number): consented, published photos in public-media. */
+export type PhotoDoorRow = {
+  id: string;
+  meeting_number: number | null;
+  storage_path: string;
+  caption: string | null;
+  alt_text: string | null;
+  sort_order: number;
+};
+
 /** Every door the site calls: the form doors above plus the celebration and guestbook doors. */
 export interface DoorsBackend extends FormsBackend {
   /** Returns the new RSVP id. Throws DoorError, including PT400 rsvp_closed. */
@@ -138,6 +199,14 @@ export interface DoorsBackend extends FormsBackend {
   publicSettings(): Promise<SettingDoorRow[]>;
   publicMeetings(): Promise<MeetingDoorRow[]>;
   publicTestimonials(): Promise<TestimonialDoorRow[]>;
+  /** null for an unknown or draft meeting. */
+  publicMeeting(number: number): Promise<MeetingDetailDoorRow | null>;
+  publicAwards(): Promise<AwardDoorRow[]>;
+  publicMilestones(): Promise<MilestoneDoorRow[]>;
+  publicFaqs(): Promise<FaqDoorRow[]>;
+  publicExcom(): Promise<ExcomDoorRow[]>;
+  /** All public photos, or those of one published meeting. */
+  publicPhotos(meetingNumber: number | null): Promise<PhotoDoorRow[]>;
 }
 
 /** PT403 gate, PT400 input, PT429 rate limit; UNKNOWN for anything else (network, PostgREST). */
