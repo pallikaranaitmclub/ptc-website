@@ -66,6 +66,13 @@ admin's own session, so the database rules (RLS with `is_admin()`) decide. The s
 there is no public sign-up: the owner invites admins in Supabase (Authentication, Users, Invite user) and adds the
 first admin as `docs/database.md` describes. After that, admins add each other by email on the Team screen.
 
+- Gallery and newsletter files: the browser makes photos and covers smaller (`src/lib/media/resize.ts`), asks the server for
+  a signed upload URL into `private-media` (made with the admin's session) and sends the file straight to Supabase Storage
+  (`src/components/admin/upload.ts`), so large PDFs never pass through the website's server. Publishing then moves files
+  to `public-media` in the order `docs/database.md` ("Storage") gives. Public images come only from `public-media` through
+  `next/image` (`images.remotePatterns` is built from `NEXT_PUBLIC_SUPABASE_URL`); optimized images and public files are
+  cached for at most 5 minutes, so a photo whose consent is withdrawn stops showing within that time. With the fake backend
+  the files live in the fake store and are served under `/fake-media` (404 with the real database).
 - `src/proxy.ts` refreshes the session, sends signed-out visitors to `/admin/login`, and marks admin responses
   `no-store` and `noindex`. Every admin page and Server Action checks the session and `is_admin()` again on the server.
 - `src/lib/admin/`: the data layer (`types.ts`) with two implementations, `supabase-data.ts` (the admin's session) and

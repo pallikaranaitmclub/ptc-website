@@ -107,6 +107,17 @@ describe("journeyEntries (P3, W5)", () => {
     expect(seed[0]).toMatchObject({ date: "2024-10-01", title: "Club chartered" });
     expect(seed.at(-1)).toMatchObject({ date: "2026-12-13", href: "/100" });
   });
+
+  it("R1 the seed states only approved facts: #67 is the club contests, #92 has no confirmed date", async () => {
+    reader.current = null;
+    const seed = journeyEntries(await getMilestones(), [], 100);
+    expect(seed.map((m) => [m.meetingNumber, m.title, m.date, m.isPlaceholder ?? false])).toEqual([
+      [null, "Club chartered", "2024-10-01", false],
+      [67, "Club contests", "2026-02-22", false],
+      [92, "Club Evaluation contest", null, true],
+      [100, "100th Milestone Meeting", "2026-12-13", false],
+    ]);
+  });
 });
 
 describe("awards filter (P5, W4)", () => {

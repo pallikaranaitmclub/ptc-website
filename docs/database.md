@@ -47,14 +47,16 @@ Buckets: `public-media` (anyone with the URL can fetch a file) and `private-medi
 
 Paths in the tables are written as `<bucket>/<file>`, for example `public-media/photos/150-stage.jpg`. A path must not start with `/`, contain `..`, a backslash or an empty part (`//`).
 
-A file may go into `public-media` only while a row points at exactly that path: a person with `consent_profile` and `consent_photo` on, a photo with `consent_confirmed` on, or a newsletter (`pdf_path` or `cover_path`). Anything else goes to `private-media`.
+A file may go into `public-media` only while a row points at exactly that path: a person with `consent_profile` and `consent_photo` on, a photo with `consent_confirmed` on, or a published newsletter (`pdf_path` or `cover_path`). Anything else goes to `private-media`. A draft newsletter cannot point at `public-media` at all (`newsletters_public_needs_published`, migration `20261202090700_newsletter_files.sql`, a club decision: draft PDFs stay private).
 
 Order for the admin app:
 
 1. To publish: first save the row with consent on and the path `public-media/<file>`, then upload the file to that name (or move it there from `private-media`).
 2. To withdraw: first move the file to `private-media` (or delete it), then remove consent, change the path or delete the row.
 
-While the file is still in `public-media`, step 2 is refused with `PT409` `move_or_delete_public_file_first`. Show: "Move or delete the public file first." Edits that keep the path and consent (caption, bio, published) always work.
+While the file is still in `public-media`, step 2 is refused with `PT409` `move_or_delete_public_file_first`. Show: "Move or delete the public file first." Edits that keep the path and consent (caption, bio, published) always work. For newsletters the same guard also watches `published`: an issue cannot be unpublished, change `pdf_path` or `cover_path`, or be deleted while a public file it points at exists.
+
+The admin app (`src/lib/admin/media-flows.ts`) always uploads to `private-media` first, with a signed upload URL made with the admin's session (the insert policy is checked then; the URL works for 2 hours). Making a photo or issue public then moves the file with the admin's session (the update policy is checked). A photo is set to not published before its file moves back, so no page lists a file in the middle of a move. Files are named `photos/<meeting>/<random>.webp|jpg` and `newsletters/<issue>/<random>[-cover].pdf|webp|jpg`; a new upload never reuses a name.
 
 ## Access in one paragraph
 

@@ -181,13 +181,21 @@ export async function getMilestones(): Promise<Milestone[]> {
 
 export type JourneyEntry = Milestone & { href: string | null; linkLabel: string | null };
 
+/** Oldest first. A milestone without a confirmed date sits by its meeting number among the others. */
+function byDateThenMeeting(a: Milestone, b: Milestone): number {
+  if (a.date !== null && b.date !== null) return a.date < b.date ? -1 : a.date > b.date ? 1 : 0;
+  if (a.meetingNumber !== null && b.meetingNumber !== null) return a.meetingNumber - b.meetingNumber;
+  if (a.date === b.date) return 0;
+  return a.date === null ? 1 : -1;
+}
+
 /**
  * Adds a link to each milestone: /100 for the 100th Milestone Meeting, the
  * recap page for a published meeting, otherwise none.
  */
 export function journeyEntries(list: readonly Milestone[], publishedNumbers: readonly number[], celebrationNumber: number): JourneyEntry[] {
   return [...list]
-    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
+    .sort(byDateThenMeeting)
     .map((m) => {
       if (m.meetingNumber !== null && m.meetingNumber === celebrationNumber) {
         return { ...m, href: "/100", linkLabel: "See the 100th Milestone Meeting page" };

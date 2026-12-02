@@ -56,7 +56,7 @@ export default async function JourneyPage() {
         ) : (
           <ol className="mt-10 max-w-3xl border-l-2 border-loyal-blue" aria-label="Club milestones, oldest first">
             {entries.map((e) => {
-              const ahead = e.date > today;
+              const ahead = e.date !== null && e.date > today;
               return (
                 <li key={e.id} className="relative pb-10 pl-8 last:pb-0">
                   <span
@@ -64,7 +64,11 @@ export default async function JourneyPage() {
                     className={`absolute top-1.5 -left-[9px] size-4 rounded-full border-2 border-white ${e.kind === "milestone" ? "bg-true-maroon" : "bg-loyal-blue"}`}
                   />
                   <p className="font-heading text-small font-semibold text-true-maroon">
-                    <time dateTime={e.date}>{formatCalendarDate(e.date, "dayMonthYear")}</time>
+                    {e.date === null || e.isPlaceholder ? (
+                      <span data-placeholder="date">Date to be confirmed</span>
+                    ) : (
+                      <time dateTime={e.date}>{formatCalendarDate(e.date, "dayMonthYear")}</time>
+                    )}
                     {KIND_LABEL[e.kind] && <span className="text-ink-soft"> · {KIND_LABEL[e.kind]}</span>}
                     {ahead && (
                       <span className="ml-2 inline-block rounded-button bg-happy-yellow px-2 text-loyal-blue">Coming up</span>

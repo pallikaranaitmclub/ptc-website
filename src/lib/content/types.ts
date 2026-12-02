@@ -171,8 +171,10 @@ export type Award = {
 /** One entry of the club's journey. */
 export type Milestone = {
   id: string;
-  /** Calendar date in India, YYYY-MM-DD. */
-  date: string;
+  /** Calendar date in India, YYYY-MM-DD; null while the date is not confirmed (seed only). */
+  date: string | null;
+  /** The date is not confirmed yet: the page shows "Date to be confirmed". */
+  isPlaceholder?: boolean;
   title: string;
   body: string | null;
   /** charter, contest, milestone or other. */

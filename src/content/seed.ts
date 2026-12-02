@@ -128,14 +128,16 @@ export const milestones: Milestone[] = [
   {
     id: "seed-contest-67",
     date: "2026-02-22",
-    title: "Club International Speech and Table Topics contest",
+    title: "Club contests",
     body: "Held at Meeting #67.",
     kind: "contest",
     meetingNumber: 67,
   },
   {
+    // The date is not approved yet: shown as "Date to be confirmed".
     id: "seed-contest-92",
-    date: "2026-08-30",
+    date: null,
+    isPlaceholder: true,
     title: "Club Evaluation contest",
     body: "Held during Meeting #92.",
     kind: "contest",

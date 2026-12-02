@@ -6,8 +6,7 @@ A short guide to the club website's admin pages. Screenshots will be added later
 2. Enter your email and password. Wait a moment for the spam check under the form, then tap **Sign in**.
 3. Forgot your password, or want a new one? Tap **Forgot your password?**, enter your email, and open the link we send
    you on the same device within 15 minutes. The link is the only way to choose a new password.
-4. The admin pages have their own menu. On a phone, tap **Admin menu** to see it. **View website** opens the public site.
-5. Tap **Sign out** in the admin menu when you finish, especially on a shared computer.
+4. On a phone, tap **Admin menu** for the admin pages. Tap **Sign out** there when you finish, especially on a shared computer.
 
 ## Add a meeting and publish it
 1. On the Dashboard, tap **Add a meeting**. The meeting number is already filled in.
@@ -25,8 +24,7 @@ A short guide to the club website's admin pages. Screenshots will be added later
 4. Approved wishes show on the guestbook page within a minute.
 
 ## Guests, RSVPs and messages
-1. **Guests and RSVPs** lists guest sign-ups and RSVPs. Tap **Call** or **WhatsApp**, then **Mark as followed up**.
-2. **Messages** works the same way: reply by email or WhatsApp, then tap **Mark as answered**.
+1. **Guests and RSVPs**: tap **Call** or **WhatsApp**, then **Mark as followed up**. **Messages** works the same way.
 
 ## Club pages (each save shows on the website at once)
 - **Awards**: every award for the Wall of Fame, with a filter; add contest and Pathways awards here.
@@ -34,6 +32,8 @@ A short guide to the club website's admin pages. Screenshots will be added later
 - **FAQs**: questions for New to Toastmasters; **Move up** and **Move down** set the order.
 - **Testimonials**: a member's own words. Turn on **They said yes to this quote** only after they agree.
 - **ExCom**: officers for each term (like 2026-27). Phone, email and photo follow the People switches.
+- **Gallery**: pick the meeting, tap **Choose photos**. A photo stays private until you describe it, tick consent and turn on **Publish**.
+- **Newsletters**: add an issue with its PDF (up to 10 MB) and an optional cover. The PDF stays private until **Published** is on.
 - **Show on the website** off keeps an item as a draft. **Delete this ...** asks once more before deleting.
 
 ## People and consent

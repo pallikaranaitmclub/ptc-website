@@ -1,4 +1,5 @@
-import type { FakeState } from "../src/lib/forms/backend/fake";
+import type { FakeState, FakeStorageObject } from "../src/lib/forms/backend/fake";
+import { makePdf, makePng } from "./image-fixtures";
 
 /**
  * Rows for the Wave 2 club pages (meetings, recaps, wall of fame, ExCom,
@@ -41,7 +42,68 @@ export const RECAP = {
 const meetingId = (n: number) => id(1000 + n);
 const sunday = (n: number) => new Date(Date.UTC(2025, 5, 1, 10, 30) + (n - PAST_FIRST) * 7 * 86_400_000);
 
-export function clubSeedState(): Pick<FakeState, "meetings" | "people" | "awards" | "testimonials" | "officer_terms"> {
+/** Gallery: meeting #64 has public photos (generated pictures, invented captions); #65 has none. */
+export const ALBUM_NUMBER = 64;
+export const GALLERY_PHOTOS = Array.from({ length: 8 }, (_, i) => ({
+  id: id(300 + i),
+  name: `photos/${ALBUM_NUMBER}/e2e0000${i}-seed.png`,
+  alt: `Test photo ${i + 1}: coloured bands`,
+  caption: i % 2 === 0 ? `Test caption ${i + 1}` : null,
+}));
+/** Must never appear: no consent (private file), and a consented photo that is not published. */
+export const HIDDEN_PHOTO = { id: id(320), name: `photos/${ALBUM_NUMBER}/e2e00020-private.png`, alt: "Hidden test photo without consent" };
+export const UNPUBLISHED_PHOTO = { id: id(321), name: `photos/${ALBUM_NUMBER}/e2e00021-unpub.png`, alt: "Unpublished test photo" };
+export const ISSUES = {
+  published: { id: id(330), number: 2, title: "Test Pulse issue two", pdf: "newsletters/2/e2e00030.pdf", cover: "newsletters/2/e2e00030-cover.png" },
+  draft: { id: id(331), number: 3, title: "Draft Pulse issue three", pdf: "newsletters/3/e2e00031.pdf" },
+};
+
+const PALETTE: [number, number, number][][] = [
+  [[0, 65, 101], [242, 223, 116], [119, 36, 50]],
+  [[119, 36, 50], [245, 245, 245], [0, 65, 101]],
+  [[0, 96, 148], [169, 178, 177], [242, 223, 116]],
+  [[82, 96, 109], [0, 65, 101], [245, 245, 245]],
+];
+
+function stored(bucket: "public-media" | "private-media", name: string, data: Buffer, type: string): FakeStorageObject {
+  return { bucket_id: bucket, name, content_type: type, size: data.length, data: data.toString("base64"), cache_control: "max-age=300", created_at: "2025-11-10T10:00:00.000Z" };
+}
+
+export function gallerySeedState(): Pick<FakeState, "photos" | "newsletters" | "storage_objects"> {
+  const meetingIdOf = meetingId(ALBUM_NUMBER);
+  const png = (i: number) => makePng(1200, 900, PALETTE[i % PALETTE.length]);
+  return {
+    photos: [
+      ...GALLERY_PHOTOS.map((p, i) => ({
+        id: p.id,
+        meeting_id: meetingIdOf,
+        storage_path: `public-media/${p.name}`,
+        caption: p.caption,
+        alt_text: p.alt,
+        consent_confirmed: true,
+        published: true,
+        sort_order: i,
+        created_at: "2025-11-10T10:00:00.000Z",
+      })),
+      { id: HIDDEN_PHOTO.id, meeting_id: meetingIdOf, storage_path: `private-media/${HIDDEN_PHOTO.name}`, caption: null, alt_text: HIDDEN_PHOTO.alt, consent_confirmed: false, published: true, sort_order: 20 },
+      { id: UNPUBLISHED_PHOTO.id, meeting_id: meetingIdOf, storage_path: `private-media/${UNPUBLISHED_PHOTO.name}`, caption: null, alt_text: UNPUBLISHED_PHOTO.alt, consent_confirmed: true, published: false, sort_order: 21 },
+    ],
+    newsletters: [
+      { id: ISSUES.published.id, issue_number: 2, title: ISSUES.published.title, published_on: "2026-10-01", pdf_path: `public-media/${ISSUES.published.pdf}`, cover_path: `public-media/${ISSUES.published.cover}`, published: true },
+      { id: ISSUES.draft.id, issue_number: 3, title: ISSUES.draft.title, published_on: "2026-11-01", pdf_path: `private-media/${ISSUES.draft.pdf}`, cover_path: null, published: false },
+    ],
+    storage_objects: [
+      ...GALLERY_PHOTOS.map((p, i) => stored("public-media", p.name, png(i), "image/png")),
+      stored("private-media", HIDDEN_PHOTO.name, png(1), "image/png"),
+      stored("private-media", UNPUBLISHED_PHOTO.name, png(2), "image/png"),
+      stored("public-media", ISSUES.published.pdf, makePdf("Test Pulse issue two"), "application/pdf"),
+      stored("public-media", ISSUES.published.cover, makePng(600, 800, PALETTE[0]), "image/png"),
+      stored("private-media", ISSUES.draft.pdf, makePdf("Draft issue"), "application/pdf"),
+    ],
+  };
+}
+
+export function clubSeedState(): Pick<FakeState, "meetings" | "people" | "awards" | "testimonials" | "officer_terms" | "photos" | "newsletters" | "storage_objects"> {
   const past = Array.from({ length: PAST_LAST - PAST_FIRST + 1 }, (_, i) => {
     const n = PAST_FIRST + i;
     const start = sunday(n);
@@ -61,6 +123,7 @@ export function clubSeedState(): Pick<FakeState, "meetings" | "people" | "awards
     };
   });
   return {
+    ...gallerySeedState(),
     meetings: [
       ...past,
       {

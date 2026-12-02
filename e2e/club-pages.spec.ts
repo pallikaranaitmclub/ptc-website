@@ -186,6 +186,12 @@ test("W5 the journey is an ordered list in India date format, charter first, and
   await expect(last).toContainText("100th Milestone Meeting");
   await expect(last.getByRole("link")).toHaveAttribute("href", "/100");
   await expect(list.getByText("22 February 2026")).toBeVisible();
+  // R1: only approved facts; the Evaluation contest date is a visible placeholder
+  await expect(items.nth(1)).toContainText("Club contests");
+  const evaluation = items.filter({ hasText: "Club Evaluation contest" });
+  await expect(evaluation).toContainText("Date to be confirmed");
+  await expect(evaluation.locator("time")).toHaveCount(0);
+  await expect(list).not.toContainText("30 August 2026");
 });
 
 test("W6 the FAQ opens with the keyboard and its JSON-LD lists only answered questions", async ({ page }) => {
