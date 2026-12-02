@@ -1,20 +1,34 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { cacheLife } from "next/cache";
+import { cacheLife, cacheTag } from "next/cache";
+import { CONTENT_TAGS } from "@/lib/content/cache";
 import { ImageResponse } from "next/og";
+import { connection } from "next/server";
 import { getCelebration, getSiteSettings } from "@/lib/content";
 import { formatCalendarDate } from "@/lib/datetime";
+import { siteSettings } from "@/content/seed";
 import { shareImageSize } from "@/lib/share-image-meta";
 
 export { shareImageAlt, shareImageSize } from "@/lib/share-image-meta";
 
 // The official colour logo, used as it is: scaled in proportion, on white, with clear space.
-const logo = readFile(join(process.cwd(), "public/brand/ToastmastersLogoColor.png")).then(
-  (buf) => `data:image/png;base64,${buf.toString("base64")}`,
-);
+// Cached for good, so reading the file never makes an image route depend on the request.
+async function logoDataUrl(): Promise<string> {
+  "use cache";
+  cacheLife("max");
+  const buf = await readFile(join(process.cwd(), "public/brand/ToastmastersLogoColor.png"));
+  return `data:image/png;base64,${buf.toString("base64")}`;
+}
 
+/**
+ * The home share image is built once per deploy from the built-in settings: a
+ * prerendered image route cannot be refreshed at run time (rendering it is
+ * uncached IO), so admin changes to the day, time or area show on it after the
+ * next deploy.
+ */
 export async function renderShareImage() {
-  const [logoSrc, settings] = await Promise.all([logo, getSiteSettings()]);
+  const logoSrc = await logoDataUrl();
+  const settings = siteSettings;
   const { club, schedule, venue } = settings;
   return new ImageResponse(
     (
@@ -45,12 +59,15 @@ export async function renderShareImage() {
 async function celebrationCard(): Promise<{ title: string; date: string }> {
   "use cache";
   cacheLife("hours");
+  cacheTag(CONTENT_TAGS.meetings);
   const { title, date } = await getCelebration();
   return { title, date };
 }
 
+/** Rendered per request: its date comes from the database and changes when an admin edits the meeting. */
 export async function renderCelebrationImage() {
-  const [logoSrc, settings, celebration] = await Promise.all([logo, getSiteSettings(), celebrationCard()]);
+  await connection();
+  const [logoSrc, settings, celebration] = await Promise.all([logoDataUrl(), getSiteSettings(), celebrationCard()]);
   const date = formatCalendarDate(celebration.date).replace(",", "");
   return new ImageResponse(
     (

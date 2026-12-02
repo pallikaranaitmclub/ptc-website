@@ -6,10 +6,10 @@ import type { ReactNode } from "react";
  * alone). Every error and hint is tied to its input with aria-describedby.
  */
 
-const inputBase =
+export const inputBase =
   "block min-h-12 w-full rounded-button border bg-white px-4 py-2 text-body text-ink " +
   "placeholder:text-ink-soft aria-invalid:border-2 aria-invalid:border-true-maroon";
-const inputBorder = "border-ink-soft";
+export const inputBorder = "border-ink-soft";
 
 export function ErrorIcon() {
   return (

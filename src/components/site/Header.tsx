@@ -1,5 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
+import { Suspense } from "react";
 import { LOGO } from "@/content/brand";
 import { Container } from "@/components/ui/Section";
 import { MainNav } from "./MainNav";
@@ -24,7 +25,11 @@ export function Header({ clubName }: { clubName: string }) {
           />
           <span className="font-heading text-body leading-tight font-bold text-loyal-blue md:text-h3">{clubName}</span>
         </Link>
-        <MainNav />
+        {/* On pages with a dynamic URL part (the admin's /admin/meetings/[id]) usePathname waits
+            for the request, so the menu streams in; public pages are static and never show the fallback. */}
+        <Suspense fallback={<span aria-hidden="true" className="size-12 shrink-0 lg:hidden" />}>
+          <MainNav />
+        </Suspense>
       </Container>
     </header>
   );

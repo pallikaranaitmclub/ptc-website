@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { cacheLife } from "next/cache";
+import { cacheLife, cacheTag } from "next/cache";
+import { CONTENT_TAGS, PUBLIC_CACHE_LIFE } from "@/lib/content/cache";
 import { CelebrationView, type CelebrationViewData } from "@/components/celebration/CelebrationView";
 import { CELEBRATION_IMAGE_ALT, celebrationEventJsonLd } from "@/lib/celebration/seo";
 import { countdownAt, phaseAt } from "@/lib/celebration/state";
@@ -27,7 +28,8 @@ export const metadata: Metadata = pageMetadata({ title, description, path: "/100
 /** Everything time-dependent, worked out at most once a minute (expire keeps it under 5 minutes old). */
 async function loadCelebration(): Promise<CelebrationViewData> {
   "use cache";
-  cacheLife({ stale: 60, revalidate: 60, expire: 300 });
+  cacheLife(PUBLIC_CACHE_LIFE);
+  cacheTag(CONTENT_TAGS.meetings, CONTENT_TAGS.people, CONTENT_TAGS.guestbook, CONTENT_TAGS.settings);
   const now = serverNow().getTime();
   const [celebration, settings, latest] = await Promise.all([getCelebration(), getSiteSettings(), getWishPage(1, 6)]);
   const start = Date.parse(celebration.startsAt);
@@ -47,14 +49,15 @@ async function loadCelebration(): Promise<CelebrationViewData> {
     serverCountdown: countdownAt(now, start),
     wishes: latest?.wishes ?? null,
     schedule: { weekday: schedule.weekday, startTime: schedule.startTime, endTime: schedule.endTime },
-    contact: { name: contact.name, phoneDigits: contact.phoneDigits },
-    whatsappUrl: whatsappUrl(contact.phoneDigits, `Hi, I have a question about the ${celebration.title}.`),
+    contact: { name: contact.name, phoneDigits: contact.whatsappDigits },
+    whatsappUrl: whatsappUrl(contact.whatsappDigits, `Hi, I have a question about the ${celebration.title}.`),
   };
 }
 
 async function eventJsonLd(): Promise<string> {
   "use cache";
-  cacheLife("hours");
+  cacheLife(PUBLIC_CACHE_LIFE);
+  cacheTag(CONTENT_TAGS.meetings, CONTENT_TAGS.settings);
   const [celebration, settings] = await Promise.all([getCelebration(), getSiteSettings()]);
   return jsonLdScript(celebrationEventJsonLd(celebration, settings, siteUrl()));
 }

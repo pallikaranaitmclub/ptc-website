@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
-import { celebration } from "@/content/seed";
+import { celebration, meetings } from "@/content/seed";
+import { FAKE_ADMIN } from "@/lib/admin/fake-users";
 import type { FakeMeetingRow, FakeState } from "./fake";
 
 /**
@@ -26,7 +27,29 @@ export function celebrationMeetingRow(): FakeMeetingRow {
   };
 }
 
+/** The regular meetings in the content seed, published, as rows the read doors return. */
+export function seedMeetingRows(): FakeMeetingRow[] {
+  return meetings.map((m) => ({
+    id: `00000000-0000-4000-8000-${String(m.number).padStart(12, "0")}`,
+    number: m.number,
+    title: `Meeting #${m.number}`,
+    theme: m.theme,
+    starts_at: m.startsAt,
+    ends_at: m.endsAt,
+    status: "published",
+    kind: "regular",
+    venue_override: null,
+    agenda: [],
+    recap: null,
+  }));
+}
+
 export function fakeSeed(file: string | undefined): Partial<FakeState> {
   const extra: Partial<FakeState> = file?.trim() ? (JSON.parse(readFileSync(file.trim(), "utf8")) as Partial<FakeState>) : {};
-  return { ...extra, meetings: [celebrationMeetingRow(), ...(extra.meetings ?? [])] };
+  return {
+    ...extra,
+    meetings: [celebrationMeetingRow(), ...seedMeetingRows(), ...(extra.meetings ?? [])],
+    // The fake sign-in's admin (src/lib/admin/fake-users.ts) starts as the one admin.
+    admin_users: extra.admin_users ?? [{ user_id: FAKE_ADMIN.id, added_by: null, created_at: "2026-12-01T00:00:00.000Z" }],
+  };
 }

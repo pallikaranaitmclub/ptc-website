@@ -43,7 +43,7 @@ export default async function VisitPage() {
       <>
         Questions first?{" "}
         <a
-          href={whatsappUrl(contact.phoneDigits, contact.whatsappMessage)}
+          href={whatsappUrl(contact.whatsappDigits, contact.whatsappMessage)}
           className="font-semibold text-loyal-blue underline underline-offset-4 hover:no-underline"
         >
           Message {contact.name} on WhatsApp
@@ -121,12 +121,12 @@ export default async function VisitPage() {
                 timeZoneLabel: schedule.timeZoneLabel,
                 venueName: venue.name,
                 address,
-                whatsappDigits: contact.phoneDigits,
+                whatsappDigits: contact.whatsappDigits,
               }}
             />
           ) : (
             <FormPanel {...frame}>
-              <FormNotAvailable whatsappHref={whatsappUrl(contact.phoneDigits, contact.whatsappMessage)} />
+              <FormNotAvailable whatsappHref={whatsappUrl(contact.whatsappDigits, contact.whatsappMessage)} />
             </FormPanel>
           )}
         </div>

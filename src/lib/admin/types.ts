@@ -1,0 +1,175 @@
+/**
+ * What the admin screens read and write. Two implementations:
+ * supabase-data.ts (the signed-in admin's own session, so RLS and
+ * is_admin() decide) and fake-data.ts (tests and local runs only).
+ * Column names and limits follow supabase/migrations.
+ */
+
+export type GuestbookStatus = "pending" | "approved" | "rejected";
+export type MeetingKind = "regular" | "milestone" | "contest";
+export type MeetingStatus = "draft" | "published";
+export type PersonKind = "member" | "alumni" | "guest_of_honour";
+
+export type GuestRegistration = {
+  id: string;
+  fullName: string;
+  phone: string;
+  email: string | null;
+  /** YYYY-MM-DD */
+  visitDate: string;
+  heardFrom: string | null;
+  alertStatus: "pending" | "sent" | "failed";
+  handled: boolean;
+  /** ISO UTC */
+  createdAt: string;
+};
+
+export type Rsvp = {
+  id: string;
+  meetingId: string;
+  meetingNumber: number | null;
+  meetingTitle: string | null;
+  meetingStartsAt: string | null;
+  fullName: string;
+  phone: string;
+  email: string | null;
+  attendeeType: "member" | "guest";
+  partySize: number;
+  createdAt: string;
+};
+
+export type ContactMessage = {
+  id: string;
+  fullName: string;
+  email: string | null;
+  phone: string | null;
+  message: string;
+  alertStatus: "pending" | "sent" | "failed";
+  handled: boolean;
+  createdAt: string;
+};
+
+export type Wish = {
+  id: string;
+  displayName: string;
+  message: string;
+  relation: string | null;
+  status: GuestbookStatus;
+  createdAt: string;
+  reviewedAt: string | null;
+};
+
+/** One agenda row as stored in meetings.agenda (jsonb): { time, item, who }. */
+export type AgendaRow = { time: string; item: string; who: string };
+
+export type MeetingGuest = { personId: string; roleLabel: string };
+
+export type Meeting = {
+  id: string;
+  number: number;
+  title: string;
+  theme: string | null;
+  /** ISO UTC */
+  startsAt: string;
+  endsAt: string | null;
+  status: MeetingStatus;
+  kind: MeetingKind;
+  agenda: AgendaRow[];
+  recap: string | null;
+  venueOverride: string | null;
+};
+
+export type MeetingInput = Omit<Meeting, "id">;
+
+export type Person = {
+  id: string;
+  fullName: string;
+  kind: PersonKind;
+  bio: string | null;
+  phone: string | null;
+  email: string | null;
+  /** Read only in this slice (photo upload comes with the gallery). */
+  photoPath: string | null;
+  consentProfile: boolean;
+  consentPhoto: boolean;
+  consentPhone: boolean;
+  consentEmail: boolean;
+};
+
+export type PersonInput = Omit<Person, "id" | "photoPath">;
+
+export type Setting = { key: string; value: unknown; isPublic: boolean };
+
+export type AdminRow = { userId: string; addedBy: string | null; createdAt: string };
+
+export type DashboardCounts = {
+  pendingWishes: number;
+  newGuests: number;
+  newMessages: number;
+};
+
+export interface AdminData {
+  /** public.is_admin() for the signed-in user. */
+  isAdmin(): Promise<boolean>;
+  counts(): Promise<DashboardCounts>;
+
+  listGuestRegistrations(): Promise<GuestRegistration[]>;
+  setGuestHandled(id: string, handled: boolean): Promise<void>;
+  listRsvps(): Promise<Rsvp[]>;
+
+  listContactMessages(): Promise<ContactMessage[]>;
+  setMessageHandled(id: string, handled: boolean): Promise<void>;
+
+  listWishes(status: GuestbookStatus): Promise<Wish[]>;
+  setWishStatus(id: string, status: GuestbookStatus): Promise<Wish>;
+
+  listMeetings(): Promise<Meeting[]>;
+  getMeeting(id: string): Promise<Meeting | null>;
+  /** Insert (id null) or update; returns the id. */
+  saveMeeting(id: string | null, input: MeetingInput): Promise<string>;
+  listMeetingGuests(meetingId: string): Promise<MeetingGuest[]>;
+  /** Makes the chief guests of a meeting exactly this list, in this order. */
+  setMeetingGuests(meetingId: string, guests: MeetingGuest[]): Promise<void>;
+
+  listPeople(): Promise<Person[]>;
+  getPerson(id: string): Promise<Person | null>;
+  savePerson(id: string | null, input: PersonInput): Promise<string>;
+
+  listSettings(): Promise<Setting[]>;
+  saveSettings(rows: Setting[]): Promise<void>;
+
+  listAdmins(): Promise<AdminRow[]>;
+  addAdmin(userId: string): Promise<void>;
+  removeAdmin(userId: string): Promise<void>;
+}
+
+/**
+ * A refusal or failure the screens can explain in plain words.
+ * not_allowed: RLS said no (not an admin). duplicate: a unique value is taken
+ * (detail names it). invalid: a database check failed. last_admin: the last
+ * admin cannot be removed. not_found: no such row or login. public_file:
+ * PT409 move_or_delete_public_file_first. unavailable: timeout or network.
+ */
+export type AdminErrorCode =
+  | "not_allowed"
+  | "duplicate"
+  | "invalid"
+  | "last_admin"
+  | "not_found"
+  | "public_file"
+  | "unavailable"
+  | "unexpected";
+
+export class AdminError extends Error {
+  constructor(
+    public readonly code: AdminErrorCode,
+    public readonly detail: string | null = null,
+  ) {
+    super(`${code}${detail ? ` (${detail})` : ""}`);
+    this.name = "AdminError";
+  }
+}
+
+export function isAdminError(e: unknown): e is AdminError {
+  return typeof e === "object" && e !== null && (e as { name?: unknown }).name === "AdminError" && typeof (e as { code?: unknown }).code === "string";
+}

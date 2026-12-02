@@ -20,9 +20,10 @@ function agendaFromJson(value: unknown): AgendaItem[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((row) => {
     if (typeof row !== "object" || row === null) return [];
-    const r = row as { time?: unknown; item?: unknown };
+    const r = row as { time?: unknown; item?: unknown; who?: unknown };
     if (typeof r.item !== "string" || r.item.trim() === "") return [];
-    return [{ time: typeof r.time === "string" && r.time.trim() !== "" ? r.time : null, title: r.item }];
+    const who = typeof r.who === "string" && r.who.trim() !== "" ? r.who : null;
+    return [{ time: typeof r.time === "string" && r.time.trim() !== "" ? r.time : null, title: r.item, ...(who ? { who } : {}) }];
   });
 }
 
@@ -30,7 +31,14 @@ export function celebrationFromDoor(door: CelebrationJson): Celebration {
   const startsAt = toIsoUtc(door.starts_at);
   const endsAt = toIsoUtc(door.ends_at ?? door.starts_at);
   const agenda = agendaFromJson(door.agenda);
-  const guests = door.chief_guests.map((g) => ({ name: g.full_name, role: g.role_label, bio: g.bio }));
+  // phone and email are already masked by the door (null without consent)
+  const guests = door.chief_guests.map((g) => ({
+    name: g.full_name,
+    role: g.role_label,
+    bio: g.bio,
+    ...(g.phone ? { phone: g.phone } : {}),
+    ...(g.email ? { email: g.email } : {}),
+  }));
   return {
     title: door.title,
     meeting: { number: door.number, isPendingConfirmation: false },

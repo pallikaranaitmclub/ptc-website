@@ -5,6 +5,9 @@ import { indiaDate } from "../visit-dates";
 import {
   DoorError,
   type CelebrationJson,
+  type MeetingDoorRow,
+  type SettingDoorRow,
+  type TestimonialDoorRow,
   type ContactMessageArgs,
   type DoorsBackend,
   type GuestbookEntryArgs,
@@ -32,6 +35,9 @@ export type FakeGuestRow = {
   heard_from: string | null;
   consent_at: string;
   alert_status: AlertState;
+  /** Set by an admin once someone has followed up. */
+  handled?: boolean;
+  created_at?: string;
 };
 
 export type FakeContactRow = {
@@ -42,6 +48,8 @@ export type FakeContactRow = {
   message: string;
   consent_at: string;
   alert_status: AlertState;
+  handled?: boolean;
+  created_at?: string;
 };
 
 export type FakeRsvpRow = {
@@ -63,6 +71,8 @@ export type FakeGuestbookRow = {
   relation: string | null;
   status: "pending" | "approved" | "rejected";
   created_at: string;
+  reviewed_by?: string | null;
+  reviewed_at?: string | null;
 };
 
 /** The parts of public.meetings the doors read. */
@@ -77,6 +87,7 @@ export type FakeMeetingRow = {
   kind: "regular" | "milestone" | "contest";
   venue_override: string | null;
   agenda: unknown;
+  recap?: string | null;
 };
 
 export type FakePersonRow = {
@@ -90,9 +101,34 @@ export type FakePersonRow = {
   consent_photo: boolean;
   consent_phone: boolean;
   consent_email: boolean;
+  kind?: "member" | "alumni" | "guest_of_honour";
 };
 
-export type FakeMeetingGuestRow = { meeting_id: string; person_id: string; role_label: string; sort_order: number };
+export type FakeMeetingGuestRow = { id?: string; meeting_id: string; person_id: string; role_label: string; sort_order: number };
+
+/** public.site_settings: value is any JSON; the app stores strings. */
+export type FakeSettingRow = { key: string; value: unknown; is_public: boolean };
+
+export type FakeAdminRow = { user_id: string; added_by: string | null; created_at: string };
+
+export type FakeTestimonialRow = {
+  id: string;
+  person_id: string;
+  quote: string;
+  consent: boolean;
+  published: boolean;
+  sort_order: number;
+};
+
+/** public.audit_log: column names only, never values. */
+export type FakeAuditRow = {
+  actor: string | null;
+  table_name: string;
+  row_id: string | null;
+  action: "insert" | "update" | "delete";
+  changed_columns: string[];
+  at: string;
+};
 
 export type FakeState = {
   guest_registrations: FakeGuestRow[];
@@ -104,6 +140,10 @@ export type FakeState = {
   meetings: FakeMeetingRow[];
   people: FakePersonRow[];
   meeting_guests: FakeMeetingGuestRow[];
+  site_settings: FakeSettingRow[];
+  admin_users: FakeAdminRow[];
+  testimonials: FakeTestimonialRow[];
+  audit_log: FakeAuditRow[];
 };
 
 export function emptyFakeState(): FakeState {
@@ -117,6 +157,10 @@ export function emptyFakeState(): FakeState {
     meetings: [],
     people: [],
     meeting_guests: [],
+    site_settings: [],
+    admin_users: [],
+    testimonials: [],
+    audit_log: [],
   };
 }
 
@@ -187,6 +231,8 @@ export type FakeBackendOptions = {
 };
 
 export class FakeFormsBackend implements DoorsBackend {
+  /** Shared with the fake admin data (src/lib/admin/fake-data.ts) so admin changes show on public pages. */
+  readonly fakeStore: FakeStore;
   private readonly store: FakeStore;
   private readonly gateSecret: string | null;
   private readonly now: () => Date;
@@ -194,6 +240,7 @@ export class FakeFormsBackend implements DoorsBackend {
 
   constructor(options: FakeBackendOptions) {
     this.store = options.store;
+    this.fakeStore = options.store;
     this.gateSecret = options.gateSecret;
     this.now = options.now ?? (() => new Date());
     this.newId = options.newId ?? (() => crypto.randomUUID());
@@ -235,6 +282,8 @@ export class FakeFormsBackend implements DoorsBackend {
       heard_from: heard,
       consent_at: this.now().toISOString(),
       alert_status: "pending",
+      handled: false,
+      created_at: this.now().toISOString(),
     });
     this.store.persist();
     return id;
@@ -259,6 +308,8 @@ export class FakeFormsBackend implements DoorsBackend {
       message,
       consent_at: this.now().toISOString(),
       alert_status: "pending",
+      handled: false,
+      created_at: this.now().toISOString(),
     });
     this.store.persist();
     return id;
@@ -340,6 +391,51 @@ export class FakeFormsBackend implements DoorsBackend {
       .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
       .slice(skip, skip + take)
       .map((g) => ({ id: g.id, display_name: g.display_name, message: g.message, relation: g.relation, created_at: g.created_at }));
+  }
+
+  /** As public_settings(): only rows with is_public, ordered by key. */
+  async publicSettings(): Promise<SettingDoorRow[]> {
+    return this.store.state.site_settings
+      .filter((s) => s.is_public)
+      .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+      .map((s) => ({ key: s.key, value: structuredClone(s.value) }));
+  }
+
+  /** As public_meetings(): published meetings, newest first, no agenda or recap. */
+  async publicMeetings(): Promise<MeetingDoorRow[]> {
+    return this.store.state.meetings
+      .filter((m) => m.status === "published")
+      .sort((a, b) => Date.parse(b.starts_at) - Date.parse(a.starts_at))
+      .map((m) => ({
+        id: m.id,
+        number: m.number,
+        title: m.title,
+        theme: m.theme,
+        starts_at: m.starts_at,
+        ends_at: m.ends_at,
+        kind: m.kind,
+        venue_override: m.venue_override,
+      }));
+  }
+
+  /** As public_testimonials(): consented, published quotes of public people. */
+  async publicTestimonials(): Promise<TestimonialDoorRow[]> {
+    const { people } = this.store.state;
+    return this.store.state.testimonials
+      .filter((t) => t.consent && t.published)
+      .flatMap((t) => {
+        const p = people.find((x) => x.id === t.person_id && x.consent_profile);
+        return p ? [{ t, p }] : [];
+      })
+      .sort((a, b) => a.t.sort_order - b.t.sort_order)
+      .map(({ t, p }) => ({
+        id: t.id,
+        person_id: p.id,
+        full_name: p.full_name,
+        photo_path: p.consent_photo && p.photo_path?.startsWith("public-media/") ? p.photo_path : null,
+        quote: t.quote,
+        sort_order: t.sort_order,
+      }));
   }
 
   async publicCelebration(): Promise<CelebrationJson | null> {

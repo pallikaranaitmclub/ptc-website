@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
-import { cacheLife } from "next/cache";
+import { cacheLife, cacheTag } from "next/cache";
 import { HomeView } from "@/components/home/HomeView";
+import { CONTENT_TAGS, PUBLIC_CACHE_LIFE } from "@/lib/content/cache";
 import { loadHomeData } from "@/components/home/load";
 import { jsonLdScript, organizationJsonLd } from "@/lib/jsonld";
 import { siteUrl } from "@/lib/site";
@@ -22,8 +23,9 @@ export const metadata: Metadata = {
 
 export default async function HomePage() {
   "use cache";
-  // Refresh hourly so "next meeting" moves on after each Sunday.
-  cacheLife("hours");
+  // At most a minute old; admin saves refresh it at once (src/lib/admin/revalidate.ts).
+  cacheLife(PUBLIC_CACHE_LIFE);
+  cacheTag(CONTENT_TAGS.settings, CONTENT_TAGS.meetings, CONTENT_TAGS.testimonials, CONTENT_TAGS.people);
   const data = await loadHomeData();
   return (
     <>

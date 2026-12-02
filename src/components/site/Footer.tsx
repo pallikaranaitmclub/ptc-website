@@ -5,7 +5,16 @@ import { Container } from "@/components/ui/Section";
 import type { SiteSettings } from "@/lib/content/types";
 
 export function Footer({ settings }: { settings: SiteSettings }) {
-  const { club, links } = settings;
+  const { club, links, social } = settings;
+  const socialLinks: [string, string][] = [];
+  for (const [name, href] of [
+    ["Facebook", social.facebook],
+    ["Instagram", social.instagram],
+    ["LinkedIn", social.linkedin],
+    ["YouTube", social.youtube],
+  ] as const) {
+    if (href) socialLinks.push([name, href]);
+  }
   const linkClass = "inline-flex min-h-11 items-center font-semibold text-white underline underline-offset-4 hover:no-underline";
   return (
     <footer className="bg-loyal-blue text-white">
@@ -39,6 +48,13 @@ export function Footer({ settings }: { settings: SiteSettings }) {
                 District {club.district}
               </a>
             </li>
+            {socialLinks.map(([name, href]) => (
+              <li key={name}>
+                <a className={linkClass} href={href}>
+                  {name}
+                </a>
+              </li>
+            ))}
             <li>
               <Link className={linkClass} href="/privacy">
                 Privacy

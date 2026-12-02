@@ -26,6 +26,21 @@ Supabase Postgres. Migrations live in `supabase/migrations` (forward only, appli
 | private.form_rate_limits | form, ip_hash, time | nobody through the API |
 | private.app_secrets | sha256 hash of the form gate secret | nobody through the API |
 
+## Site settings keys
+
+The admin Settings screen writes these keys to `site_settings` (value is a JSON string). The public pages read them
+through `public_settings()`; a missing or unusable value falls back to the built-in one in `src/content/seed.ts`. Keep
+the keys stable; the list lives in `src/lib/content/settings.ts`.
+
+| Key | What it is | is_public |
+|---|---|---|
+| schedule.weekday, schedule.start_time, schedule.end_time, schedule.arrive_by | meeting day and times as text, e.g. "Sunday", "4:00 PM" | always on |
+| venue.name, venue.street_address, venue.locality, venue.city, venue.postal_code | the usual venue | always on |
+| contact.name, contact.role | the person guests contact | always on |
+| contact.phone | their phone with country code; Call buttons, and WhatsApp unless contact.whatsapp is set | admin switch |
+| contact.whatsapp | optional separate WhatsApp number | always on |
+| social.facebook, social.instagram, social.linkedin, social.youtube | optional https links shown in the footer | always on |
+
 ## Storage
 
 Buckets: `public-media` (anyone with the URL can fetch a file) and `private-media` (admins only). Only admins upload, move, delete or list files; every upload, move and delete in either bucket adds an `audit_log` row (`table_name` = `storage.objects`, `row_id` = `<bucket>/<file>`).

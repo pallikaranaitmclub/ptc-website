@@ -39,7 +39,7 @@ export async function loadHomeData() {
     address: fullAddress(venue),
     mapEmbedUrl: mapEmbedUrl(venue),
     directionsUrl: directionsUrl(venue),
-    whatsappUrl: whatsappUrl(contact.phoneDigits, contact.whatsappMessage),
+    whatsappUrl: whatsappUrl(contact.whatsappDigits, contact.whatsappMessage),
     telUrl: telUrl(contact.phoneDigits),
   };
 }

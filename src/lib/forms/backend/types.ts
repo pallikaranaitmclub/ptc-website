@@ -101,6 +101,31 @@ export type CelebrationJson = {
   chief_guests: CelebrationGuestJson[];
 };
 
+/** One row of public_settings(). */
+export type SettingDoorRow = { key: string; value: unknown };
+
+/** One row of public_meetings(): published meetings, no agenda or recap. */
+export type MeetingDoorRow = {
+  id: string;
+  number: number;
+  title: string;
+  theme: string | null;
+  starts_at: string;
+  ends_at: string | null;
+  kind: "regular" | "milestone" | "contest";
+  venue_override: string | null;
+};
+
+/** One row of public_testimonials(). */
+export type TestimonialDoorRow = {
+  id: string;
+  person_id: string;
+  full_name: string;
+  photo_path: string | null;
+  quote: string;
+  sort_order: number;
+};
+
 /** Every door the site calls: the form doors above plus the celebration and guestbook doors. */
 export interface DoorsBackend extends FormsBackend {
   /** Returns the new RSVP id. Throws DoorError, including PT400 rsvp_closed. */
@@ -110,6 +135,9 @@ export interface DoorsBackend extends FormsBackend {
   /** Approved wishes, newest first. The door clamps limit to 1..100 and offset to 0 or more. */
   publicGuestbook(limit: number, offset: number): Promise<GuestbookRow[]>;
   publicCelebration(): Promise<CelebrationJson | null>;
+  publicSettings(): Promise<SettingDoorRow[]>;
+  publicMeetings(): Promise<MeetingDoorRow[]>;
+  publicTestimonials(): Promise<TestimonialDoorRow[]>;
 }
 
 /** PT403 gate, PT400 input, PT429 rate limit; UNKNOWN for anything else (network, PostgREST). */

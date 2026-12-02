@@ -216,6 +216,7 @@ function BeforeSections({ data, rsvp }: Props) {
                   <span className={item.title ? "font-semibold" : "text-ink-soft"}>
                     {item.time && <span className="mr-3 font-heading text-loyal-blue tabular-nums">{item.time}</span>}
                     {item.title ?? `Agenda item ${i + 1}`}
+                    {item.who && <span className="font-normal text-ink-soft">: {item.who}</span>}
                   </span>
                   {c.agenda.isPlaceholder && <TbaBadge />}
                 </li>
@@ -233,6 +234,17 @@ function BeforeSections({ data, rsvp }: Props) {
                   <span className="min-w-0">
                     <span className="block font-heading font-semibold text-loyal-blue">{g.name ?? g.role}</span>
                     {g.name ? <span className="block text-small text-ink-soft">{g.role}</span> : <TbaBadge />}
+                    {/* Shown only when the person agreed; the read door sends null otherwise. */}
+                    {g.phone && (
+                      <a href={`tel:${g.phone.replace(/[^\d+]/g, "")}`} className="block text-small font-semibold text-loyal-blue underline underline-offset-4">
+                        {g.phone}
+                      </a>
+                    )}
+                    {g.email && (
+                      <a href={`mailto:${g.email}`} className="block text-small font-semibold break-all text-loyal-blue underline underline-offset-4">
+                        {g.email}
+                      </a>
+                    )}
                   </span>
                 </li>
               ))}

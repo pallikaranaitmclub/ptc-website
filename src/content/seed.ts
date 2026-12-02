@@ -38,6 +38,7 @@ export const siteSettings: SiteSettings = {
     role: "Vice President Membership",
     phoneDigits: "919159981834",
     phoneDisplay: "+91 91599 81834",
+    whatsappDigits: "919159981834",
     whatsappMessage: "Hi, I would like to visit Pallikaranai Toastmasters Club as a guest.",
     isPlaceholder: false,
   },
@@ -45,6 +46,7 @@ export const siteSettings: SiteSettings = {
     toastmasters: "https://www.toastmasters.org",
     district: "https://district229.org/",
   },
+  social: { facebook: null, instagram: null, linkedin: null, youtube: null },
 };
 
 export const meetings: Meeting[] = [

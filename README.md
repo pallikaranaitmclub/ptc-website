@@ -58,6 +58,31 @@ Every form submission runs, in order: Turnstile check, honeypot, input checks, I
 `IP_HASH_SALT`; the raw IP is never stored or logged), the database door (which also applies the rate limit of
 5 per 10 minutes), then the alert email. See `src/lib/forms/pipeline.ts`.
 
+## The admin pages
+
+ExCom admins sign in at `/admin` (see `docs/admin-guide.md` for the one-page guide). Sign-in uses Supabase Auth
+with cookie sessions (`@supabase/ssr`); every admin read and write goes through PostgREST with the anon key and the
+admin's own session, so the database rules (RLS with `is_admin()`) decide. The service-role key is never used, and
+there is no public sign-up: the owner invites admins in Supabase (Authentication, Users, Invite user) and adds the
+first admin as `docs/database.md` describes. After that, admins add each other on the Team screen.
+
+- `src/proxy.ts` refreshes the session, sends signed-out visitors to `/admin/login`, and marks admin responses
+  `no-store` and `noindex`. Every admin page and Server Action checks the session and `is_admin()` again on the server.
+- `src/lib/admin/`: the data layer (`types.ts`) with two implementations, `supabase-data.ts` (the admin's session) and
+  `fake-data.ts` (tests), the sign-in (`auth.ts`, `auth-config.ts`), form checks and plain-words messages.
+- `src/app/admin/`: the screens; `src/app/admin/_actions/`: the Server Actions.
+- Saves refresh the public pages at once with `updateTag`; public reads are cached for at most a minute
+  (`src/lib/content/cache.ts`).
+
+Supabase settings the admin pages need on a real project: email sign-ups off; the site URL and
+`https://<site>/admin/auth/confirm` in the redirect allow list; and the "Reset password" email template linking to
+`{{ .SiteURL }}/admin/auth/confirm?token_hash={{ .TokenHash }}&type=recovery` (the default link also works through the
+same page).
+
+To try the admin pages locally, add `PTC_ADMIN_AUTH=fake` to the fake-backend settings above and sign in as
+`admin.test@example.com` with `test-admin-password` (a non-admin login and a second login are in
+`src/lib/admin/fake-users.ts`). The fake sign-in is refused wherever the fake backend is refused.
+
 ## Test it
 
 ```bash
@@ -69,7 +94,8 @@ pnpm test:e2e    # browser tests (Playwright); builds and starts the site on por
 
 Browser tests use the Chromium that Playwright already has. Do not run `playwright install`. They start
 servers from one build, all with the fake backend and Cloudflare's Turnstile test keys: port 3100 (check
-passes) and port 3101 (check fails). Tests name the visitor IP in the header `x-ptc-test-client-ip`, which
+passes) and port 3101 (check fails); 3102 and 3103 fix the clock for the 100th Milestone Meeting tests, and 3104
+is the admin server (fake sign-in, its own store). Tests name the visitor IP in the header `x-ptc-test-client-ip`, which
 those servers trust through `TRUSTED_IP_HEADER`. The fake backend writes what it saved to `.fake-backend/` for the tests
 to read.
 
@@ -82,9 +108,11 @@ skipped and says so.
 
 - `src/content/brand.ts`: the two Toastmasters footer statements, tagline and logo files. Never reword the statements.
 - `src/content/seed.ts`: club facts and placeholder content. Items not yet approved are marked `isPlaceholder`.
-- `src/lib/content/`: the getters pages use to read content. Swap the seed for the database here. `getCelebration()` already reads
-  `public_celebration()` through the forms backend and falls back to the seed only when that read is unavailable or empty,
-  so the RSVP form always sends the meeting number the database holds.
+- `src/lib/content/`: the getters pages use to read content. Each reads a database read door (`public_settings`,
+  `public_meetings`, `public_testimonials`, `public_guestbook`, `public_celebration`) through the forms backend and falls
+  back to the seed only when there is no backend, the read fails, or the database has nothing yet. `getCelebration()`
+  is read per request by the RSVP action, so the RSVP always sends the meeting number the database holds. The site
+  settings keys are listed in `src/lib/content/settings.ts` and `docs/database.md`.
 - `src/lib/forms/`: the public form pipeline, checks, Turnstile, alert email, and the two backends (`backend/supabase.ts`, `backend/fake.ts`).
 - `src/app/visit`, `src/app/contact`, `src/app/privacy`: the guest form, contact form and privacy page.
 - `src/lib/datetime.ts`: the only date formatter. Data is stored in UTC and shown in India time.

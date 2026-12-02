@@ -10,6 +10,9 @@ import {
   type GuestbookRow,
   type GuestRegistrationArgs,
   type MarkAlertArgs,
+  type MeetingDoorRow,
+  type SettingDoorRow,
+  type TestimonialDoorRow,
   type RsvpArgs,
 } from "./types";
 
@@ -92,5 +95,17 @@ export class SupabaseFormsBackend implements DoorsBackend {
 
   publicCelebration(): Promise<CelebrationJson | null> {
     return this.call<CelebrationJson | null>("public_celebration", {});
+  }
+
+  async publicSettings(): Promise<SettingDoorRow[]> {
+    return (await this.call<SettingDoorRow[] | null>("public_settings", {})) ?? [];
+  }
+
+  async publicMeetings(): Promise<MeetingDoorRow[]> {
+    return (await this.call<MeetingDoorRow[] | null>("public_meetings", {})) ?? [];
+  }
+
+  async publicTestimonials(): Promise<TestimonialDoorRow[]> {
+    return (await this.call<TestimonialDoorRow[] | null>("public_testimonials", {})) ?? [];
   }
 }

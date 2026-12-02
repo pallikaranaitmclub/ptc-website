@@ -5,7 +5,10 @@ import { selectBackendKind, type Env } from "./config";
 import { formLog } from "./log";
 import { getFormsRuntime } from "./runtime";
 
-export type PublicReader = Pick<DoorsBackend, "publicGuestbook" | "publicCelebration">;
+export type PublicReader = Pick<
+  DoorsBackend,
+  "publicGuestbook" | "publicCelebration" | "publicSettings" | "publicMeetings" | "publicTestimonials"
+>;
 
 /**
  * The read doors (public_guestbook, public_celebration). They need only the

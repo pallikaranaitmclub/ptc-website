@@ -71,3 +71,21 @@ describe("content getters", () => {
     expect(c.details.isPlaceholder).toBe(true);
   });
 });
+
+describe("database read path", () => {
+  it("meetingFromDoor turns a door row into a Meeting, with two hours when there is no end time", async () => {
+    const { meetingFromDoor } = await import(".");
+    expect(
+      meetingFromDoor({ id: "x", number: 105, title: "Meeting #105", theme: null, starts_at: "2026-12-20T10:30:00+00:00", ends_at: null, kind: "regular", venue_override: null }),
+    ).toEqual({ number: 105, kind: "regular", startsAt: "2026-12-20T10:30:00.000Z", endsAt: "2026-12-20T12:30:00.000Z", theme: null });
+  });
+
+  it("testimonialsFromDoor uses the database quotes, or null to keep the seed", async () => {
+    const { testimonialsFromDoor } = await import(".");
+    expect(testimonialsFromDoor([])).toBeNull();
+    expect(testimonialsFromDoor([{ id: "t", person_id: "p", full_name: "Quote Test", photo_path: null, quote: "Hello", sort_order: 0 }])).toEqual({
+      isPlaceholder: false,
+      items: [{ name: "Quote Test", quote: "Hello" }],
+    });
+  });
+});

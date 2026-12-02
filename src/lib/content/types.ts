@@ -2,6 +2,8 @@
 
 export type Meeting = {
   number: number;
+  /** Meeting kind from the database; the seed's meetings are regular. */
+  kind?: "regular" | "milestone" | "contest";
   /** ISO 8601 UTC instant. */
   startsAt: string;
   /** ISO 8601 UTC instant. */
@@ -45,6 +47,8 @@ export type SiteSettings = {
     /** Digits only, with country code, as wa.me and tel: expect. */
     phoneDigits: string;
     phoneDisplay: string;
+    /** Digits for wa.me links. The contact phone unless a separate WhatsApp number is set. */
+    whatsappDigits: string;
     whatsappMessage: string;
     /** True while the number is not an approved club number. */
     isPlaceholder: boolean;
@@ -52,6 +56,13 @@ export type SiteSettings = {
   links: {
     toastmasters: string;
     district: string;
+  };
+  /** Club pages on social media (https addresses), null when not set. */
+  social: {
+    facebook: string | null;
+    instagram: string | null;
+    linkedin: string | null;
+    youtube: string | null;
   };
 };
 
@@ -72,12 +83,17 @@ export type AgendaItem = {
   /** India time as written, e.g. "4:00 PM"; null until announced. */
   time: string | null;
   title: string | null;
+  /** Who leads this part, e.g. a role or a name; optional. */
+  who?: string | null;
 };
 
 export type ChiefGuest = {
   name: string | null;
   role: string;
   bio: string | null;
+  /** Shown only when the person agreed (the read door masks it otherwise). */
+  phone?: string | null;
+  email?: string | null;
 };
 
 export type Celebration = {

@@ -20,7 +20,7 @@ export const metadata: Metadata = pageMetadata({ title, description, path: "/con
 
 export default async function ContactPage() {
   const { schedule, venue, contact } = await getSiteSettings();
-  const wa = whatsappUrl(contact.phoneDigits, contact.whatsappMessage);
+  const wa = whatsappUrl(contact.whatsappDigits, contact.whatsappMessage);
   const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? "";
   const frame: FormFrame = { headingId: "message-title", heading: "Send us a message" };
   const rows = [
@@ -85,7 +85,7 @@ export default async function ContactPage() {
               siteKey={siteKey}
               frame={frame}
               contactName={contact.name}
-              whatsappDigits={contact.phoneDigits}
+              whatsappDigits={contact.whatsappDigits}
               whatsappMessage={contact.whatsappMessage}
             />
           ) : (

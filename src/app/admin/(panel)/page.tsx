@@ -1,0 +1,85 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { ButtonLinkTo, PageHeading, cardClass, linkClass } from "@/components/admin/ui";
+import { formatInIndia } from "@/lib/datetime";
+import { nextMeeting } from "@/lib/admin/dashboard";
+import { serverNow } from "@/lib/test-clock";
+import { adminPageData } from "../_lib";
+
+export const metadata: Metadata = { title: "Dashboard" };
+
+export default async function DashboardPage() {
+  const admin = await adminPageData();
+  if (!admin) return null;
+  const { data } = admin;
+  const [counts, meetings, rsvps] = await Promise.all([data.counts(), data.listMeetings(), data.listRsvps()]);
+  const now = serverNow().getTime();
+  const next = nextMeeting(meetings, now, (m) => m.status === "published");
+  const milestone = nextMeeting(meetings, now, (m) => m.status === "published" && m.kind === "milestone");
+  const attending = milestone ? rsvps.filter((r) => r.meetingId === milestone.id).reduce((sum, r) => sum + r.partySize, 0) : 0;
+  const rsvpCount = milestone ? rsvps.filter((r) => r.meetingId === milestone.id).length : 0;
+
+  const tiles = [
+    { href: "/admin/guestbook", count: counts.pendingWishes, label: counts.pendingWishes === 1 ? "wish waiting for approval" : "wishes waiting for approval", id: "pending-wishes" },
+    { href: "/admin/guests", count: counts.newGuests, label: counts.newGuests === 1 ? "new guest registration" : "new guest registrations", id: "new-guests" },
+    { href: "/admin/messages", count: counts.newMessages, label: counts.newMessages === 1 ? "new contact message" : "new contact messages", id: "new-messages" },
+  ];
+
+  return (
+    <div className="space-y-8">
+      <PageHeading title="Dashboard" intro="What needs your attention today." action={<ButtonLinkTo href="/admin/meetings/new">Add a meeting</ButtonLinkTo>} />
+
+      <ul className="grid gap-4 sm:grid-cols-3" aria-label="To do">
+        {tiles.map((t) => (
+          <li key={t.id}>
+            <Link href={t.href} className={`${cardClass} flex min-h-24 items-center gap-4 hover:border-loyal-blue`} data-testid={t.id}>
+              <span className="font-heading text-h1 font-bold text-loyal-blue tabular-nums">{t.count}</span>
+              <span className="font-semibold text-ink">{t.label}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+
+      <div className="grid gap-4 md:grid-cols-2">
+        <section aria-labelledby="next-meeting" className={cardClass}>
+          <h2 id="next-meeting" className="text-h3 font-semibold text-loyal-blue">
+            Next meeting
+          </h2>
+          {next ? (
+            <p className="mt-2">
+              <Link href={`/admin/meetings/${next.id}`} className={linkClass}>
+                Meeting #{next.number}
+                {next.title !== `Meeting #${next.number}` && `: ${next.title}`}
+              </Link>
+              <br />
+              {formatInIndia(new Date(next.startsAt).toISOString(), "date")}, {formatInIndia(new Date(next.startsAt).toISOString(), "time")}
+            </p>
+          ) : (
+            <p className="mt-2">
+              No meeting is published yet.{" "}
+              <Link href="/admin/meetings/new" className={linkClass}>
+                Add a meeting
+              </Link>
+            </p>
+          )}
+        </section>
+        <section aria-labelledby="milestone-rsvps" className={cardClass}>
+          <h2 id="milestone-rsvps" className="text-h3 font-semibold text-loyal-blue">
+            RSVPs for the 100th Milestone Meeting
+          </h2>
+          {milestone ? (
+            <p className="mt-2" data-testid="milestone-rsvps">
+              <span className="font-heading text-h2 font-bold text-loyal-blue tabular-nums">{attending}</span> people coming, from {rsvpCount}{" "}
+              {rsvpCount === 1 ? "RSVP" : "RSVPs"} (Meeting #{milestone.number}).{" "}
+              <Link href="/admin/guests#rsvps" className={linkClass}>
+                See the list
+              </Link>
+            </p>
+          ) : (
+            <p className="mt-2">No milestone meeting is published.</p>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { cacheLife } from "next/cache";
+import { cacheLife, cacheTag } from "next/cache";
+import { CONTENT_TAGS, PUBLIC_CACHE_LIFE } from "@/lib/content/cache";
 import Link from "next/link";
 import { FormNotAvailable } from "@/components/forms/FormNotAvailable";
 import { FormPanel, type FormFrame } from "@/components/forms/FormPanel";
@@ -26,7 +27,8 @@ export const metadata: Metadata = pageMetadata({ title, description, path: "/gue
 
 async function cachedWishPage(page: number): Promise<WishPage | null> {
   "use cache";
-  cacheLife({ stale: 60, revalidate: 60, expire: 300 });
+  cacheLife(PUBLIC_CACHE_LIFE);
+  cacheTag(CONTENT_TAGS.guestbook);
   return getWishPage(page);
 }
 
@@ -62,10 +64,10 @@ export default async function GuestbookPage({ searchParams }: PageProps<"/guestb
       <Section id="leave-a-wish" labelledBy="wish-form-title" tone="fair">
         <div className="mx-auto max-w-2xl">
           {siteKey ? (
-            <GuestbookForm action={sendWish} siteKey={siteKey} frame={WISH_FRAME} whatsappDigits={contact.phoneDigits} />
+            <GuestbookForm action={sendWish} siteKey={siteKey} frame={WISH_FRAME} whatsappDigits={contact.whatsappDigits} />
           ) : (
             <FormPanel {...WISH_FRAME}>
-              <FormNotAvailable whatsappHref={whatsappUrl(contact.phoneDigits, contact.whatsappMessage)} />
+              <FormNotAvailable whatsappHref={whatsappUrl(contact.whatsappDigits, contact.whatsappMessage)} />
             </FormPanel>
           )}
         </div>

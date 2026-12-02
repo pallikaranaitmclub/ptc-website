@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 import { BEFORE_PORT, DURING_PORT, T_BEFORE, T_DURING, writeSeed } from "./e2e/celebration-seed";
 import { FAILING_TURNSTILE_PORT, FAILING_TURNSTILE_SECRET, TEST_ENV } from "./e2e/forms-helpers";
+import { ADMIN_PORT, writeAdminSeed } from "./e2e/admin-seed";
 
 const PORT = 3100;
 const baseURL = `http://localhost:${PORT}`;
@@ -12,6 +13,8 @@ const env = { NEXT_PUBLIC_SITE_URL: "http://localhost:3000", ...TEST_ENV };
 const store = (port: number) => join(process.cwd(), ".fake-backend", `store-${port}.json`);
 // Approved, pending and rejected wishes for the guestbook tests (invented names).
 const seed = writeSeed();
+// Guests, messages, RSVPs, wishes and a person for the admin tests (invented names).
+const adminSeed = writeAdminSeed();
 
 // Browser tests run against a production build, the same thing visitors get.
 export default defineConfig({
@@ -29,6 +32,8 @@ export default defineConfig({
   // Turnstile secret that always fails and an empty guestbook. 3102 and 3103
   // fix the clock (PTC_TEST_NOW) before and during the 100th Milestone Meeting.
   // The build itself uses the "before" clock so the prerendered /100 is known.
+  // 3104 is the admin server: the fake sign-in (PTC_ADMIN_AUTH=fake, refused in
+  // production) and its own store, so admin changes never disturb other tests.
   webServer: [
     {
       command: `PTC_TEST_NOW=${T_BEFORE} pnpm build && pnpm start --port ${PORT}`,
@@ -54,5 +59,13 @@ export default defineConfig({
       reuseExistingServer: !process.env.CI,
       env: { ...env, PTC_TEST_NOW: now, PTC_FAKE_STORE_FILE: store(port), PTC_FAKE_SEED_FILE: seed },
     })),
+    {
+      // Its own copy of the build (see next.config.ts), so its refreshed pages stay on this server.
+      command: `rm -rf .next-e2e-admin && cp -r .next .next-e2e-admin && PTC_E2E_DIST_DIR=.next-e2e-admin pnpm start --port ${ADMIN_PORT}`,
+      url: `http://localhost:${ADMIN_PORT}`,
+      timeout: 60_000,
+      reuseExistingServer: !process.env.CI,
+      env: { ...env, PTC_ADMIN_AUTH: "fake", PTC_TEST_NOW: T_BEFORE, PTC_FAKE_STORE_FILE: store(ADMIN_PORT), PTC_FAKE_SEED_FILE: adminSeed },
+    },
   ],
 });
