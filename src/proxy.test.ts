@@ -95,3 +95,18 @@ describe("proxy session cookies (fix 2)", () => {
     }
   });
 });
+
+describe("R3 meeting and album numbers in the address are never decoded", () => {
+  const rewrite = (res: Response) => res.headers.get("x-middleware-rewrite") ?? "";
+
+  it.each(["/meetings/%", "/meetings/%E0%A4%A", "/meetings/%31%30%35", "/meetings/105abc", "/gallery/%", "/gallery/%31"])(
+    "%s gets the 404 rewrite without an error or a database call",
+    async (path) => {
+      const fetchMock = vi.fn(async () => Response.json([]));
+      vi.stubGlobal("fetch", fetchMock);
+      const res = await proxy(new NextRequest(`http://localhost:3000${path}`));
+      expect(rewrite(res)).toContain("/_not-found-meeting");
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+});

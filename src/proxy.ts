@@ -19,8 +19,10 @@ const isPublishedMeeting = meetingGate(async () => {
  * with no route renders app/not-found.tsx with status 404. Anything else goes on.
  */
 async function meetingProxy(request: NextRequest): Promise<NextResponse> {
+  // Never decoded: a meeting number is plain digits, so anything else (including
+  // "%" or encoded digits) is not found, with no error and no database call.
   const segment = request.nextUrl.pathname.split("/")[2] ?? "";
-  const number = parseMeetingNumber(decodeURIComponent(segment));
+  const number = parseMeetingNumber(segment);
   const published = number === null ? false : await isPublishedMeeting(number);
   if (published === false) return NextResponse.rewrite(new URL("/_not-found-meeting", request.url));
   return NextResponse.next();

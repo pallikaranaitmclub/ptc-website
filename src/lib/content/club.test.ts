@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFormsBackend, FakeStore, type FakeState } from "@/lib/forms/backend/fake";
 import type { PublicReader } from "@/lib/forms/reader";
 import type { Meeting, Milestone } from "./types";
+import { meetingBadge } from "./club";
 
 /**
  * Wave 2 content: the pure helpers behind /meetings, /journey, /wall-of-fame
@@ -117,6 +118,18 @@ describe("journeyEntries (P3, W5)", () => {
       [92, "Club Evaluation contest", null, true],
       [100, "100th Milestone Meeting", "2026-12-13", false],
     ]);
+  });
+});
+
+describe("R5 only the celebration's meeting is the 100th Milestone Meeting", () => {
+  const m = (number: number, kind: Meeting["kind"]): Meeting => ({ number, kind, startsAt: "2026-12-13T10:30:00Z", endsAt: "2026-12-13T12:30:00Z", theme: null });
+  it("labels and links the celebration meeting to /100", () => {
+    expect(meetingBadge(m(100, "milestone"), 100)).toEqual({ label: "100th Milestone Meeting", href: "/100", isCelebration: true });
+  });
+  it("another milestone meeting is a plain milestone meeting with its own page", () => {
+    expect(meetingBadge(m(150, "milestone"), 100)).toEqual({ label: "Milestone meeting", href: "/meetings/150", isCelebration: false });
+    expect(meetingBadge(m(120, "contest"), 100)).toEqual({ label: "Contest", href: "/meetings/120", isCelebration: false });
+    expect(meetingBadge(m(105, "regular"), 100)).toEqual({ label: "Club meeting", href: "/meetings/105", isCelebration: false });
   });
 });
 
