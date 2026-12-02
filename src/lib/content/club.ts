@@ -103,6 +103,17 @@ export function neighbours(list: readonly Meeting[], number: number): { previous
   return { previous: sorted[i - 1] ?? null, next: sorted[i + 1] ?? null };
 }
 
+/**
+ * The label and link of a meeting in lists. Only the meeting whose number is
+ * the celebration's is the 100th Milestone Meeting (linked to /100); any other
+ * meeting of kind milestone is a plain milestone meeting with its own page.
+ */
+export function meetingBadge(meeting: Pick<Meeting, "number" | "kind">, celebrationNumber: number): { label: string; href: string; isCelebration: boolean } {
+  if (meeting.number === celebrationNumber) return { label: "100th Milestone Meeting", href: "/100", isCelebration: true };
+  const label = meeting.kind === "milestone" ? "Milestone meeting" : meeting.kind === "contest" ? "Contest" : "Club meeting";
+  return { label, href: `/meetings/${meeting.number}`, isCelebration: false };
+}
+
 /** How many public photos a published meeting has (public_photos). 0 when none or unknown. */
 export async function getMeetingPhotoCount(number: number): Promise<number> {
   "use cache";

@@ -9,7 +9,7 @@ import { ButtonLink, buttonClasses } from "@/components/ui/Button";
 import { Section } from "@/components/ui/Section";
 import { getCelebration, getMeetings, getSiteSettings } from "@/lib/content";
 import { CONTENT_TAGS, PUBLIC_CACHE_LIFE } from "@/lib/content/cache";
-import { getAwards, getMeetingDetail, getMeetingNumbers, getMeetingPhotoCount, neighbours } from "@/lib/content/club";
+import { getAwards, getMeetingDetail, getMeetingNumbers, getMeetingPhotoCount, meetingBadge, neighbours } from "@/lib/content/club";
 import type { Award, Meeting, MeetingDetail, SiteSettings } from "@/lib/content/types";
 import { formatInIndia, parseIsoUtc } from "@/lib/datetime";
 import { jsonLdScript, meetingEventJsonLd } from "@/lib/jsonld";
@@ -77,7 +77,7 @@ async function loadRecap(number: number): Promise<RecapData | null> {
     previous,
     next,
     upcoming,
-    isCelebration: meeting.kind === "milestone" || celebration.meeting.number === number,
+    isCelebration: meetingBadge(meeting, celebration.meeting.number).isCelebration,
     eventLd: upcoming ? jsonLdScript(meetingEventJsonLd(meeting, settings, siteUrl())) : null,
   };
 }

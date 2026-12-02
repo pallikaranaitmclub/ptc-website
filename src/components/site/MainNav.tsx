@@ -16,6 +16,8 @@ export function MainNav() {
   const [open, setOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const moreRef = useRef<HTMLDetailsElement>(null);
+  const summaryRef = useRef<HTMLElement>(null);
   const listId = useId();
 
   // Close the menu after navigating.
@@ -38,6 +40,34 @@ export function MainNav() {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [open]);
+
+  // The More group closes on Escape (focus back on More), on a click outside it,
+  // and when focus leaves it. With the small-screen menu open, Escape closes the
+  // whole menu instead (above).
+  useEffect(() => {
+    if (!moreOpen) return;
+    const details = moreRef.current;
+    function onKey(event: KeyboardEvent) {
+      if (event.key !== "Escape" || open) return;
+      setMoreOpen(false);
+      summaryRef.current?.focus();
+    }
+    function onPointer(event: PointerEvent) {
+      if (details && !details.contains(event.target as Node)) setMoreOpen(false);
+    }
+    function onFocusOut(event: FocusEvent) {
+      const next = event.relatedTarget as Node | null;
+      if (next && details && !details.contains(next)) setMoreOpen(false);
+    }
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onPointer);
+    details?.addEventListener("focusout", onFocusOut);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onPointer);
+      details?.removeEventListener("focusout", onFocusOut);
+    };
+  }, [moreOpen, open]);
 
   const linkClass = (current: boolean) =>
     `flex min-h-12 items-center rounded-button px-3 font-heading text-body font-semibold underline-offset-[6px] hover:underline lg:text-small ${
@@ -78,8 +108,8 @@ export function MainNav() {
           );
         })}
         <li className="lg:relative">
-          <details open={moreOpen} onToggle={(e) => setMoreOpen(e.currentTarget.open)} className="group">
-            <summary className={`${linkClass(moreCurrent)} cursor-pointer list-none gap-2 [&::-webkit-details-marker]:hidden`}>
+          <details ref={moreRef} open={moreOpen} onToggle={(e) => setMoreOpen(e.currentTarget.open)} className="group">
+            <summary ref={summaryRef} className={`${linkClass(moreCurrent)} cursor-pointer list-none gap-2 [&::-webkit-details-marker]:hidden`}>
               More
               <svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" className="shrink-0 transition-transform duration-200 ease-out group-open:rotate-180" fill="none" stroke="currentColor" strokeWidth="2.5">
                 <path d="M5 7.5l5 5 5-5" />

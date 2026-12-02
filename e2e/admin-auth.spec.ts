@@ -26,6 +26,9 @@ const ADMIN_ROUTES = [
   "/admin/testimonials",
   "/admin/excom",
   "/admin/excom/new",
+  "/admin/gallery",
+  "/admin/newsletters",
+  "/admin/newsletters/new",
 ];
 
 // "Seed quote without consent." is an admin-only row (no consent yet).

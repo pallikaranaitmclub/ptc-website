@@ -95,3 +95,38 @@ test("skip link moves focus to the main content", async ({ page }) => {
   await expect(page.locator("main")).toBeFocused();
 });
 
+
+test.describe("R4 the desktop More menu closes like a menu should", () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  const more = (page: import("@playwright/test").Page) => page.getByRole("navigation", { name: "Main" }).locator("details");
+
+  test("Escape closes it and returns focus to More", async ({ page }) => {
+    await page.goto("/");
+    const summary = more(page).locator("summary");
+    await summary.click();
+    await expect(more(page)).toHaveAttribute("open", "");
+    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Our journey" }).focus();
+    await page.keyboard.press("Escape");
+    await expect(more(page)).not.toHaveAttribute("open", "");
+    await expect(summary).toBeFocused();
+  });
+
+  test("a click outside closes it", async ({ page }) => {
+    await page.goto("/");
+    await more(page).locator("summary").click();
+    await expect(more(page)).toHaveAttribute("open", "");
+    await page.locator("main h1").click();
+    await expect(more(page)).not.toHaveAttribute("open", "");
+  });
+
+  test("moving focus out of it closes it", async ({ page }) => {
+    await page.goto("/");
+    await more(page).locator("summary").click();
+    await expect(more(page)).toHaveAttribute("open", "");
+    const links = more(page).getByRole("link");
+    await links.last().focus();
+    await page.keyboard.press("Tab");
+    await expect(more(page)).not.toHaveAttribute("open", "");
+  });
+});

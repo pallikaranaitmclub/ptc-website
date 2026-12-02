@@ -6,9 +6,9 @@ import { VisitInvite } from "@/components/club/VisitInvite";
 import { cardClass, emptyClass, h2Class, linkClass } from "@/components/club/styles";
 import { buttonClasses } from "@/components/ui/Button";
 import { Section } from "@/components/ui/Section";
-import { getMeetings, getSiteSettings } from "@/lib/content";
+import { getCelebration, getMeetings, getSiteSettings } from "@/lib/content";
 import { CONTENT_TAGS, PUBLIC_CACHE_LIFE } from "@/lib/content/cache";
-import { meetingsPage, parsePage, type MeetingsPage } from "@/lib/content/club";
+import { meetingBadge, meetingsPage, parsePage, type MeetingsPage } from "@/lib/content/club";
 import type { Meeting } from "@/lib/content/types";
 import { formatInIndia } from "@/lib/datetime";
 import { pageMetadata } from "@/lib/page-metadata";
@@ -25,11 +25,12 @@ const description =
 export const metadata: Metadata = pageMetadata({ title, description, path: "/meetings" });
 
 /** Upcoming and one page of past meetings, worked out at most once a minute. */
-async function loadPage(page: number): Promise<MeetingsPage> {
+async function loadPage(page: number): Promise<MeetingsPage & { celebrationNumber: number }> {
   "use cache";
   cacheLife(PUBLIC_CACHE_LIFE);
-  cacheTag(CONTENT_TAGS.meetings);
-  return meetingsPage(await getMeetings(), serverNow(), page);
+  cacheTag(CONTENT_TAGS.meetings, CONTENT_TAGS.people);
+  const [meetings, celebration] = await Promise.all([getMeetings(), getCelebration()]);
+  return { ...meetingsPage(meetings, serverNow(), page), celebrationNumber: celebration.meeting.number };
 }
 
 const pageHref = (page: number) => (page <= 1 ? "/meetings#past-title" : `/meetings?page=${page}#past-title`);
@@ -63,7 +64,7 @@ export default async function MeetingsPage({ searchParams }: PageProps<"/meeting
         ) : (
           <ul className="mt-8 grid gap-4 md:grid-cols-2" aria-label="Upcoming meetings">
             {data.upcoming.map((m) => (
-              <UpcomingCard key={m.number} meeting={m} />
+              <UpcomingCard key={m.number} meeting={m} celebrationNumber={data.celebrationNumber} />
             ))}
           </ul>
         )}
@@ -81,15 +82,15 @@ export default async function MeetingsPage({ searchParams }: PageProps<"/meeting
   );
 }
 
-function UpcomingCard({ meeting }: { meeting: Meeting }) {
-  const milestone = meeting.kind === "milestone";
+function UpcomingCard({ meeting, celebrationNumber }: { meeting: Meeting; celebrationNumber: number }) {
+  const badge = meetingBadge(meeting, celebrationNumber);
   return (
     <li className={`${cardClass} flex flex-col`}>
       <p className="font-heading text-small font-semibold tracking-wide text-true-maroon uppercase">
-        {milestone ? "100th Milestone Meeting" : meeting.kind === "contest" ? "Contest" : "Club meeting"}
+        {badge.label}
       </p>
       <h3 className="mt-2 text-h3 font-semibold text-loyal-blue md:text-h3-lg">
-        <Link href={milestone ? "/100" : `/meetings/${meeting.number}`} className="underline-offset-4 hover:underline">
+        <Link href={badge.href} className="underline-offset-4 hover:underline">
           Meeting #{meeting.number}
         </Link>
       </h3>
