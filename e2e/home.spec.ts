@@ -6,7 +6,7 @@ const MISSION =
 const WHATSAPP_MESSAGE = "Hi, I would like to visit Pallikaranai Toastmasters Club as a guest.";
 const ADDRESS = "9-29, 5th Cross Street, Kamakoti Nagar, Pallikaranai, Chennai 600100";
 
-for (const path of ["/", "/preview/home-b"]) {
+for (const path of ["/"]) {
   test.describe(`home ${path}`, () => {
     // AC4: the facts a guest needs.
     test("shows meeting, venue, mission and links", async ({ page }) => {

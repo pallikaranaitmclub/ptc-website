@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 // AC2: no sideways scroll at 375px.
-for (const path of ["/", "/preview/home-b"]) {
+for (const path of ["/"]) {
   test(`${path} has no horizontal scroll at 375px`, async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
     const response = await page.goto(path);
@@ -69,8 +69,3 @@ test("skip link moves focus to the main content", async ({ page }) => {
   await expect(page.locator("main")).toBeFocused();
 });
 
-test("preview B is kept out of search", async ({ page }) => {
-  const response = await page.goto("/preview/home-b");
-  expect(response?.status()).toBe(200);
-  await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
-});

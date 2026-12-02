@@ -31,7 +31,7 @@ export default async function HomePage() {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: jsonLdScript(organizationJsonLd(data.settings, `${siteUrl()}/`)) }}
       />
-      <HomeView data={data} variant="a" />
+      <HomeView data={data} />
     </>
   );
 }

@@ -1,29 +1,17 @@
 import { ClosingInvitation } from "./ClosingInvitation";
 import { HeroBlue } from "./HeroBlue";
-import { HeroPhoto } from "./HeroPhoto";
 import { JourneyTeaser } from "./JourneyTeaser";
 import type { HomeData } from "./load";
-import { MeetingStrip } from "./MeetingStrip";
 import { MeetingSteps } from "./MeetingSteps";
 import { Testimonials } from "./Testimonials";
 import { WhenWhere } from "./WhenWhere";
 import { WhoWeAre } from "./WhoWeAre";
 
-/**
- * The home page sections. Variant "a" (blue hero with overlapping card) and
- * "b" (photo first with a details strip) differ only in the top part.
- */
-export function HomeView({ data, variant }: { data: HomeData; variant: "a" | "b" }) {
+/** The home page sections, in order. Design option A was chosen on 2 Dec 2026. */
+export function HomeView({ data }: { data: HomeData }) {
   return (
     <>
-      {variant === "a" ? (
-        <HeroBlue data={data} />
-      ) : (
-        <>
-          <HeroPhoto data={data} />
-          <MeetingStrip data={data} />
-        </>
-      )}
+      <HeroBlue data={data} />
       <WhenWhere data={data} />
       <WhoWeAre data={data} />
       <JourneyTeaser data={data} />
