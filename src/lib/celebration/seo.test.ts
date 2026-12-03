@@ -10,13 +10,13 @@ describe("toIndiaOffset", () => {
 });
 
 describe("celebration calendar file (H3)", () => {
-  it("is one event, 10:30 to 12:30 UTC on 13 Dec, at the venue", async () => {
+  it("is one event, 10:30 to 12:45 UTC on 13 Dec, at the venue", async () => {
     const [c, s] = await Promise.all([getCelebration(), getSiteSettings()]);
     const ics = buildCelebrationIcs(c, s, new Date("2026-12-02T06:00:00Z"));
     const unfolded = ics.replace(/\r\n /g, "");
     expect(ics.startsWith("BEGIN:VCALENDAR\r\nVERSION:2.0\r\n")).toBe(true);
     expect(unfolded).toContain("\r\nDTSTART:20261213T103000Z\r\n");
-    expect(unfolded).toContain("\r\nDTEND:20261213T123000Z\r\n");
+    expect(unfolded).toContain("\r\nDTEND:20261213T124500Z\r\n");
     expect(unfolded).toContain("\r\nSUMMARY:100th Milestone Meeting\\, Pallikaranai Toastmasters Club\r\n");
     expect(unfolded).toContain(
       "LOCATION:Little Millennium Preschool\\, Pallikaranai\\, 9-29\\, 5th Cross Street\\, Kamakoti Nagar\\, Pallikaranai\\, Chennai 600100",
@@ -36,7 +36,7 @@ describe("Event JSON-LD (H10)", () => {
       "@type": "Event",
       name: "100th Milestone Meeting",
       startDate: "2026-12-13T16:00:00+05:30",
-      endDate: "2026-12-13T18:00:00+05:30",
+      endDate: "2026-12-13T18:15:00+05:30",
       eventStatus: "https://schema.org/EventScheduled",
       eventAttendanceMode: "https://schema.org/OfflineEventAttendanceMode",
       url: "https://example.org/100",

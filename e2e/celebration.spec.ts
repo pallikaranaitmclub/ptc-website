@@ -153,7 +153,7 @@ test.describe("/100 during and after (H2)", () => {
     await page.setViewportSize({ width: 375, height: 812 });
   });
 
-  test("a page loaded at 3:59 PM switches to Happening now at 4:00 PM and to the recap at 6:00 PM, without a reload", async ({ page }) => {
+  test("a page loaded at 3:59 PM switches to Happening now at 4:00 PM and to the recap at 6:15 PM, without a reload", async ({ page }) => {
     await page.clock.install({ time: new Date(T_ONE_MINUTE_BEFORE) });
     await page.goto(`${BEFORE}/100`);
     await expect(page.getByRole("timer")).toContainText("0 days 0 hours 1 minute");
@@ -171,7 +171,9 @@ test.describe("/100 during and after (H2)", () => {
     await expect(page.getByRole("main").getByRole("link", { name: /guestbook|wish/i }).first()).toHaveAttribute("href", "/guestbook");
     expect(await seriousAxe(page)).toEqual([]);
 
-    await page.clock.runFor(2 * 60 * 60_000);
+    await page.clock.runFor(2 * 60 * 60_000); // 6:01 PM: the meeting runs to 6:15 PM
+    await expect(page.getByRole("heading", { name: "Happening now" })).toBeVisible();
+    await page.clock.runFor(15 * 60_000); // 6:16 PM
     await expect(page.getByRole("heading", { name: "Thank you for celebrating our 100th Milestone Meeting with us" })).toBeVisible();
     expect(await unconfirmedCountText(page)).toEqual([]); // round 1, fix 10
     await expect(rsvpForm(page)).toHaveCount(0);
@@ -228,7 +230,7 @@ test.describe("RSVP (H3, H4)", () => {
     expect(res.headers()["content-type"]).toContain("text/calendar");
     const ics = (await res.text()).replace(/\r\n /g, "");
     expect(ics).toContain("DTSTART:20261213T103000Z");
-    expect(ics).toContain("DTEND:20261213T123000Z");
+    expect(ics).toContain("DTEND:20261213T124500Z");
     expect(/LOCATION:(.*)\r\n/.exec(ics)?.[1].replace(/\\,/g, ",")).toContain(ADDRESS);
     expect(await seriousAxe(page)).toEqual([]);
   });
@@ -344,7 +346,7 @@ test.describe("/100 metadata (H10)", () => {
       "@context": "https://schema.org",
       name: "100th Milestone Meeting",
       startDate: "2026-12-13T16:00:00+05:30",
-      endDate: "2026-12-13T18:00:00+05:30",
+      endDate: "2026-12-13T18:15:00+05:30",
       eventStatus: "https://schema.org/EventScheduled",
       eventAttendanceMode: "https://schema.org/OfflineEventAttendanceMode",
       location: { "@type": "Place", address: { "@type": "PostalAddress", postalCode: "600100" } },

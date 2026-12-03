@@ -7,10 +7,10 @@ import { getCelebration, getSiteSettings } from ".";
 import { celebrationFromDoor, celebrationFromReader, celebrationVenue, wishFromRow } from "./celebration";
 
 describe("getCelebration (seed)", () => {
-  it("is Sunday 13 Dec 2026, 4:00 PM to 6:00 PM India time", async () => {
+  it("is Sunday 13 Dec 2026, 4:00 PM to 6:15 PM India time", async () => {
     const c = await getCelebration();
     expect(c.startsAt).toBe("2026-12-13T10:30:00.000Z");
-    expect(c.endsAt).toBe("2026-12-13T12:30:00.000Z");
+    expect(c.endsAt).toBe("2026-12-13T12:45:00.000Z");
     expect(c.title).toBe("100th Milestone Meeting");
   });
 
@@ -41,7 +41,7 @@ describe("celebrationFromDoor: the database door can replace the seed", () => {
     title: "100th Milestone Meeting",
     theme: null,
     starts_at: "2026-12-13T10:30:00+00:00",
-    ends_at: "2026-12-13T12:30:00+00:00",
+    ends_at: "2026-12-13T12:45:00+00:00",
     venue_override: null,
     agenda: [],
     chief_guests: [],

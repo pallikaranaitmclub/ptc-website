@@ -88,7 +88,7 @@ export const celebration: Celebration = {
   },
   date: "2026-12-13",
   startsAt: "2026-12-13T10:30:00.000Z",
-  endsAt: "2026-12-13T12:30:00.000Z",
+  endsAt: "2026-12-13T12:45:00.000Z",
   path: "/100",
   venueOverride: null,
   theme: { isPlaceholder: true, value: null },
