@@ -25,7 +25,7 @@ export default async function HomePage() {
   "use cache";
   // At most a minute old; admin saves refresh it at once (src/lib/admin/revalidate.ts).
   cacheLife(PUBLIC_CACHE_LIFE);
-  cacheTag(CONTENT_TAGS.settings, CONTENT_TAGS.meetings, CONTENT_TAGS.testimonials, CONTENT_TAGS.people);
+  cacheTag(CONTENT_TAGS.settings, CONTENT_TAGS.meetings, CONTENT_TAGS.testimonials, CONTENT_TAGS.people, CONTENT_TAGS.photos);
   const data = await loadHomeData();
   return (
     <>

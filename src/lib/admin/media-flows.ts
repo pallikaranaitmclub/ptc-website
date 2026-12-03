@@ -1,6 +1,7 @@
 import { CHECK_BYTES, FILE_MESSAGES, MEDIA_LIMITS, checkPdfBytes, hasExif, sniffType } from "@/lib/media/files";
 import { UPLOAD_TYPES, inBucket, isPublicPath, isUploadName, joinPath, splitPath, type UploadKind } from "@/lib/media/paths";
-import { AdminError, isAdminError, type AdminData, type AdminNewsletter, type MediaBucket } from "./types";
+import { ONE_POSTER } from "./messages";
+import { AdminError, isAdminError, type AdminData, type AdminNewsletter, type MediaBucket, type PhotoKind } from "./types";
 
 /**
  * The gallery and newsletter changes, in the order the database requires
@@ -49,6 +50,7 @@ export const MEDIA_MESSAGES = {
   wrongType: "That file was not saved as a JPEG, WebP or PDF file. Please upload it again from this page.",
   hiddenDetails:
     "That picture still has hidden details in it, such as the place it was taken. Please upload it again from the admin page, which removes them.",
+  onePoster: ONE_POSTER,
 } as const;
 
 /** Re-throws PT409 with what it was about, so the message can say "this photo" or "this issue". */
@@ -92,8 +94,8 @@ async function checkUpload(data: AdminData, kind: UploadKind, name: string): Pro
 
 export type PhotoUploadOutcome = { added: number; problems: string[] };
 
-/** After the browser has uploaded photos to private-media: check each file, then save its row (private, no consent). */
-export async function addUploadedPhotos(data: AdminData, meetingId: string, names: string[]): Promise<PhotoUploadOutcome> {
+/** After the browser has uploaded photos to private-media: check each file, then save its row (private, no consent) as this kind. */
+export async function addUploadedPhotos(data: AdminData, meetingId: string, names: string[], kind: PhotoKind = "moment"): Promise<PhotoUploadOutcome> {
   const meeting = await data.getMeeting(meetingId);
   if (!meeting) throw new AdminError("not_found", "reference");
   const out: PhotoUploadOutcome = { added: 0, problems: [] };
@@ -108,7 +110,7 @@ export async function addUploadedPhotos(data: AdminData, meetingId: string, name
       continue;
     }
     try {
-      await data.insertPhoto({ meetingId, storagePath: joinPath("private-media", name), caption: null, altText: null });
+      await data.insertPhoto({ meetingId, storagePath: joinPath("private-media", name), caption: null, altText: null, kind });
       out.added += 1;
     } catch (e) {
       await data.removeFile("private-media", name);
@@ -118,12 +120,26 @@ export async function addUploadedPhotos(data: AdminData, meetingId: string, name
   return out;
 }
 
-export type PhotoChoice = { caption: string | null; altText: string | null; consent: boolean; published: boolean };
+/** kind left out keeps the photo's kind. */
+export type PhotoChoice = { caption: string | null; altText: string | null; consent: boolean; published: boolean; kind?: PhotoKind };
+
+/** A second published poster for one meeting: the same plain message for the fake and the database. */
+async function onePoster<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (e) {
+    if (isAdminError(e) && e.code === "duplicate" && e.detail === "poster") throw new FieldProblem("published", MEDIA_MESSAGES.onePoster);
+    throw e;
+  }
+}
 
 /**
- * Saves a photo's words and switches, moving the file between the buckets in
- * the required order. Without the consent tick a photo is never published:
- * "Publish" on without consent saves it as not published (the screen says so).
+ * Saves a photo's words, kind and switches, moving the file between the
+ * buckets in the required order. Without the consent tick a photo is never
+ * published: "Publish" on without consent saves it as not published (the
+ * screen says so). A meeting shows one poster: publishing a second one is
+ * refused before anything moves (the database index refuses it too), so the
+ * admin unpublishes the first poster, then publishes the new one.
  */
 export async function savePhotoChoice(data: AdminData, id: string, choice: PhotoChoice): Promise<{ isPublic: boolean }> {
   const want = { ...choice, published: choice.published && choice.consent };
@@ -134,9 +150,14 @@ export async function savePhotoChoice(data: AdminData, id: string, choice: Photo
   if (!file) throw new AdminError("invalid", "storage_path");
   const wantPublic = want.consent && want.published;
   const isPublic = file.bucket === "public-media";
-  const words = { caption: want.caption, altText: want.altText };
+  const kind = want.kind ?? photo.kind;
+  const words = { caption: want.caption, altText: want.altText, ...(kind !== photo.kind && { kind }) };
+  if (wantPublic && kind === "poster" && photo.meetingId) {
+    const others = await data.listPhotos(photo.meetingId);
+    if (others.some((o) => o.id !== id && o.kind === "poster" && o.published)) throw new FieldProblem("published", MEDIA_MESSAGES.onePoster);
+  }
 
-  return about("photo", async () => {
+  return onePoster(() => about("photo", async () => {
     if (!isPublic && wantPublic) {
       // 1. the row first: consent on and the public path (not yet published, so no page lists it)
       await data.updatePhoto(id, { ...words, consentConfirmed: true, published: false, storagePath: inBucket(photo.storagePath, "public-media") });
@@ -165,7 +186,7 @@ export async function savePhotoChoice(data: AdminData, id: string, choice: Photo
     if (isPublic && want.published) await moveIfThere(data, file.name, "private-media", "public-media");
     await data.updatePhoto(id, { ...words, consentConfirmed: want.consent, published: want.published });
     return { isPublic };
-  });
+  }));
 }
 
 /** Moves a file unless it is already where it should be (or in neither bucket). */

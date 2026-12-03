@@ -23,6 +23,12 @@ describe("toAdminError (database refusals in plain words)", () => {
     );
     expect(adminErrorMessage(toAdminError({ code: "23505", message: "meetings_number_key" }))).toMatch(/already has this number/);
   });
+
+  it("names a second published poster for a meeting (photos_one_published_poster)", () => {
+    const e = toAdminError({ code: "23505", message: 'duplicate key value violates unique constraint "photos_one_published_poster"' });
+    expect(e).toMatchObject({ code: "duplicate", detail: "poster" });
+    expect(adminErrorMessage(e)).toBe("This meeting already has a poster on the website. Unpublish that poster first, then publish this one.");
+  });
 });
 
 describe("adding and listing admins by email (admin_add_by_email, admin_list_admins)", () => {

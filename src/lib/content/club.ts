@@ -12,6 +12,7 @@ import { faqs as seedFaqs, meetings as seedMeetings, milestones as seedMilestone
 import type { AwardDoorRow, ExcomDoorRow, FaqDoorRow, MeetingDetailDoorRow, MilestoneDoorRow } from "@/lib/forms/backend/types";
 import { parseIsoUtc } from "@/lib/datetime";
 import { CONTENT_TAGS, PUBLIC_CACHE_LIFE } from "./cache";
+import { photoFromDoor, type GalleryPhoto } from "./gallery";
 import { getMeetings, meetingFromDoor } from "./index";
 import { OFFICER_ROLES } from "./officer-roles";
 import { readDoor } from "./read";
@@ -86,7 +87,7 @@ export function meetingDetailFromDoor(row: MeetingDetailDoorRow): MeetingDetail 
 export async function getMeetingDetail(number: number): Promise<MeetingDetail | null> {
   "use cache";
   cacheLife(PUBLIC_CACHE_LIFE);
-  cacheTag(CONTENT_TAGS.meetings);
+  cacheTag(CONTENT_TAGS.meetings, CONTENT_TAGS.photos);
   const row = await readDoor("meeting", (r) => r.publicMeeting(number));
   if (row) return meetingDetailFromDoor(row);
   const all = await readDoor("meetings", (r) => r.publicMeetings());
@@ -114,13 +115,13 @@ export function meetingBadge(meeting: Pick<Meeting, "number" | "kind">, celebrat
   return { label, href: `/meetings/${meeting.number}`, isCelebration: false };
 }
 
-/** How many public photos a published meeting has (public_photos). 0 when none or unknown. */
-export async function getMeetingPhotoCount(number: number): Promise<number> {
+/** A published meeting's public photos (public_photos), every kind. Empty when none or unknown. */
+export async function getMeetingPhotos(number: number): Promise<GalleryPhoto[]> {
   "use cache";
   cacheLife(PUBLIC_CACHE_LIFE);
   cacheTag(CONTENT_TAGS.photos, CONTENT_TAGS.meetings);
   const rows = await readDoor("photos", (r) => r.publicPhotos(number));
-  return rows?.length ?? 0;
+  return (rows ?? []).flatMap((r) => photoFromDoor(r) ?? []);
 }
 
 /** Numbers of the published meetings (or the seed's), for generateStaticParams. */

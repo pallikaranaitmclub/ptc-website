@@ -119,7 +119,7 @@ test("P2 a recap shows the details, agenda, public award winners, recap, share l
   const ld = await page.locator('script[type="application/ld+json"]').allTextContents();
   expect(ld.map((s) => JSON.parse(s)).filter((d) => d["@type"] === "Event")).toEqual([]);
   // no photos yet, so no gallery link
-  await expect(page.getByRole("link", { name: /photos? from this meeting/ })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /^See (all \d+ photos|the photo)$/ })).toHaveCount(0);
 });
 
 test("P2 an upcoming meeting has Event JSON-LD and a guest link", async ({ page }) => {

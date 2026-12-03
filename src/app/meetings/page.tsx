@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { cacheLife, cacheTag } from "next/cache";
+import Image from "next/image";
 import Link from "next/link";
 import { PageHero } from "@/components/club/PageHero";
 import { VisitInvite } from "@/components/club/VisitInvite";
@@ -28,7 +29,7 @@ export const metadata: Metadata = pageMetadata({ title, description, path: "/mee
 async function loadPage(page: number): Promise<MeetingsPage & { celebrationNumber: number }> {
   "use cache";
   cacheLife(PUBLIC_CACHE_LIFE);
-  cacheTag(CONTENT_TAGS.meetings, CONTENT_TAGS.people);
+  cacheTag(CONTENT_TAGS.meetings, CONTENT_TAGS.people, CONTENT_TAGS.photos);
   const [meetings, celebration] = await Promise.all([getMeetings(), getCelebration()]);
   return { ...meetingsPage(meetings, serverNow(), page), celebrationNumber: celebration.meeting.number };
 }
@@ -86,19 +87,29 @@ function UpcomingCard({ meeting, celebrationNumber }: { meeting: Meeting; celebr
   const badge = meetingBadge(meeting, celebrationNumber);
   return (
     <li className={`${cardClass} flex flex-col`}>
-      <p className="font-heading text-small font-semibold tracking-wide text-true-maroon uppercase">
-        {badge.label}
-      </p>
-      <h3 className="mt-2 text-h3 font-semibold text-loyal-blue md:text-h3-lg">
-        <Link href={badge.href} className="underline-offset-4 hover:underline">
-          Meeting #{meeting.number}
-        </Link>
-      </h3>
-      <p className="mt-2 font-semibold">
-        <time dateTime={meeting.startsAt}>{formatInIndia(meeting.startsAt, "date")}</time>
-      </p>
-      <p>{formatInIndia(meeting.startsAt, "time", meeting.endsAt)}</p>
-      <p className="mt-1 text-ink-soft">{meeting.theme ?? "Theme to be announced"}</p>
+      <div className="flex items-start gap-4">
+        {meeting.poster && (
+          // A consented, published poster only (public_meetings); a fixed 4:5 frame, so nothing moves while it loads.
+          <div className="relative aspect-[4/5] w-24 shrink-0 overflow-hidden rounded-button border border-cool-gray bg-fair-gray md:w-28" data-testid="upcoming-poster">
+            <Image src={meeting.poster.src} alt={meeting.poster.alt} fill sizes="(min-width: 768px) 112px, 96px" className="object-contain" />
+          </div>
+        )}
+        <div>
+          <p className="font-heading text-small font-semibold tracking-wide text-true-maroon uppercase">
+            {badge.label}
+          </p>
+          <h3 className="mt-2 text-h3 font-semibold text-loyal-blue md:text-h3-lg">
+            <Link href={badge.href} className="underline-offset-4 hover:underline">
+              Meeting #{meeting.number}
+            </Link>
+          </h3>
+          <p className="mt-2 font-semibold">
+            <time dateTime={meeting.startsAt}>{formatInIndia(meeting.startsAt, "date")}</time>
+          </p>
+          <p>{formatInIndia(meeting.startsAt, "time", meeting.endsAt)}</p>
+          <p className="mt-1 text-ink-soft">{meeting.theme ?? "Theme to be announced"}</p>
+        </div>
+      </div>
       <div className="mt-5 flex flex-1 items-end">
         <Link href="/visit" className={buttonClasses("primary", "w-full sm:w-auto")}>
           Visit as a guest

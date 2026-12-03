@@ -13,7 +13,7 @@ Supabase Postgres. Migrations live in `supabase/migrations` (forward only, appli
 | meetings | number, title, theme, times, draft/published, kind, agenda, recap | admins; read doors |
 | meeting_guests | chief guests for a meeting | admins; `public_celebration()` |
 | awards | meeting, contest and Pathways awards | admins; `public_awards()` |
-| photos | storage path, caption, alt text, consent_confirmed, published | admins; `public_photos()` |
+| photos | storage path, caption, alt text, consent_confirmed, published, kind (poster, group, winner or moment; default moment) | admins; `public_photos()`, the poster via `public_meetings()` and `public_meeting()` |
 | milestones | club history timeline | admins; `public_milestones()` |
 | testimonials | quotes with consent | admins; `public_testimonials()` |
 | newsletters | issues with PDF and cover | admins; `public_newsletters()` |
@@ -40,6 +40,10 @@ the keys stable; the list lives in `src/lib/content/settings.ts`.
 | contact.phone | their phone with country code; Call buttons, and WhatsApp unless contact.whatsapp is set | admin switch |
 | contact.whatsapp | optional separate WhatsApp number | always on |
 | social.facebook, social.instagram, social.linkedin, social.whatsapp_channel, social.youtube | optional https links shown in the footer | always on |
+
+## Meeting photos by kind
+
+Migration `20261203090000_photo_kinds.sql` adds `photos.kind`: `poster`, `group`, `winner` or `moment` (check `photos_kind_check`; rows saved before it are moments). At most one published poster per meeting (unique index `photos_one_published_poster` on `meeting_id` where `kind = 'poster'` and `published`): a second one is refused with `23505`, so the admin app asks the admin to unpublish the first poster before publishing a new one, and extra posters stay private. The migration drops and creates `public_photos`, `public_meetings` and `public_meeting` (their return types changed) with the same rights as before.
 
 ## Storage
 
@@ -71,10 +75,10 @@ Visitors (role `anon`) have no rights on any table. Everything they see or send 
 | public_settings() | anon, authenticated | public settings |
 | public_people() | anon, authenticated | public people, masked |
 | public_excom() | anon, authenticated | officer terms of public people, all terms, newest first |
-| public_meetings() | anon, authenticated | published meetings (no agenda) |
-| public_meeting(p_number) | anon, authenticated | one published meeting with agenda and recap |
+| public_meetings() | anon, authenticated | published meetings (no agenda), with `poster_path` and `poster_alt_text` |
+| public_meeting(p_number) | anon, authenticated | one published meeting with agenda, recap, `poster_path` and `poster_alt_text` |
 | public_awards() | anon, authenticated | published awards of public people |
-| public_photos(p_meeting_number) | anon, authenticated | public photos, all or for one meeting (null = all) |
+| public_photos(p_meeting_number) | anon, authenticated | public photos with their `kind`, all or for one meeting (null = all) |
 | public_milestones() | anon, authenticated | published milestones |
 | public_testimonials() | anon, authenticated | consented, published quotes of public people |
 | public_newsletters() | anon, authenticated | published issues |
@@ -113,7 +117,7 @@ Admins cannot read `auth.users` through the API, so two functions in `public` re
 
 ## Consent masking
 
-A person appears in any read door only when `consent_profile` is on. Their photo path is returned only when `consent_photo` is on, phone only when `consent_phone` is on, email only when `consent_email` is on; otherwise the field is null. A photo needs `consent_confirmed` and `published`. A testimonial needs its own `consent`, `published` and a public person. Awards and chief guests show only public people. The guestbook returns only `approved` entries and never has phone or email. Settings appear only when `is_public` is on. Unpublished meetings, milestones, newsletters and FAQs never appear.
+A person appears in any read door only when `consent_profile` is on. Their photo path is returned only when `consent_photo` is on, phone only when `consent_phone` is on, email only when `consent_email` is on; otherwise the field is null. A photo needs `consent_confirmed` and `published`, whatever its kind. A meeting's `poster_path` and `poster_alt_text` (in `public_meetings()` and `public_meeting()`) are null unless its poster photo (`kind` = `poster`) has `consent_confirmed`, is published and its file is in `public-media`. A testimonial needs its own `consent`, `published` and a public person. Awards and chief guests show only public people. The guestbook returns only `approved` entries and never has phone or email. Settings appear only when `is_public` is on. Unpublished meetings, milestones, newsletters and FAQs never appear.
 
 ## Setting the gate secret
 

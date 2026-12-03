@@ -77,6 +77,8 @@ function fullForm(): FormData {
     name: "photos/105/a1b2c3d4-0001.webp",
     caption: "A caption",
     alt_text: "Members on stage",
+    // meeting photos by kind: addPhotos and savePhoto take the kind too
+    photo_kind: "poster",
     issue_number: "7",
     month: "2026-11",
     pdf_name: "newsletters/7/a1b2c3d4-0002.pdf",
@@ -113,8 +115,8 @@ describe("admin Server Actions refuse without an admin session", () => {
         "deleteOfficer",
         // Gallery and newsletters
         "prepareUpload",
-        "addPhotos",
-        "savePhoto",
+        "addPhotos", // takes photo_kind (poster, group, winner, moment)
+        "savePhoto", // takes photo_kind
         "deletePhoto",
         "saveNewsletter",
         "deleteNewsletter",
@@ -192,4 +194,19 @@ describe("addAdmin adds by email (A8)", () => {
     expect(result.status).toBe("error");
     expect(result.message).toBe("That email has no confirmed account yet. Ask them to accept the invite first.");
   });
+});
+
+describe("photo kinds: every kind is refused without an admin session (K4)", () => {
+  for (const kind of ["poster", "group", "winner", "moment"]) {
+    it(`addPhotos and savePhoto refuse a ${kind} for signed-out callers and non-admins`, async () => {
+      const fd = fullForm();
+      fd.set("photo_kind", kind);
+      ctx.current = { state: "signed_out" };
+      expect(await media.addPhotos(IDLE, fd)).toEqual({ status: "error", message: ADMIN_MESSAGES.signedOut, fieldErrors: {} });
+      expect(await media.savePhoto(IDLE, fd)).toEqual({ status: "error", message: ADMIN_MESSAGES.signedOut, fieldErrors: {} });
+      ctx.current = { state: "not_admin", user: { id: "00000000-0000-4000-8000-000000000009", email: "member@example.com" }, data: trapData() } as unknown as AdminContext;
+      expect(await media.addPhotos(IDLE, fd)).toEqual({ status: "error", message: ADMIN_MESSAGES.notAdmin, fieldErrors: {} });
+      expect(await media.savePhoto(IDLE, fd)).toEqual({ status: "error", message: ADMIN_MESSAGES.notAdmin, fieldErrors: {} });
+    });
+  }
 });

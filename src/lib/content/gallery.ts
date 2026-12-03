@@ -7,19 +7,49 @@
  * or from the fake storage in tests (src/lib/media/fake-storage.ts).
  */
 import { cacheLife, cacheTag } from "next/cache";
-import { selectBackendKind } from "@/lib/forms/config";
-import type { NewsletterDoorRow, PhotoDoorRow } from "@/lib/forms/backend/types";
+import type { NewsletterDoorRow, PhotoDoorRow, PhotoKind } from "@/lib/forms/backend/types";
 import { getFormsRuntime } from "@/lib/forms/runtime";
-import { publicMediaUrl } from "@/lib/links";
-import { fakePublicUrl, findObject } from "@/lib/media/fake-storage";
+import { findObject } from "@/lib/media/fake-storage";
 import { splitPath } from "@/lib/media/paths";
 import { parseIsoUtc } from "@/lib/datetime";
 import { CONTENT_TAGS, PUBLIC_CACHE_LIFE } from "./cache";
 import { getMeetings } from "./index";
+import { mediaUrl, usesFakeStorage } from "./media";
 import { readDoor } from "./read";
 import type { Meeting } from "./types";
 
-export type GalleryPhoto = { id: string; src: string; alt: string; caption: string | null };
+export { mediaUrl } from "./media";
+
+export type GalleryPhoto = { id: string; src: string; alt: string; caption: string | null; kind: PhotoKind };
+
+/** The album's groups, in the order pages show them. */
+export const PHOTO_GROUPS: readonly { kind: PhotoKind; title: string }[] = [
+  { kind: "poster", title: "Poster" },
+  { kind: "group", title: "Group photos" },
+  { kind: "winner", title: "Winners" },
+  { kind: "moment", title: "Moments" },
+];
+
+export type PhotoGroup = { kind: PhotoKind; title: string; photos: GalleryPhoto[] };
+
+/** An album grouped by kind (Poster, Group photos, Winners, Moments), order kept inside each group, empty groups left out. */
+export function groupByKind(photos: readonly GalleryPhoto[]): PhotoGroup[] {
+  return PHOTO_GROUPS.map((g) => ({ ...g, photos: photos.filter((p) => p.kind === g.kind) })).filter((g) => g.photos.length > 0);
+}
+
+/** A photo with its number in the album viewer (/gallery/<n>#photo-<viewerIndex>). */
+export type NumberedPhoto = GalleryPhoto & { viewerIndex: number };
+
+export type RecapPhotos = { poster: NumberedPhoto | null; groups: NumberedPhoto[]; winners: NumberedPhoto[]; moments: NumberedPhoto[] };
+
+/** A meeting's photos for its recap page, numbered the way the album viewer numbers them. */
+export function recapPhotos(photos: readonly GalleryPhoto[]): RecapPhotos {
+  const numbered = groupByKind(photos)
+    .flatMap((g) => g.photos)
+    .map((p, i) => ({ ...p, viewerIndex: i + 1 }));
+  const of = (kind: PhotoKind) => numbered.filter((p) => p.kind === kind);
+  return { poster: of("poster")[0] ?? null, groups: of("group"), winners: of("winner"), moments: of("moment") };
+}
 
 export type GalleryAlbum = {
   number: number;
@@ -43,21 +73,6 @@ export type NewsletterIssue = {
   pdfSize: number | null;
 };
 
-function usesFakeStorage(): boolean {
-  try {
-    return selectBackendKind(process.env) === "fake";
-  } catch {
-    return false;
-  }
-}
-
-/** The address of a public-media file; null for anything else (never a private file). */
-export function mediaUrl(path: string | null, fake = usesFakeStorage()): string | null {
-  const file = splitPath(path);
-  if (!file || file.bucket !== "public-media") return null;
-  return fake ? fakePublicUrl(file.name) : publicMediaUrl(path);
-}
-
 /** A door row as a photo the page can show. Every photo has alt text: its own, or a plain description. */
 export function photoFromDoor(row: PhotoDoorRow, fake?: boolean): GalleryPhoto | null {
   const src = mediaUrl(row.storage_path, fake);
@@ -65,7 +80,7 @@ export function photoFromDoor(row: PhotoDoorRow, fake?: boolean): GalleryPhoto |
   const alt =
     row.alt_text?.trim() ||
     (row.meeting_number !== null ? `Photo from Meeting #${row.meeting_number} of Pallikaranai Toastmasters Club` : "Photo from a Pallikaranai Toastmasters Club meeting");
-  return { id: row.id, src, alt, caption: row.caption?.trim() || null };
+  return { id: row.id, src, alt, caption: row.caption?.trim() || null, kind: row.kind ?? "moment" };
 }
 
 /** Albums by meeting, newest meeting first. Photos of no meeting or an unpublished one are left out. */
@@ -82,7 +97,8 @@ export function albumsFrom(rows: readonly PhotoDoorRow[], meetings: readonly Mee
     .sort((a, b) => parseIsoUtc(b.startsAt).getTime() - parseIsoUtc(a.startsAt).getTime())
     .map((m) => {
       const photos = byNumber.get(m.number)!;
-      return { number: m.number, startsAt: m.startsAt, theme: m.theme, count: photos.length, cover: photos[0] };
+      const cover = photos.find((p) => p.kind === "group") ?? groupByKind(photos)[0].photos[0];
+      return { number: m.number, startsAt: m.startsAt, theme: m.theme, count: photos.length, cover };
     });
 }
 

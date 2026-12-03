@@ -151,7 +151,7 @@ test("GA7 gallery pages at 375px: axe clean, no sideways scroll, no layout shift
 
 test("G3 a recap with public photos links to its album", async ({ page }) => {
   await page.goto(`/meetings/${ALBUM_NUMBER}`);
-  const link = page.getByRole("link", { name: `See ${GALLERY_PHOTOS.length} photos from this meeting` });
+  const link = page.getByRole("link", { name: `See all ${GALLERY_PHOTOS.length} photos` });
   await expect(link).toHaveAttribute("href", `/gallery/${ALBUM_NUMBER}`);
   await link.click();
   await expect(page).toHaveURL(new RegExp(`/gallery/${ALBUM_NUMBER}$`));

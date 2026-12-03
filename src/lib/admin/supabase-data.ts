@@ -12,6 +12,7 @@ import {
   type AdminPhoto,
   type MediaBucket,
   type NewsletterPatch,
+  type PhotoKind,
   type PhotoPatch,
   type StoredFile,
   type UploadTarget,
@@ -57,6 +58,7 @@ export function toAdminError(error: PgError): AdminError {
   const message = error?.message ?? "";
   if (!code && /^(TimeoutError|AbortError|TypeError)\b/.test(message)) return new AdminError("unavailable");
   if (code === "42501" || code === "PGRST301" || code === "PGRST302") return new AdminError("not_allowed");
+  if (code === "23505" && /photos_one_published_poster/.test(message)) return new AdminError("duplicate", "poster");
   if (code === "23505") return new AdminError("duplicate", /number/.test(`${message} ${error?.details ?? ""}`) ? "number" : null);
   if (code === "23503") return new AdminError("not_found", "reference");
   if (code === "PT409") return new AdminError("public_file");
@@ -307,6 +309,7 @@ type PhotoRow = {
   published: boolean;
   sort_order: number;
   created_at: string;
+  kind: PhotoKind;
   meetings: { number: number; starts_at: string } | null;
 };
 
@@ -320,7 +323,7 @@ type NewsletterRow = {
   published: boolean;
 };
 
-const PHOTO_COLUMNS = "id, meeting_id, storage_path, caption, alt_text, consent_confirmed, published, sort_order, created_at, meetings(number, starts_at)";
+const PHOTO_COLUMNS = "id, meeting_id, storage_path, caption, alt_text, consent_confirmed, published, sort_order, created_at, kind, meetings(number, starts_at)";
 const NEWSLETTER_COLUMNS = "id, issue_number, title, published_on, pdf_path, cover_path, published";
 
 const toPhoto = (p: PhotoRow): AdminPhoto => ({
@@ -334,6 +337,7 @@ const toPhoto = (p: PhotoRow): AdminPhoto => ({
   published: p.published,
   sortOrder: p.sort_order,
   createdAt: iso(p.created_at),
+  kind: p.kind ?? "moment",
 });
 
 const toNewsletter = (n: NewsletterRow): AdminNewsletter => ({
@@ -354,6 +358,7 @@ function photoValues(p: PhotoPatch): Record<string, unknown> {
   if (p.consentConfirmed !== undefined) v.consent_confirmed = p.consentConfirmed;
   if (p.published !== undefined) v.published = p.published;
   if (p.sortOrder !== undefined) v.sort_order = p.sortOrder;
+  if (p.kind !== undefined) v.kind = p.kind;
   return v;
 }
 
@@ -844,7 +849,7 @@ export class SupabaseAdminData implements AdminData {
     return row ? toPhoto(row) : null;
   }
 
-  async insertPhoto(input: { meetingId: string; storagePath: string; caption: string | null; altText: string | null }): Promise<string> {
+  async insertPhoto(input: { meetingId: string; storagePath: string; caption: string | null; altText: string | null; kind?: PhotoKind }): Promise<string> {
     const last = check(
       await this.db.from("photos").select("sort_order").eq("meeting_id", input.meetingId).order("sort_order", { ascending: false }).limit(1),
     ) as { sort_order: number }[];
@@ -856,6 +861,7 @@ export class SupabaseAdminData implements AdminData {
           storage_path: input.storagePath,
           caption: input.caption,
           alt_text: input.altText,
+          kind: input.kind ?? "moment",
           sort_order: last.length > 0 ? last[0].sort_order + 1 : 0,
         })
         .select("id")

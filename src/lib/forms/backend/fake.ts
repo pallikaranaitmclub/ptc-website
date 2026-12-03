@@ -14,6 +14,7 @@ import {
   type PhotoDoorRow,
   type CelebrationJson,
   type MeetingDoorRow,
+  type PhotoKind,
   type SettingDoorRow,
   type TestimonialDoorRow,
   type ContactMessageArgs,
@@ -174,6 +175,8 @@ export type FakePhotoRow = {
   published: boolean;
   sort_order: number;
   created_at?: string;
+  /** Missing means moment, the column default. */
+  kind?: PhotoKind;
 };
 
 /** public.newsletters. */
@@ -509,7 +512,15 @@ export class FakeFormsBackend implements DoorsBackend {
       .map((s) => ({ key: s.key, value: structuredClone(s.value) }));
   }
 
-  /** As public_meetings(): published meetings, newest first, no agenda or recap. */
+  /** The meeting's poster as the doors give it: consented, published, in public-media; else nulls. */
+  private posterOf(meetingId: string): Pick<MeetingDoorRow, "poster_path" | "poster_alt_text"> {
+    const poster = this.store.state.photos
+      .filter((ph) => ph.meeting_id === meetingId && ph.kind === "poster" && ph.consent_confirmed && ph.published && ph.storage_path.startsWith("public-media/"))
+      .sort((a, b) => a.sort_order - b.sort_order || byText(a.created_at ?? "", b.created_at ?? ""))[0];
+    return { poster_path: poster?.storage_path ?? null, poster_alt_text: poster?.alt_text ?? null };
+  }
+
+  /** As public_meetings(): published meetings, newest first, no agenda or recap; the public poster, if any. */
   async publicMeetings(): Promise<MeetingDoorRow[]> {
     return this.store.state.meetings
       .filter((m) => m.status === "published")
@@ -523,6 +534,7 @@ export class FakeFormsBackend implements DoorsBackend {
         ends_at: m.ends_at,
         kind: m.kind,
         venue_override: m.venue_override,
+        ...this.posterOf(m.id),
       }));
   }
 
@@ -561,6 +573,7 @@ export class FakeFormsBackend implements DoorsBackend {
       venue_override: m.venue_override,
       agenda: structuredClone(m.agenda),
       recap: m.recap ?? null,
+      ...this.posterOf(m.id),
     };
   }
 
@@ -668,6 +681,7 @@ export class FakeFormsBackend implements DoorsBackend {
         caption: ph.caption,
         alt_text: ph.alt_text,
         sort_order: ph.sort_order,
+        kind: ph.kind ?? "moment",
       }));
   }
 

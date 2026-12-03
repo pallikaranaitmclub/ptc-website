@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FAKE_ADMIN } from "../src/lib/admin/fake-users";
+import { CONSENT_TEXT } from "../src/lib/admin/media-forms";
 import { FILE_MESSAGES } from "../src/lib/media/files";
 import { ADMIN_URL, SEED_PAST_MEETING } from "./admin-seed";
 import { hasSidewaysScroll, seriousAxe, signIn, submit } from "./admin-helpers";
@@ -66,7 +67,7 @@ test("GA2 consent, a description and Publish put it on /gallery; unticking conse
   await page.goto(`/admin/gallery?meeting=${SEED_PAST_MEETING.id}`);
   let card = page.getByTestId("photo-card");
   // publishing needs a description
-  await card.getByRole("checkbox", { name: /Everyone clearly shown in this photo agreed to be on the website, and no children are shown/ }).check();
+  await card.getByRole("checkbox", { name: CONSENT_TEXT }).check();
   await card.getByRole("checkbox", { name: "Publish" }).check();
   await submit(page, card.getByRole("button", { name: "Save photo" }));
   await expect(card.getByText("Describe the photo for people who cannot see it before you publish it.")).toBeVisible();
@@ -87,7 +88,7 @@ test("GA2 consent, a description and Publish put it on /gallery; unticking conse
 
   // untick consent: the file goes back first, the old public address stops working, the page drops it
   card = page.getByTestId("photo-card");
-  await card.getByRole("checkbox", { name: /Everyone clearly shown/ }).uncheck();
+  await card.getByRole("checkbox", { name: CONSENT_TEXT }).uncheck();
   await submit(page, card.getByRole("button", { name: "Save photo" }));
   await expect(page.getByTestId("photo-status")).toHaveText("Private: only admins can see it");
   expect(objectsOf(`photos/${N}/`)[0].bucket_id).toBe("private-media");

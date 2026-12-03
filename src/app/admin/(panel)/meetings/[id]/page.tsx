@@ -2,13 +2,15 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AwardForm } from "@/components/admin/ClubForms";
+import { PhotoUploader } from "@/components/admin/GalleryForms";
 import { MeetingForm } from "@/components/admin/MeetingForm";
+import { PhotoList } from "@/components/admin/PhotoList";
 import { Notice, PageHeading, cardClass, linkClass } from "@/components/admin/ui";
 import { utcToIndia } from "@/lib/admin/times";
 import { isUuid } from "@/lib/admin/validate";
 import { saveAward } from "../../../_actions/club";
 import { saveMeeting } from "../../../_actions/meetings";
-import { adminPageData, one } from "../../../_lib";
+import { adminPageData, one, photoPreviews } from "../../../_lib";
 
 export const metadata: Metadata = { title: "Edit meeting" };
 
@@ -17,13 +19,16 @@ export default async function EditMeetingPage({ params, searchParams }: PageProp
   if (!admin) return null;
   const { id } = await params;
   if (!isUuid(id)) notFound();
-  const [meeting, guests, people, allAwards] = await Promise.all([
+  const [meeting, guests, people, allAwards, photos] = await Promise.all([
     admin.data.getMeeting(id),
     admin.data.listMeetingGuests(id),
     admin.data.listPeople(),
     admin.data.listAwards(),
+    admin.data.listPhotos(id),
   ]);
   if (!meeting) notFound();
+  const previews = await photoPreviews(admin.data, photos);
+  const shown = photos.filter((p) => p.published && p.storagePath.startsWith("public-media/")).length;
   const query = await searchParams;
   const saved = one(query.saved);
   const awardSaved = one(query.award) === "saved";
@@ -104,6 +109,30 @@ export default async function EditMeetingPage({ params, searchParams }: PageProp
         )}
         <h3 className="text-h3 font-semibold text-loyal-blue">Add an award</h3>
         <AwardForm key={`award-${awards.length}`} award={null} people={personOptions} action={saveAward} meeting={{ number: meeting.number }} />
+      </section>
+
+      <section id="photos" aria-labelledby="meeting-photos-title" className="space-y-4 border-t border-cool-gray pt-8">
+        <h2 id="meeting-photos-title" className="text-h2 font-semibold text-loyal-blue">
+          Photos
+        </h2>
+        <p className="text-small text-ink-soft">
+          The poster shows beside the meeting details and on the meeting cards, group photos lead the recap, winner photos show in a Winners
+          strip with their captions, then the moments. A photo shows on the website only after you describe it, tick the consent box and
+          publish it. {photos.length} {photos.length === 1 ? "photo" : "photos"}, {shown} on the website.
+        </p>
+        <PhotoUploader key={`uploader-${meeting.id}`} meeting={{ id: meeting.id, number: meeting.number }} mode="buttons" />
+        {photos.length === 0 ? (
+          <p>No photos for this meeting yet. Use the buttons above.</p>
+        ) : (
+          <PhotoList photos={photos} previews={previews} />
+        )}
+        {shown > 0 && meeting.status === "published" && (
+          <p>
+            <Link href={`/meetings/${meeting.number}`} className={linkClass}>
+              See this meeting on the website
+            </Link>
+          </p>
+        )}
       </section>
     </div>
   );

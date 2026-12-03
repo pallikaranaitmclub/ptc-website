@@ -9,13 +9,14 @@ import { PhotoViewer } from "@/components/gallery/PhotoViewer";
 import { Section } from "@/components/ui/Section";
 import { getSiteSettings } from "@/lib/content";
 import { CONTENT_TAGS, PUBLIC_CACHE_LIFE } from "@/lib/content/cache";
-import { getAlbum, getGalleryAlbums, type Album } from "@/lib/content/gallery";
+import { getAlbum, getGalleryAlbums, groupByKind, type Album } from "@/lib/content/gallery";
 import { parseMeetingNumber } from "@/lib/content/meeting-gate";
 import { formatInIndia } from "@/lib/datetime";
 import { pageMetadata } from "@/lib/page-metadata";
 
 /**
- * One meeting's photos. Unknown and draft meeting numbers are not found
+ * One meeting's photos, grouped as Poster, Group photos, Winners and Moments
+ * (empty groups hidden). Unknown and draft meeting numbers are not found
  * (src/proxy.ts gives them a real 404). Albums with photos are prerendered;
  * others render on their first visit and are then cached, like the recaps.
  */
@@ -70,7 +71,7 @@ export default async function AlbumPage({ params }: PageProps<"/gallery/[number]
         ) : (
           <>
             <p className="mt-2 text-ink-soft">Tap a photo to see it larger.</p>
-            <PhotoViewer photos={photos} meetingNumber={meeting.number} />
+            <PhotoViewer groups={groupByKind(photos)} />
           </>
         )}
         <p className="mt-10 flex flex-col gap-3 sm:flex-row sm:gap-8">

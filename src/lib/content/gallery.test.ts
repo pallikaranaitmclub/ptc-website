@@ -1,18 +1,19 @@
 import { describe, expect, it } from "vitest";
-import type { PhotoDoorRow } from "@/lib/forms/backend/types";
-import { albumsFrom, issueFromDoor, mediaUrl, monthYear, photoFromDoor } from "./gallery";
+import type { PhotoDoorRow, PhotoKind } from "@/lib/forms/backend/types";
+import { PHOTO_GROUPS, albumsFrom, groupByKind, issueFromDoor, mediaUrl, monthYear, photoFromDoor, recapPhotos } from "./gallery";
 import type { Meeting } from "./types";
 
 const SUPA = "https://example-project.supabase.co";
 
 const meeting = (number: number, startsAt: string): Meeting => ({ number, kind: "regular", startsAt, endsAt: startsAt, theme: `Theme ${number}` });
-const row = (id: string, number: number | null, path: string, alt: string | null = "Members on stage"): PhotoDoorRow => ({
+const row = (id: string, number: number | null, path: string, alt: string | null = "Members on stage", kind: PhotoKind = "moment"): PhotoDoorRow => ({
   id,
   meeting_number: number,
   storage_path: path,
   caption: null,
   alt_text: alt,
   sort_order: 0,
+  kind,
 });
 
 describe("mediaUrl", () => {
@@ -46,6 +47,49 @@ describe("albumsFrom (G1)", () => {
   it("every photo has alt text", () => {
     expect(photoFromDoor(row("1", 104, "public-media/p/1.webp", null), true)?.alt).toBe("Photo from Meeting #104 of Pallikaranai Toastmasters Club");
     expect(photoFromDoor(row("1", null, "public-media/p/1.webp", "  "), true)?.alt).toBe("Photo from a Pallikaranai Toastmasters Club meeting");
+  });
+});
+
+describe("photo kinds", () => {
+  const rows = [
+    row("m1", 105, "public-media/p/m1.webp", "Moment one", "moment"),
+    row("w1", 105, "public-media/p/w1.webp", "Winner one", "winner"),
+    row("g1", 105, "public-media/p/g1.webp", "Group one", "group"),
+    row("p1", 105, "public-media/p/p1.webp", "The poster", "poster"),
+    row("m2", 105, "public-media/p/m2.webp", "Moment two", "moment"),
+    row("g2", 105, "public-media/p/g2.webp", "Group two", "group"),
+  ];
+  const photos = rows.map((r) => photoFromDoor(r, true)!);
+
+  it("a photo keeps its kind", () => {
+    expect(photos.map((p) => p.kind)).toEqual(["moment", "winner", "group", "poster", "moment", "group"]);
+  });
+
+  it("groups an album as Poster, Group photos, Winners, Moments, keeping the order inside each group and hiding empty groups", () => {
+    expect(PHOTO_GROUPS.map((g) => g.title)).toEqual(["Poster", "Group photos", "Winners", "Moments"]);
+    expect(groupByKind(photos).map((g) => [g.title, g.photos.map((p) => p.id)])).toEqual([
+      ["Poster", ["p1"]],
+      ["Group photos", ["g1", "g2"]],
+      ["Winners", ["w1"]],
+      ["Moments", ["m1", "m2"]],
+    ]);
+    expect(groupByKind(photos.filter((p) => p.kind === "moment")).map((g) => g.title)).toEqual(["Moments"]);
+    expect(groupByKind([])).toEqual([]);
+  });
+
+  it("splits a recap's photos, numbered as the album viewer numbers them", () => {
+    const recap = recapPhotos(photos);
+    expect(recap.poster).toMatchObject({ id: "p1", viewerIndex: 1 });
+    expect(recap.groups.map((p) => [p.id, p.viewerIndex])).toEqual([["g1", 2], ["g2", 3]]);
+    expect(recap.winners.map((p) => [p.id, p.viewerIndex])).toEqual([["w1", 4]]);
+    expect(recap.moments.map((p) => [p.id, p.viewerIndex])).toEqual([["m1", 5], ["m2", 6]]);
+    expect(recapPhotos([])).toEqual({ poster: null, groups: [], winners: [], moments: [] });
+  });
+
+  it("an album's cover is a group photo when there is one, else its first photo", () => {
+    const meetings = [meeting(105, "2026-11-29T10:30:00Z")];
+    expect(albumsFrom(rows, meetings, true)[0].cover.id).toBe("g1");
+    expect(albumsFrom([rows[0], rows[3]], meetings, true)[0].cover.id).toBe("p1");
   });
 });
 

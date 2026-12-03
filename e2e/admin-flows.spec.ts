@@ -1,7 +1,11 @@
+import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { FAKE_ADMIN, FAKE_HELPER, FAKE_UNCONFIRMED } from "../src/lib/admin/fake-users";
 import { ADMIN_URL, SEED_GUESTS, SEED_MESSAGE, SEED_PERSON, SEED_WISHES } from "./admin-seed";
-import { expectNotice, signIn, submit, tileCount } from "./admin-helpers";
+import { CONSENT_TEXT } from "../src/lib/admin/media-forms";
+import { ONE_POSTER } from "../src/lib/admin/messages";
+import { expectNotice, hasSidewaysScroll, seriousAxe, signIn, submit, tileCount } from "./admin-helpers";
+import { makePng } from "./image-fixtures";
 import { readStore, useUniqueIp, waitForTurnstile } from "./forms-helpers";
 
 /**
@@ -271,4 +275,165 @@ test("A10 add a meeting and publish it on a 375px phone with taps and typing onl
   expect(m?.status).toBe("published");
   expect(m?.starts_at).toBe("2026-12-27T10:30:00.000Z");
 });
+});
+
+/** Sum of layout-shift entries from page load until now (0 means nothing moved). */
+async function layoutShift(page: Page): Promise<number> {
+  return page.evaluate(
+    () =>
+      new Promise<number>((resolve) => {
+        let total = 0;
+        new PerformanceObserver((list) => {
+          for (const e of list.getEntries() as unknown as { value: number; hadRecentInput: boolean }[]) if (!e.hadRecentInput) total += e.value;
+        }).observe({ type: "layout-shift", buffered: true });
+        setTimeout(() => resolve(total), 500);
+      }),
+  );
+}
+
+const pageText = async (page: Page, path: string) => (await (await page.request.get(path)).text()).replace(/\s+/g, " ");
+
+test("K3 + K5 meeting photos by kind: poster, group photo and winner photo from the meeting screen, shown in the right places; unticking consent takes the poster off", async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, FAKE_ADMIN);
+  // the meeting on the home page's next meeting card (deterministic here: this file runs in order)
+  const visitorContext = await browser.newContext({ baseURL: ADMIN_URL, viewport: { width: 375, height: 812 } });
+  const visitor = await visitorContext.newPage();
+  await visitor.goto("/");
+  const label = await visitor.locator("#next-meeting-title + p").innerText();
+  const number = Number(/#(\d+)/.exec(label)?.[1]);
+  await expect(visitor.getByTestId("next-meeting-poster")).toHaveCount(0);
+  const meeting = store().meetings.find((m) => m.number === number)!;
+  expect(meeting.status).toBe("published");
+
+  await page.goto(`/admin/meetings/${meeting.id}#photos`);
+  const section = page.locator("#photos");
+  await expect(section.getByRole("heading", { level: 2, name: "Photos" })).toBeVisible();
+  await expect(section).toContainText("A meeting shows one poster.");
+  const upload = async (kind: string, name: string, width: number, height: number) => {
+    const cards = section.getByTestId(`admin-photo-group-${kind}`).getByTestId("photo-card");
+    const before = await cards.count();
+    await section.getByTestId(`photo-input-${kind}`).setInputFiles({ name, mimeType: "image/png", buffer: makePng(width, height, [[0, 65, 101], [242, 223, 116], [119, 36, 50]]) });
+    await expect(cards).toHaveCount(before + 1, { timeout: 20_000 });
+    await expect(section.getByRole("status").filter({ hasText: "1 photo added" })).toBeVisible();
+  };
+  const publishCard = async (kind: string, alt: string, caption?: string, index = 0) => {
+    const card = section.getByTestId(`admin-photo-group-${kind}`).getByTestId("photo-card").nth(index);
+    await card.getByLabel("Describe the photo").fill(alt);
+    if (caption) await card.getByLabel(/^Caption/).fill(caption);
+    await card.getByRole("checkbox", { name: CONSENT_TEXT }).check();
+    await card.getByRole("checkbox", { name: "Publish" }).check();
+    await submit(page, card.getByRole("button", { name: "Save photo" }));
+  };
+  await upload("poster", "poster.png", 900, 1125);
+  await upload("group", "group.png", 1500, 1000);
+  await upload("winner", "winner.png", 900, 1125);
+  await expect(section.getByRole("heading", { level: 3, name: "Poster (1)" })).toBeVisible();
+  await expect(section.getByRole("heading", { level: 3, name: "Group photos (1)" })).toBeVisible();
+  await expect(section.getByRole("heading", { level: 3, name: "Winners (1)" })).toBeVisible();
+  const posterAlt = `Test poster for Meeting #${number}`;
+  await publishCard("poster", posterAlt);
+  await expect(section.getByTestId("admin-photo-group-poster").getByTestId("photo-status")).toHaveText("On the website");
+  await publishCard("group", "Test group photo of everyone");
+  await publishCard("winner", "Test winner holding a ribbon", "Best Speaker: Test Winner Name");
+  await expect(section.getByTestId("photo-status")).toHaveText(["On the website", "On the website", "On the website"]);
+  const files = store().storage_objects.filter((o) => o.name.startsWith(`photos/${number}/`));
+  expect(files.map((f) => f.bucket_id)).toEqual(["public-media", "public-media", "public-media"]);
+  expect(store().photos.filter((p) => p.meeting_id === meeting.id).map((p) => p.kind).sort()).toEqual(["group", "poster", "winner"]);
+
+  // one poster per meeting: a second one stays private, and the screen says why
+  await upload("poster", "poster-2.png", 900, 1125);
+  await publishCard("poster", "A second test poster", undefined, 1);
+  await expect(section.getByText(ONE_POSTER)).toBeVisible();
+  await expect(section.getByTestId("admin-photo-group-poster").getByTestId("photo-status").nth(1)).toHaveText("Private: only admins can see it");
+
+  // the recap page: poster near the top, the group photo leads the recap, the winner in the Winners strip
+  await expect.poll(() => pageText(page, `/meetings/${number}`)).toContain(posterAlt);
+  await visitor.goto(`/meetings/${number}`);
+  await expect(visitor.locator("h1")).toHaveCount(1);
+  await expect(visitor.getByTestId("meeting-poster").locator("img")).toHaveAttribute("alt", posterAlt);
+  await expect(visitor.getByTestId("recap-group-photos").locator("img")).toHaveAttribute("alt", "Test group photo of everyone");
+  const winners = visitor.getByTestId("recap-winners");
+  await expect(winners.locator("img")).toHaveAttribute("alt", "Test winner holding a ribbon");
+  await expect(winners).toContainText("Best Speaker: Test Winner Name");
+  await expect(visitor.getByRole("heading", { level: 3, name: "Winners" })).toBeVisible();
+  await expect(visitor.getByRole("link", { name: "See all 3 photos" })).toHaveAttribute("href", `/gallery/${number}`);
+  expect(await visitor.content()).not.toContain("A second test poster");
+  // K5 on the recap with poster and photos: axe clean at 375px, no sideways scroll, nothing moves while images load
+  expect(await seriousAxe(visitor)).toEqual([]);
+  expect(await hasSidewaysScroll(visitor)).toBe(false);
+  await visitor.mouse.wheel(0, 4000);
+  await visitor.waitForFunction(() => [...document.querySelectorAll<HTMLImageElement>("main img")].every((i) => i.complete && i.naturalWidth > 0));
+  await visitor.mouse.wheel(0, -4000);
+  expect(await layoutShift(visitor)).toBe(0);
+
+  // the album, grouped by kind; a recap photo opens in its viewer
+  await visitor.goto(`/gallery/${number}`);
+  await expect(visitor.locator("h1")).toHaveCount(1);
+  await expect(visitor.getByRole("heading", { level: 3 })).toHaveText(["Poster", "Group photos", "Winners"]);
+  await expect(visitor.getByTestId("album-group-winner")).toContainText("Best Speaker: Test Winner Name");
+  expect(await seriousAxe(visitor)).toEqual([]);
+  expect(await hasSidewaysScroll(visitor)).toBe(false);
+  await visitor.goto(`/gallery/${number}#photo-3`);
+  await expect(visitor.locator("#photo-3 img")).toHaveAttribute("alt", "Test winner holding a ribbon");
+  await visitor.keyboard.press("Escape");
+  await expect(visitor.locator("#photo-3")).toBeHidden();
+
+  // the poster thumbnail on the home next meeting card and the /meetings upcoming card
+  await visitor.goto("/");
+  await expect(visitor.getByTestId("next-meeting-poster").locator("img")).toHaveAttribute("alt", posterAlt);
+  expect(await layoutShift(visitor)).toBe(0);
+  expect(await seriousAxe(visitor)).toEqual([]);
+  expect(await hasSidewaysScroll(visitor)).toBe(false);
+  await visitor.goto("/meetings");
+  const upcoming = visitor.getByRole("list", { name: "Upcoming meetings" }).getByRole("listitem").filter({ hasText: `Meeting #${number}` });
+  await expect(upcoming.getByTestId("upcoming-poster").locator("img")).toHaveAttribute("alt", posterAlt);
+  expect(await seriousAxe(visitor)).toEqual([]);
+  expect(await hasSidewaysScroll(visitor)).toBe(false);
+
+  // the gallery screen shows the same groups and has a kind selector for uploads
+  await page.goto(`/admin/gallery?meeting=${meeting.id}`);
+  await expect(page.getByTestId("upload-kind").locator("option")).toHaveText(["Poster", "Group photo", "Winner photo", "Moment"]);
+  await expect(page.getByRole("heading", { level: 3, name: "Poster (2)" })).toBeVisible();
+
+  const shots = process.env.PTC_SHOTS_DIR;
+  if (shots) {
+    const shooterContext = await browser.newContext({ baseURL: ADMIN_URL, viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+    await shooterContext.addCookies(await page.context().cookies());
+    const shooter = await shooterContext.newPage();
+    await shooter.goto(`/admin/meetings/${meeting.id}`);
+    await shooter.locator("#photos").screenshot({ path: join(shots, "kinds-admin-photos.png") });
+    await shooter.goto(`/meetings/${number}`);
+    await shooter.mouse.wheel(0, 4000);
+    await shooter.waitForFunction(() => [...document.querySelectorAll<HTMLImageElement>("main img")].every((i) => i.complete && i.naturalWidth > 0));
+    await shooter.mouse.wheel(0, -4000);
+    await shooter.screenshot({ path: join(shots, "kinds-recap.png"), fullPage: true });
+    await shooter.goto("/");
+    await shooter.getByTestId("next-meeting-poster").scrollIntoViewIfNeeded();
+    await shooter.waitForFunction(() => [...document.querySelectorAll<HTMLImageElement>("[data-testid=next-meeting-poster] img")].every((i) => i.complete && i.naturalWidth > 0));
+    await shooter.locator("#next-meeting-title").locator("xpath=ancestor::section[1]").screenshot({ path: join(shots, "kinds-home-card.png") });
+    await shooterContext.close();
+  }
+
+  // unticking consent takes the poster off everywhere, and its file goes back to private-media
+  const posterCard = section.getByTestId("admin-photo-group-poster").getByTestId("photo-card").first();
+  await page.goto(`/admin/meetings/${meeting.id}#photos`);
+  await posterCard.getByRole("checkbox", { name: CONSENT_TEXT }).uncheck();
+  await submit(page, posterCard.getByRole("button", { name: "Save photo" }));
+  await expect(section.getByTestId("admin-photo-group-poster").getByTestId("photo-status").first()).toHaveText("Private: only admins can see it");
+  const posterRow = store().photos.find((p) => p.alt_text === posterAlt)!;
+  expect(posterRow).toMatchObject({ consent_confirmed: false, published: false });
+  expect(posterRow.storage_path.startsWith("private-media/")).toBe(true);
+  const posterFile = posterRow.storage_path.slice("private-media/".length);
+  expect(store().storage_objects.find((o) => o.name === posterFile)?.bucket_id).toBe("private-media");
+  expect((await page.request.get(`/fake-media/public/public-media/${posterFile}`)).status()).toBe(404);
+  await expect.poll(() => pageText(page, `/meetings/${number}`)).not.toContain(posterAlt);
+  expect(await pageText(page, `/gallery/${number}`)).not.toContain(posterAlt);
+  await expect.poll(() => pageText(page, "/")).not.toContain(posterAlt);
+  expect(await pageText(page, "/meetings")).not.toContain(posterAlt);
+  await visitorContext.close();
 });

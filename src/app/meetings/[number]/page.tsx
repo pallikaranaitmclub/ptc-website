@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { cacheLife, cacheTag } from "next/cache";
+import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageHero } from "@/components/club/PageHero";
@@ -9,7 +10,8 @@ import { ButtonLink, buttonClasses } from "@/components/ui/Button";
 import { Section } from "@/components/ui/Section";
 import { getCelebration, getMeetings, getSiteSettings } from "@/lib/content";
 import { CONTENT_TAGS, PUBLIC_CACHE_LIFE } from "@/lib/content/cache";
-import { getAwards, getMeetingDetail, getMeetingNumbers, getMeetingPhotoCount, meetingBadge, neighbours } from "@/lib/content/club";
+import { getAwards, getMeetingDetail, getMeetingNumbers, getMeetingPhotos, meetingBadge, neighbours } from "@/lib/content/club";
+import { recapPhotos, type NumberedPhoto, type RecapPhotos } from "@/lib/content/gallery";
 import type { Award, Meeting, MeetingDetail, SiteSettings } from "@/lib/content/types";
 import { formatInIndia, parseIsoUtc } from "@/lib/datetime";
 import { jsonLdScript, meetingEventJsonLd } from "@/lib/jsonld";
@@ -21,6 +23,9 @@ import { serverNow } from "@/lib/test-clock";
 /**
  * One meeting: the details for an upcoming one (with Event JSON-LD), the
  * recap for a past one. Unknown and draft numbers are not found (404).
+ * Photos (public_photos: consented and published only): the poster beside
+ * the details, group photos as the recap's lead, a Winners strip, then a
+ * few moments, each opening in the album viewer (/gallery/<n>#photo-<i>).
  * Published meetings are prerendered; a meeting published later is rendered
  * on its first visit and then cached (generateStaticParams with Cache
  * Components: node_modules/next/dist/docs/01-app/03-api-reference/04-functions/generate-static-params.md).
@@ -45,6 +50,7 @@ type RecapData = {
   meeting: MeetingDetail;
   settings: SiteSettings;
   awards: Award[];
+  photos: RecapPhotos;
   photoCount: number;
   previous: Meeting | null;
   next: Meeting | null;
@@ -60,11 +66,11 @@ async function loadRecap(number: number): Promise<RecapData | null> {
   cacheTag(CONTENT_TAGS.meetings, CONTENT_TAGS.awards, CONTENT_TAGS.people, CONTENT_TAGS.photos, CONTENT_TAGS.settings);
   const meeting = await getMeetingDetail(number);
   if (!meeting) return null;
-  const [settings, all, awards, photoCount, celebration] = await Promise.all([
+  const [settings, all, awards, photoList, celebration] = await Promise.all([
     getSiteSettings(),
     getMeetings(),
     getAwards(),
-    getMeetingPhotoCount(number),
+    getMeetingPhotos(number),
     getCelebration(),
   ]);
   const upcoming = parseIsoUtc(meeting.endsAt).getTime() > serverNow().getTime();
@@ -73,7 +79,8 @@ async function loadRecap(number: number): Promise<RecapData | null> {
     meeting,
     settings,
     awards: awards.filter((a) => a.meetingNumber === number),
-    photoCount,
+    photos: recapPhotos(photoList),
+    photoCount: photoList.length,
     previous,
     next,
     upcoming,
@@ -102,7 +109,9 @@ export default async function MeetingPage({ params }: PageProps<"/meetings/[numb
   const number = meetingNumber((await params).number);
   const data = number === null ? null : await loadRecap(number);
   if (!data) notFound();
-  const { meeting, settings, awards, photoCount, previous, next, upcoming, isCelebration, eventLd } = data;
+  const { meeting, settings, awards, photos, photoCount, previous, next, upcoming, isCelebration, eventLd } = data;
+  const album = `/gallery/${meeting.number}`;
+  const moments = photos.moments.slice(0, MOMENTS_ON_RECAP);
   const venueName = meeting.venueOverride ?? settings.venue.name;
   const venueAddress = meeting.venueOverride ? null : fullAddress(settings.venue);
   const pageUrl = `${siteUrl()}/meetings/${meeting.number}`;
@@ -123,27 +132,38 @@ export default async function MeetingPage({ params }: PageProps<"/meetings/[numb
         <h2 id="details-title" className={h2Class}>
           {upcoming ? "Meeting details" : "About this meeting"}
         </h2>
-        <dl className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-          <div>
-            <dt className="text-small font-semibold text-ink-soft">Date</dt>
-            <dd className="font-semibold">
-              <time dateTime={meeting.startsAt}>{formatInIndia(meeting.startsAt, "date")}</time>
-            </dd>
-          </div>
-          <div>
-            <dt className="text-small font-semibold text-ink-soft">Time ({settings.schedule.timeZoneLabel})</dt>
-            <dd className="font-semibold">{formatInIndia(meeting.startsAt, "time", meeting.endsAt)}</dd>
-          </div>
-          <div>
-            <dt className="text-small font-semibold text-ink-soft">Theme</dt>
-            <dd className="font-semibold">{meeting.theme ?? (upcoming ? "Theme to be announced" : "No theme recorded")}</dd>
-          </div>
-          <div>
-            <dt className="text-small font-semibold text-ink-soft">Venue</dt>
-            <dd className="font-semibold">{venueName}</dd>
-            {venueAddress && <dd className="text-small text-ink-soft">{venueAddress}</dd>}
-          </div>
-        </dl>
+        <div className={photos.poster ? "mt-8 grid gap-8 md:grid-cols-[minmax(0,1fr)_16rem] md:items-start" : "mt-8"}>
+          <dl className={`grid gap-6 sm:grid-cols-2 ${photos.poster ? "" : "lg:grid-cols-4"}`}>
+            <div>
+              <dt className="text-small font-semibold text-ink-soft">Date</dt>
+              <dd className="font-semibold">
+                <time dateTime={meeting.startsAt}>{formatInIndia(meeting.startsAt, "date")}</time>
+              </dd>
+            </div>
+            <div>
+              <dt className="text-small font-semibold text-ink-soft">Time ({settings.schedule.timeZoneLabel})</dt>
+              <dd className="font-semibold">{formatInIndia(meeting.startsAt, "time", meeting.endsAt)}</dd>
+            </div>
+            <div>
+              <dt className="text-small font-semibold text-ink-soft">Theme</dt>
+              <dd className="font-semibold">{meeting.theme ?? (upcoming ? "Theme to be announced" : "No theme recorded")}</dd>
+            </div>
+            <div>
+              <dt className="text-small font-semibold text-ink-soft">Venue</dt>
+              <dd className="font-semibold">{venueName}</dd>
+              {venueAddress && <dd className="text-small text-ink-soft">{venueAddress}</dd>}
+            </div>
+          </dl>
+          {photos.poster && (
+            <figure className="w-full max-w-[18rem]" data-testid="meeting-poster">
+              <a href={`${album}#photo-${photos.poster.viewerIndex}`} className="relative block aspect-[4/5] overflow-hidden rounded-card border border-cool-gray bg-fair-gray">
+                <Image src={photos.poster.src} alt={photos.poster.alt} fill sizes="(min-width: 768px) 256px, min(288px, calc(100vw - 32px))" priority className="object-contain" />
+                <span className="sr-only">, open larger</span>
+              </a>
+              <figcaption className="mt-2 text-small text-ink-soft">{photos.poster.caption ?? "Meeting poster"}</figcaption>
+            </figure>
+          )}
+        </div>
         {isCelebration && (
           <p className="mt-8">
             <Link href="/100" className={linkClass}>
@@ -204,13 +224,50 @@ export default async function MeetingPage({ params }: PageProps<"/meetings/[numb
       {(meeting.recap || photoCount > 0) && (
         <Section labelledBy="recap-title" tone={awards.length > 0 ? "fair" : "white"}>
           <h2 id="recap-title" className={h2Class}>
-            How it went
+            {upcoming ? "Photos" : "How it went"}
           </h2>
+          {photos.groups.length > 0 && (
+            <ul className="mt-6 grid gap-4 sm:grid-cols-2" aria-label="Group photos" data-testid="recap-group-photos">
+              {photos.groups.map((p, i) => (
+                <li key={p.id} className={i === 0 ? "sm:col-span-2" : undefined}>
+                  <RecapFigure photo={p} album={album} ratio="aspect-[3/2]" sizes={i === 0 ? "(min-width: 1120px) 1088px, calc(100vw - 32px)" : "(min-width: 1120px) 536px, (min-width: 640px) 50vw, calc(100vw - 32px)"} eager={i === 0} />
+                </li>
+              ))}
+            </ul>
+          )}
           {meeting.recap && <p className="mt-6 max-w-3xl whitespace-pre-line">{meeting.recap}</p>}
+          {photos.winners.length > 0 && (
+            <>
+              <h3 id="winners-title" className="mt-10 text-h3 font-semibold text-loyal-blue md:text-h3-lg">
+                Winners
+              </h3>
+              <ul className="mt-4 grid grid-cols-2 gap-4 md:grid-cols-4" aria-labelledby="winners-title" data-testid="recap-winners">
+                {photos.winners.map((p) => (
+                  <li key={p.id}>
+                    <RecapFigure photo={p} album={album} ratio="aspect-[4/5]" sizes="(min-width: 1120px) 260px, (min-width: 768px) 25vw, calc(50vw - 24px)" />
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {moments.length > 0 && (
+            <>
+              <h3 id="moments-title" className="mt-10 text-h3 font-semibold text-loyal-blue md:text-h3-lg">
+                Moments
+              </h3>
+              <ul className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4" aria-labelledby="moments-title" data-testid="recap-moments">
+                {moments.map((p) => (
+                  <li key={p.id}>
+                    <RecapFigure photo={p} album={album} ratio="aspect-[4/3]" sizes="(min-width: 1120px) 352px, (min-width: 768px) 33vw, calc(50vw - 22px)" />
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
           {photoCount > 0 && (
-            <p className="mt-6">
-              <Link href={`/gallery/${meeting.number}`} className={linkClass}>
-                See {photoCount === 1 ? "the photo" : `${photoCount} photos`} from this meeting
+            <p className="mt-8">
+              <Link href={album} className={`${linkClass} inline-flex min-h-11 items-center`}>
+                {photoCount === 1 ? "See the photo" : `See all ${photoCount} photos`}
               </Link>
             </p>
           )}
@@ -249,5 +306,21 @@ export default async function MeetingPage({ params }: PageProps<"/meetings/[numb
 
       <VisitInvite settings={settings} />
     </>
+  );
+}
+
+/** How many moments the recap shows; the album has them all. */
+const MOMENTS_ON_RECAP = 6;
+
+/** One photo on the recap: a fixed frame (nothing shifts while it loads) that opens it in the album viewer, and its caption. */
+function RecapFigure({ photo, album, ratio, sizes, eager = false }: { photo: NumberedPhoto; album: string; ratio: string; sizes: string; eager?: boolean }) {
+  return (
+    <figure>
+      <a href={`${album}#photo-${photo.viewerIndex}`} className={`relative block ${ratio} overflow-hidden rounded-button bg-fair-gray`}>
+        <Image src={photo.src} alt={photo.alt} fill sizes={sizes} loading={eager ? "eager" : "lazy"} className="object-cover" />
+        <span className="sr-only">, open larger</span>
+      </a>
+      {photo.caption && <figcaption className="mt-2 text-small font-semibold text-ink">{photo.caption}</figcaption>}
+    </figure>
   );
 }

@@ -17,6 +17,9 @@ export const ADMIN_MESSAGES = {
   enterEmail: "Enter an email address like name@example.com.",
 } as const;
 
+/** At most one published poster per meeting (photos_one_published_poster). */
+export const ONE_POSTER = "This meeting already has a poster on the website. Unpublish that poster first, then publish this one.";
+
 /** A plain-words message for anything an admin data call threw. */
 export function adminErrorMessage(error: unknown): string {
   if (!isAdminError(error)) return ADMIN_MESSAGES.unavailable;
@@ -25,6 +28,7 @@ export function adminErrorMessage(error: unknown): string {
       return ADMIN_MESSAGES.notAdmin;
     case "duplicate":
       if (error.detail === "number") return "Another meeting already has this number. Use a different number.";
+      if (error.detail === "poster") return ONE_POSTER;
       return "That is already saved.";
     case "invalid":
       return "The database did not accept something in this form. Please check the values and try again.";

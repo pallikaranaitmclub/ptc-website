@@ -22,7 +22,8 @@ const PAGES_BY_TAG: Record<ContentTag, string[]> = {
   [CONTENT_TAGS.milestones]: ["/journey"],
   [CONTENT_TAGS.faqs]: ["/new-to-toastmasters"],
   [CONTENT_TAGS.excom]: ["/excom"],
-  [CONTENT_TAGS.photos]: ["/", "/gallery", ALBUMS, RECAPS],
+  // A meeting's poster shows on the home card and the /meetings cards too.
+  [CONTENT_TAGS.photos]: ["/", "/meetings", "/gallery", ALBUMS, RECAPS],
   [CONTENT_TAGS.newsletters]: ["/", "/newsletter"],
 };
 

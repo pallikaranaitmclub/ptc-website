@@ -1,5 +1,5 @@
 import { getCelebration, getHomeTestimonials, getNextMeeting, getSiteSettings } from "@/lib/content";
-import type { Meeting } from "@/lib/content/types";
+import type { Meeting, MeetingPoster } from "@/lib/content/types";
 import { formatCalendarDate, formatInIndia } from "@/lib/datetime";
 import { directionsUrl, fullAddress, mapEmbedUrl, telUrl, whatsappUrl } from "@/lib/links";
 
@@ -8,6 +8,8 @@ export type MeetingView = {
   date: string;
   time: string;
   theme: string;
+  /** Only a consented, published poster (public_meetings). */
+  poster: MeetingPoster | null;
 };
 
 function toMeetingView(meeting: Meeting): MeetingView {
@@ -16,6 +18,7 @@ function toMeetingView(meeting: Meeting): MeetingView {
     date: formatInIndia(meeting.startsAt, "date"),
     time: formatInIndia(meeting.startsAt, "time", meeting.endsAt),
     theme: meeting.theme ?? "Theme to be announced",
+    poster: meeting.poster ?? null,
   };
 }
 

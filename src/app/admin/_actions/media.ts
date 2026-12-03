@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { CONTENT_TAGS } from "@/lib/content/cache";
 import { done, failed, type AdminActionState } from "@/lib/admin/action-state";
 import { adminGate } from "@/lib/admin/guard";
-import { parseNewsletterForm, parsePhotoForm, parseUploadRequest, uploadedNames } from "@/lib/admin/media-forms";
+import { parseNewsletterForm, parsePhotoForm, parsePhotoKind, parseUploadRequest, uploadedNames } from "@/lib/admin/media-forms";
 import {
   MEDIA_MESSAGES,
   addUploadedPhotos,
@@ -65,7 +65,7 @@ export async function prepareUpload(_prev: AdminActionState, fd: FormData): Prom
   }
 }
 
-/** After the browser uploaded photos: save them, private and without consent. */
+/** After the browser uploaded photos: save them as one kind (poster, group, winner, moment), private and without consent. */
 export async function addPhotos(_prev: AdminActionState, fd: FormData): Promise<AdminActionState> {
   const gate = await adminGate();
   if (!gate.ok) return failed(gate.message);
@@ -73,9 +73,11 @@ export async function addPhotos(_prev: AdminActionState, fd: FormData): Promise<
   if (typeof meetingId !== "string" || !isUuid(meetingId)) return failed(NOT_FOUND);
   const names = uploadedNames(fd);
   if (names.length === 0) return failed("Choose at least one photo.");
+  const kind = parsePhotoKind(fd);
+  if (!kind) return failed("Choose what kind of photos these are.");
   let outcome;
   try {
-    outcome = await addUploadedPhotos(gate.data, meetingId, names);
+    outcome = await addUploadedPhotos(gate.data, meetingId, names, kind);
   } catch (e) {
     return problem(e);
   }
@@ -88,7 +90,7 @@ export async function addPhotos(_prev: AdminActionState, fd: FormData): Promise<
   return done(added);
 }
 
-/** Caption, description, consent and Publish for one photo; moves the file as needed. */
+/** Kind, caption, description, consent and Publish for one photo; moves the file as needed. */
 export async function savePhoto(_prev: AdminActionState, fd: FormData): Promise<AdminActionState> {
   const gate = await adminGate();
   if (!gate.ok) return failed(gate.message);

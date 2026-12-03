@@ -1,7 +1,8 @@
 /**
  * Contract test for the fake storage (GA1 to GA3, GA5): the fake admin data
  * must answer like the database's storage policies, the PT409 guards and the
- * table checks (20261202090400_storage.sql, 20261202090700_newsletter_files.sql).
+ * table checks (20261202090400_storage.sql, 20261202090700_newsletter_files.sql,
+ * and the photo kinds of 20261203090000_photo_kinds.sql: one published poster per meeting).
  * Every case runs against the fake. When a Postgres is reachable (default
  * 127.0.0.1:54329; PTC_CONTRACT_PG* to override) the same steps also run as
  * SQL against a fresh database built from supabase/tests/shim.sql and every
@@ -24,12 +25,15 @@ const NOW = new Date("2026-12-02T06:00:00.000Z");
 const MEETING_ID = "0e000000-0000-4000-8000-000000000105";
 const PHOTO = "0f000000-0000-4000-8000-000000000001";
 const ISSUE = "0a000000-0000-4000-8000-000000000001";
+/** Another photo of the same meeting: an already published poster. */
+const POSTER = "0f000000-0000-4000-8000-000000000002";
 
 type Step =
   | { op: "upload"; name: string }
   | { op: "move"; name: string; from: MediaBucket; to: MediaBucket }
   | { op: "remove"; bucket: MediaBucket; name: string }
   | { op: "addPhoto"; path: string }
+  | { op: "addPublishedPoster"; path: string }
   | { op: "photo"; patch: PhotoPatch }
   | { op: "deletePhoto" }
   | { op: "addIssue"; pdf: string | null; published: boolean }
@@ -111,6 +115,24 @@ const CASES: { name: string; steps: Step[]; expected: Outcome[] }[] = [
     expected: ["ok", "ok", "ok", "ok", "public_file", "public_file", "ok", "ok", "ok", "ok", "ok"],
   },
   {
+    name: "photo kinds: one published poster per meeting; a second can be kept unpublished; other kinds are free",
+    steps: [
+      { op: "addPublishedPoster", path: PRIV("photos/105/c0ffee00-0003.webp") },
+      { op: "addPhoto", path: PRIV(P) },
+      { op: "photo", patch: { kind: "poster", consentConfirmed: true } },
+      { op: "photo", patch: { published: true } },
+      { op: "photo", patch: { kind: "group", published: true } },
+      { op: "photo", patch: { kind: "winner" } },
+      { op: "photo", patch: { kind: "poster" } },
+    ],
+    expected: ["ok", "ok", "ok", "duplicate", "ok", "ok", "duplicate"],
+  },
+  {
+    name: "photo kinds: only poster, group, winner and moment",
+    steps: [{ op: "addPhoto", path: PRIV(P) }, { op: "photo", patch: { kind: "banner" as never } }],
+    expected: ["ok", "invalid"],
+  },
+  {
     name: "moving a file that is not there is not found",
     steps: [{ op: "move", name: P, from: "private-media", to: "public-media" }],
     expected: ["not_found"],
@@ -152,6 +174,13 @@ async function runFake(steps: Step[]): Promise<Outcome[]> {
             // the fixed id the SQL half uses
             const id = await data.insertPhoto({ meetingId: MEETING_ID, storagePath: s.path, caption: null, altText: null });
             store.state.photos.find((p) => p.id === id)!.id = PHOTO;
+          }
+          break;
+        case "addPublishedPoster":
+          {
+            const id = await data.insertPhoto({ meetingId: MEETING_ID, storagePath: s.path, caption: null, altText: "Poster", kind: "poster" });
+            store.state.photos.find((p) => p.id === id)!.id = POSTER;
+            await data.updatePhoto(POSTER, { consentConfirmed: true, published: true });
           }
           break;
         case "photo":
@@ -222,6 +251,7 @@ const PHOTO_COLS: Record<keyof PhotoPatch, string> = {
   consentConfirmed: "consent_confirmed",
   published: "published",
   sortOrder: "sort_order",
+  kind: "kind",
 };
 const ISSUE_COLS: Record<keyof NewsletterPatch, string> = {
   issueNumber: "issue_number",
@@ -246,6 +276,12 @@ function stepSql(s: Step): { sql: string; storage: boolean; rows: boolean } {
       return { sql: `delete from storage.objects where bucket_id = ${q(s.bucket)} and name = ${q(s.name)}`, storage: true, rows: false };
     case "addPhoto":
       return { sql: `insert into public.photos (id, meeting_id, storage_path) values (${q(PHOTO)}, ${q(MEETING_ID)}, ${q(s.path)})`, storage: false, rows: false };
+    case "addPublishedPoster":
+      return {
+        sql: `insert into public.photos (id, meeting_id, storage_path, alt_text, kind, consent_confirmed, published) values (${q(POSTER)}, ${q(MEETING_ID)}, ${q(s.path)}, 'Poster', 'poster', true, true)`,
+        storage: false,
+        rows: false,
+      };
     case "photo":
       return { sql: `update public.photos set ${sets(s.patch, PHOTO_COLS)} where id = ${q(PHOTO)}`, storage: false, rows: true };
     case "deletePhoto":

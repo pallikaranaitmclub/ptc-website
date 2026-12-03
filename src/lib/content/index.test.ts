@@ -76,8 +76,23 @@ describe("database read path", () => {
   it("meetingFromDoor turns a door row into a Meeting, with two hours when there is no end time", async () => {
     const { meetingFromDoor } = await import(".");
     expect(
-      meetingFromDoor({ id: "x", number: 105, title: "Meeting #105", theme: null, starts_at: "2026-12-20T10:30:00+00:00", ends_at: null, kind: "regular", venue_override: null }),
-    ).toEqual({ number: 105, kind: "regular", startsAt: "2026-12-20T10:30:00.000Z", endsAt: "2026-12-20T12:30:00.000Z", theme: null });
+      meetingFromDoor({ id: "x", number: 105, title: "Meeting #105", theme: null, starts_at: "2026-12-20T10:30:00+00:00", ends_at: null, kind: "regular", venue_override: null, poster_path: null, poster_alt_text: null }),
+    ).toEqual({ number: 105, kind: "regular", startsAt: "2026-12-20T10:30:00.000Z", endsAt: "2026-12-20T12:30:00.000Z", theme: null, poster: null });
+  });
+
+  it("meetingFromDoor gives the poster only for a public-media path, with alt text", async () => {
+    const { meetingFromDoor } = await import(".");
+    const base = { id: "x", number: 105, title: "Meeting #105", theme: null, starts_at: "2026-12-20T10:30:00+00:00", ends_at: null, kind: "regular" as const, venue_override: null };
+    expect(meetingFromDoor({ ...base, poster_path: "public-media/photos/105/p.webp", poster_alt_text: "Poster: Test theme" }, true).poster).toEqual({
+      src: "/fake-media/public/public-media/photos/105/p.webp",
+      alt: "Poster: Test theme",
+    });
+    expect(meetingFromDoor({ ...base, poster_path: "public-media/photos/105/p.webp", poster_alt_text: "  " }, true).poster).toEqual({
+      src: "/fake-media/public/public-media/photos/105/p.webp",
+      alt: "Poster for Meeting #105 of Pallikaranai Toastmasters Club",
+    });
+    expect(meetingFromDoor({ ...base, poster_path: "private-media/photos/105/p.webp", poster_alt_text: "Hidden" }, true).poster).toBeNull();
+    expect(meetingFromDoor({ ...base, poster_path: null, poster_alt_text: null }, true).poster).toBeNull();
   });
 
   it("testimonialsFromDoor uses the database quotes, or null to keep the seed", async () => {

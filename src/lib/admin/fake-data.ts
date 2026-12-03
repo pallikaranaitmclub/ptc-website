@@ -1,4 +1,5 @@
 import type { FakeMeetingRow, FakeNewsletterRow, FakePersonRow, FakePhotoRow, FakeStore } from "@/lib/forms/backend/fake";
+import { PHOTO_KINDS } from "@/lib/forms/backend/types";
 import { MEDIA_LIMITS } from "@/lib/media/files";
 import { fakeSignedReadUrl, fakeUploadUrl, findObject, publicFileAllowed, publicFileExists } from "@/lib/media/fake-storage";
 import { isStoredPath, joinPath } from "@/lib/media/paths";
@@ -12,6 +13,7 @@ import {
   type AdminPhoto,
   type MediaBucket,
   type NewsletterPatch,
+  type PhotoKind,
   type PhotoPatch,
   type StoredFile,
   type UploadTarget,
@@ -637,6 +639,7 @@ export class FakeAdminData implements AdminData {
       published: p.published,
       sortOrder: p.sort_order,
       createdAt: p.created_at ?? "1970-01-01T00:00:00.000Z",
+      kind: p.kind ?? "moment",
     };
   }
 
@@ -659,9 +662,15 @@ export class FakeAdminData implements AdminData {
     if (!row.storage_path.startsWith("private-media/") && !row.consent_confirmed) throw new AdminError("invalid", "photos_public_needs_consent");
     if ((row.caption?.length ?? 0) > 300 || (row.alt_text?.length ?? 0) > 300) throw new AdminError("invalid");
     if (this.s.photos.some((p) => p.storage_path === row.storage_path && p.id !== row.id)) throw new AdminError("duplicate", "file");
+    if (row.kind !== undefined && !PHOTO_KINDS.includes(row.kind)) throw new AdminError("invalid", "photos_kind_check");
+    // photos_one_published_poster: a unique index on meeting_id where kind = 'poster' and published
+    const isPoster = (p: FakePhotoRow) => p.kind === "poster" && p.published && p.meeting_id !== null;
+    if (isPoster(row) && this.s.photos.some((p) => p.id !== row.id && isPoster(p) && p.meeting_id === row.meeting_id)) {
+      throw new AdminError("duplicate", "poster");
+    }
   }
 
-  async insertPhoto(input: { meetingId: string; storagePath: string; caption: string | null; altText: string | null }): Promise<string> {
+  async insertPhoto(input: { meetingId: string; storagePath: string; caption: string | null; altText: string | null; kind?: PhotoKind }): Promise<string> {
     this.mustBeAdmin();
     if (!this.s.meetings.some((m) => m.id === input.meetingId)) throw new AdminError("not_found", "reference");
     const inMeeting = this.s.photos.filter((p) => p.meeting_id === input.meetingId);
@@ -675,10 +684,11 @@ export class FakeAdminData implements AdminData {
       published: false,
       sort_order: inMeeting.reduce((max, p) => Math.max(max, p.sort_order + 1), 0),
       created_at: this.now().toISOString(),
+      kind: input.kind ?? "moment",
     };
     this.checkPhoto(row);
     this.s.photos.push(row);
-    this.audit("photos", row.id, "insert", ["meeting_id", "storage_path", "caption", "alt_text", "sort_order"]);
+    this.audit("photos", row.id, "insert", ["meeting_id", "storage_path", "caption", "alt_text", "sort_order", "kind"]);
     this.save();
     return row.id;
   }
@@ -695,6 +705,7 @@ export class FakeAdminData implements AdminData {
       ...(patch.consentConfirmed !== undefined && { consent_confirmed: patch.consentConfirmed }),
       ...(patch.published !== undefined && { published: patch.published }),
       ...(patch.sortOrder !== undefined && { sort_order: patch.sortOrder }),
+      ...(patch.kind !== undefined && { kind: patch.kind }),
     };
     // private.guard_public_file('storage_path', 'consent_confirmed') runs before the checks
     const lost = next.storage_path !== row.storage_path || (row.consent_confirmed && !next.consent_confirmed);

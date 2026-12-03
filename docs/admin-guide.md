@@ -4,8 +4,7 @@ A short guide to the club website's admin pages. Screenshots will be added later
 ## Sign in
 1. Open the website address followed by `/admin` on your phone or laptop.
 2. Enter your email and password. Wait a moment for the spam check under the form, then tap **Sign in**.
-3. Forgot your password, or want a new one? Tap **Forgot your password?**, enter your email, and open the link we send
-   you on the same device within 15 minutes. The link is the only way to choose a new password.
+3. Forgot your password, or want a new one? Tap **Forgot your password?**, enter your email, and open the link we send you on the same device within 15 minutes.
 4. On a phone, tap **Admin menu** for the admin pages. Tap **Sign out** there when you finish, especially on a shared computer.
 
 ## Add a meeting and publish it
@@ -16,6 +15,7 @@ A short guide to the club website's admin pages. Screenshots will be added later
 5. Tap **Publish**. The meeting shows on the website at once. **Save as draft** keeps it hidden.
 6. To change it later: **Meetings**, tap the meeting, change it, tap **Save changes**.
 7. Awards: on the meeting's page, under **Awards at this meeting**, choose the award, the winner and tap **Add this award**.
+8. Photos: on the meeting's page, under **Photos**, tap **Poster**, **Group photo**, **Winners** or **Moments**, then describe each photo, tick consent and turn on **Publish**. One poster per meeting: unpublish the old poster before publishing a new one.
 
 ## Approve guestbook wishes
 1. Open **Guestbook**. Wishes waiting for approval are listed first.
@@ -32,7 +32,7 @@ A short guide to the club website's admin pages. Screenshots will be added later
 - **FAQs**: questions for New to Toastmasters; **Move up** and **Move down** set the order.
 - **Testimonials**: a member's own words. Turn on **They said yes to this quote** only after they agree.
 - **ExCom**: officers for each term (like 2026-27). Phone, email and photo follow the People switches.
-- **Gallery**: pick the meeting, tap **Choose photos**. A photo stays private until you describe it, tick consent and turn on **Publish**.
+- **Gallery**: pick the meeting and the kind of photos, tap **Choose photos**. A photo stays private until you describe it, tick consent and turn on **Publish**.
 - **Newsletters**: add an issue with its PDF (up to 10 MB) and an optional cover. The PDF stays private until **Published** is on.
 - **Show on the website** off keeps an item as a draft. **Delete this ...** asks once more before deleting.
 

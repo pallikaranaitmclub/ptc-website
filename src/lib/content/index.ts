@@ -14,6 +14,7 @@ import { formLog } from "@/lib/forms/log";
 import { serverNow } from "@/lib/test-clock";
 import { CONTENT_TAGS, PUBLIC_CACHE_LIFE } from "./cache";
 import { celebrationFromReader, toIsoUtc } from "./celebration";
+import { mediaUrl } from "./media";
 import { readDoor } from "./read";
 import { settingsFromRows } from "./settings";
 import type { Celebration, Meeting, SiteSettings, Testimonials } from "./types";
@@ -31,10 +32,14 @@ export function pickNextMeeting(list: readonly Meeting[], now: Date): Meeting | 
 /** Meetings without an end time are taken to last two hours. */
 const DEFAULT_LENGTH_MS = 2 * 60 * 60 * 1000;
 
-export function meetingFromDoor(row: MeetingDoorRow): Meeting {
+export function meetingFromDoor(row: MeetingDoorRow, fake?: boolean): Meeting {
   const startsAt = toIsoUtc(row.starts_at);
   const endsAt = row.ends_at ? toIsoUtc(row.ends_at) : new Date(Date.parse(startsAt) + DEFAULT_LENGTH_MS).toISOString();
-  return { number: row.number, kind: row.kind, startsAt, endsAt, theme: row.theme };
+  const posterSrc = mediaUrl(row.poster_path ?? null, fake);
+  const poster = posterSrc
+    ? { src: posterSrc, alt: row.poster_alt_text?.trim() || `Poster for Meeting #${row.number} of Pallikaranai Toastmasters Club` }
+    : null;
+  return { number: row.number, kind: row.kind, startsAt, endsAt, theme: row.theme, poster };
 }
 
 export function testimonialsFromDoor(rows: readonly TestimonialDoorRow[]): Testimonials | null {
@@ -55,10 +60,11 @@ export async function getSiteSettings(): Promise<SiteSettings> {
 export async function getMeetings(): Promise<Meeting[]> {
   "use cache";
   cacheLife(PUBLIC_CACHE_LIFE);
-  cacheTag(CONTENT_TAGS.meetings);
+  // The meeting's poster is a photo, so a photo save refreshes this too.
+  cacheTag(CONTENT_TAGS.meetings, CONTENT_TAGS.photos);
   const rows = await readDoor("meetings", (r) => r.publicMeetings());
   if (!rows || rows.length === 0) return meetings;
-  return rows.map(meetingFromDoor);
+  return rows.map((r) => meetingFromDoor(r));
 }
 
 export async function getNextMeeting(now: Date = serverNow()): Promise<Meeting | null> {

@@ -9,6 +9,8 @@ export type GuestbookStatus = "pending" | "approved" | "rejected";
 export type MeetingKind = "regular" | "milestone" | "contest";
 export type MeetingStatus = "draft" | "published";
 export type PersonKind = "member" | "alumni" | "guest_of_honour";
+import type { PhotoKind } from "@/lib/forms/backend/types";
+export type { PhotoKind } from "@/lib/forms/backend/types";
 
 export type GuestRegistration = {
   id: string;
@@ -189,9 +191,11 @@ export type AdminPhoto = {
   published: boolean;
   sortOrder: number;
   createdAt: string;
+  /** poster, group, winner or moment (20261203090000_photo_kinds.sql). At most one published poster per meeting. */
+  kind: PhotoKind;
 };
 
-export type PhotoPatch = Partial<Pick<AdminPhoto, "storagePath" | "caption" | "altText" | "consentConfirmed" | "published" | "sortOrder">>;
+export type PhotoPatch = Partial<Pick<AdminPhoto, "storagePath" | "caption" | "altText" | "consentConfirmed" | "published" | "sortOrder" | "kind">>;
 
 /** public.newsletters. */
 export type AdminNewsletter = {
@@ -293,7 +297,7 @@ export interface AdminData {
   /** Newest meeting first, then sort order. */
   listPhotos(meetingId?: string): Promise<AdminPhoto[]>;
   getPhoto(id: string): Promise<AdminPhoto | null>;
-  insertPhoto(input: { meetingId: string; storagePath: string; caption: string | null; altText: string | null }): Promise<string>;
+  insertPhoto(input: { meetingId: string; storagePath: string; caption: string | null; altText: string | null; kind?: PhotoKind }): Promise<string>;
   updatePhoto(id: string, patch: PhotoPatch): Promise<void>;
   deletePhoto(id: string): Promise<void>;
 
@@ -318,6 +322,7 @@ export interface AdminData {
 /**
  * A refusal or failure the screens can explain in plain words.
  * not_allowed: RLS said no (not an admin). duplicate: a unique value is taken
+ * (detail poster: the meeting already has a published poster)
  * (detail names it). invalid: a database check failed. last_admin: the last
  * admin cannot be removed. not_found: no such row or login (detail
  * no_confirmed_user: no confirmed login has that email). public_file:

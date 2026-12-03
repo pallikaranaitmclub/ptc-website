@@ -15,6 +15,8 @@ import {
   savePhotoChoice,
   type NewsletterChoice,
 } from "./media-flows";
+import type { PhotoKind } from "@/lib/forms/backend/types";
+import { adminErrorMessage as messageFor } from "./messages";
 import { AdminError } from "./types";
 
 /**
@@ -55,9 +57,9 @@ function setup(extra: Partial<FakeState> = {}) {
 
 const photoName = (n: number) => `photos/105/a1b2c3d4-000${n}.webp`;
 
-async function uploadedPhoto(t: ReturnType<typeof setup>, n = 1) {
+async function uploadedPhoto(t: ReturnType<typeof setup>, n = 1, kind?: PhotoKind) {
   expect((await t.upload(photoName(n), WEBP, "image/webp")).status).toBe(200);
-  const result = await addUploadedPhotos(t.data, MEETING.id, [photoName(n)]);
+  const result = await addUploadedPhotos(t.data, MEETING.id, [photoName(n)], kind);
   expect(result).toEqual({ added: 1, problems: [] });
   return (await t.data.listPhotos(MEETING.id)).find((p) => p.storagePath.endsWith(photoName(n)))!;
 }
@@ -149,7 +151,7 @@ describe("GA2: consent and publish make it public; unticking makes it private ag
     expect(t.inBucket("private-media", photoName(1))).toBe(false);
     expect(t.publicFile(photoName(1))).not.toBeNull();
     expect(await t.doors.publicPhotos(105)).toEqual([
-      { id: photo.id, meeting_number: 105, storage_path: `public-media/${photoName(1)}`, caption: "Table Topics", alt_text: "Two members laughing", sort_order: 0 },
+      { id: photo.id, meeting_number: 105, storage_path: `public-media/${photoName(1)}`, caption: "Table Topics", alt_text: "Two members laughing", sort_order: 0, kind: "moment" },
     ]);
   });
 
@@ -474,5 +476,90 @@ describe("GA5b: newsletter files must be stored with an allowed content type", (
     const want: NewsletterChoice = { issueNumber: 7, title: "Test issue", publishedOn: null, published: false, newPdf: pdf, newCover: null, removeCover: false };
     await expect(saveNewsletterChoice(t.data, null, want)).rejects.toEqual(new FieldProblem("pdf", MEDIA_MESSAGES.wrongType));
     expect(t.store.state.storage_objects).toEqual([]);
+  });
+});
+
+describe("GK: meeting photos by kind (poster, group photo, winners, moments)", () => {
+  const publish = (kind: PhotoKind, altText = `Test ${kind} photo`, caption: string | null = null) => ({ caption, altText, consent: true, published: true, kind });
+
+  it("an upload keeps the kind it was added as; without one it is a moment", async () => {
+    const t = setup();
+    expect((await uploadedPhoto(t, 1, "poster")).kind).toBe("poster");
+    expect((await uploadedPhoto(t, 2, "group")).kind).toBe("group");
+    expect((await uploadedPhoto(t, 3, "winner")).kind).toBe("winner");
+    expect((await uploadedPhoto(t, 4)).kind).toBe("moment");
+  });
+
+  it("a published poster, group photo and winner photo are listed with their kind; the poster becomes the meeting's poster", async () => {
+    const t = setup();
+    const poster = await uploadedPhoto(t, 1, "poster");
+    const group = await uploadedPhoto(t, 2, "group");
+    const winner = await uploadedPhoto(t, 3, "winner");
+    expect(await t.doors.publicMeetings()).toMatchObject([{ number: 105, poster_path: null, poster_alt_text: null }]);
+    await savePhotoChoice(t.data, poster.id, publish("poster", "Poster for the meeting"));
+    await savePhotoChoice(t.data, group.id, publish("group"));
+    await savePhotoChoice(t.data, winner.id, publish("winner", "Winner with ribbon", "Best Speaker: Test Winner"));
+    expect((await t.doors.publicPhotos(105)).map((p) => [p.kind, p.caption])).toEqual([
+      ["poster", null],
+      ["group", null],
+      ["winner", "Best Speaker: Test Winner"],
+    ]);
+    expect(await t.doors.publicMeetings()).toMatchObject([{ poster_path: `public-media/${photoName(1)}`, poster_alt_text: "Poster for the meeting" }]);
+    expect(await t.doors.publicMeeting(105)).toMatchObject({ poster_path: `public-media/${photoName(1)}` });
+  });
+
+  it("unticking consent on the poster takes it off the meeting and moves its file back to private-media", async () => {
+    const t = setup();
+    const poster = await uploadedPhoto(t, 1, "poster");
+    await savePhotoChoice(t.data, poster.id, publish("poster"));
+    await savePhotoChoice(t.data, poster.id, { ...publish("poster"), consent: false });
+    expect(t.inBucket("private-media", photoName(1))).toBe(true);
+    expect(t.publicFile(photoName(1))).toBeNull();
+    expect(await t.doors.publicMeetings()).toMatchObject([{ poster_path: null, poster_alt_text: null }]);
+  });
+
+  it("one poster per meeting: publishing a second one is refused and it stays private, with a plain message", async () => {
+    const t = setup();
+    const first = await uploadedPhoto(t, 1, "poster");
+    const second = await uploadedPhoto(t, 2, "poster");
+    await savePhotoChoice(t.data, first.id, publish("poster", "First poster"));
+    await expect(savePhotoChoice(t.data, second.id, publish("poster", "Second poster"))).rejects.toEqual(new FieldProblem("published", MEDIA_MESSAGES.onePoster));
+    expect(MEDIA_MESSAGES.onePoster).toBe("This meeting already has a poster on the website. Unpublish that poster first, then publish this one.");
+    expect(await t.data.getPhoto(second.id)).toMatchObject({ storagePath: `private-media/${photoName(2)}`, published: false });
+    expect(t.inBucket("private-media", photoName(2))).toBe(true);
+    // the second poster can still be saved unpublished (with consent), and published once the first is unpublished
+    await savePhotoChoice(t.data, second.id, { ...publish("poster", "Second poster"), published: false });
+    await savePhotoChoice(t.data, first.id, { ...publish("poster", "First poster"), published: false });
+    await savePhotoChoice(t.data, second.id, publish("poster", "Second poster"));
+    expect(await t.doors.publicMeetings()).toMatchObject([{ poster_path: `public-media/${photoName(2)}`, poster_alt_text: "Second poster" }]);
+  });
+
+  it("changing a published photo into a second poster is refused; other kinds can change freely", async () => {
+    const t = setup();
+    const poster = await uploadedPhoto(t, 1, "poster");
+    const moment = await uploadedPhoto(t, 2);
+    await savePhotoChoice(t.data, poster.id, publish("poster"));
+    await savePhotoChoice(t.data, moment.id, publish("moment"));
+    await expect(savePhotoChoice(t.data, moment.id, publish("poster"))).rejects.toEqual(new FieldProblem("published", MEDIA_MESSAGES.onePoster));
+    expect((await t.data.getPhoto(moment.id))?.kind).toBe("moment");
+    await savePhotoChoice(t.data, moment.id, publish("winner"));
+    expect((await t.data.getPhoto(moment.id))?.kind).toBe("winner");
+    expect((await t.doors.publicPhotos(105)).map((p) => p.kind)).toEqual(["poster", "winner"]);
+  });
+
+  it("a save without a kind keeps the photo's kind", async () => {
+    const t = setup();
+    const group = await uploadedPhoto(t, 1, "group");
+    await savePhotoChoice(t.data, group.id, { caption: null, altText: "Everyone", consent: true, published: true });
+    expect((await t.data.getPhoto(group.id))?.kind).toBe("group");
+  });
+
+  it("the fake refuses a second published poster like the database index (photos_one_published_poster)", async () => {
+    const t = setup();
+    const first = await uploadedPhoto(t, 1, "poster");
+    const second = await uploadedPhoto(t, 2, "poster");
+    await savePhotoChoice(t.data, first.id, publish("poster"));
+    await expect(t.data.updatePhoto(second.id, { published: true })).rejects.toEqual(new AdminError("duplicate", "poster"));
+    expect(messageFor(new AdminError("duplicate", "poster"))).toBe(MEDIA_MESSAGES.onePoster);
   });
 });

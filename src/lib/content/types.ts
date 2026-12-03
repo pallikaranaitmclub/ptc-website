@@ -10,7 +10,12 @@ export type Meeting = {
   endsAt: string;
   /** null until the theme is announced. */
   theme: string | null;
+  /** The meeting's poster, only when it is consented, published and public. The seed's meetings have none. */
+  poster?: MeetingPoster | null;
 };
+
+/** A meeting poster as pages show it. */
+export type MeetingPoster = { src: string; alt: string };
 
 export type SiteSettings = {
   club: {

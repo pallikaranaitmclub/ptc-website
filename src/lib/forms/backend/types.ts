@@ -104,7 +104,15 @@ export type CelebrationJson = {
 /** One row of public_settings(). */
 export type SettingDoorRow = { key: string; value: unknown };
 
-/** One row of public_meetings(): published meetings, no agenda or recap. */
+/** The kinds of meeting photo (public.photos.kind, 20261203090000_photo_kinds.sql). */
+export const PHOTO_KINDS = ["poster", "group", "winner", "moment"] as const;
+export type PhotoKind = (typeof PHOTO_KINDS)[number];
+
+/**
+ * One row of public_meetings(): published meetings, no agenda or recap. The
+ * poster fields are null unless the meeting's poster photo is consented,
+ * published and in public-media.
+ */
 export type MeetingDoorRow = {
   id: string;
   number: number;
@@ -114,6 +122,8 @@ export type MeetingDoorRow = {
   ends_at: string | null;
   kind: "regular" | "milestone" | "contest";
   venue_override: string | null;
+  poster_path: string | null;
+  poster_alt_text: string | null;
 };
 
 /** One row of public_testimonials(). */
@@ -185,6 +195,7 @@ export type PhotoDoorRow = {
   caption: string | null;
   alt_text: string | null;
   sort_order: number;
+  kind: PhotoKind;
 };
 
 /** One row of public_newsletters(): published issues, newest first; a path only when it is in public-media. */
