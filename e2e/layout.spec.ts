@@ -112,6 +112,26 @@ test.describe("R4 the desktop More menu closes like a menu should", () => {
     await expect(summary).toBeFocused();
   });
 
+  test("opened before the page has finished loading, it still closes with Escape", async ({ page }) => {
+    // Hold the page's scripts until More is open, as on a slow phone connection.
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    await page.route(/\/_next\/static\/chunks\/.+\.js$/, async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    const summary = more(page).locator("summary");
+    await summary.click();
+    await expect(more(page)).toHaveAttribute("open", "");
+    release();
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Our journey" }).focus();
+    await page.keyboard.press("Escape");
+    await expect(more(page)).not.toHaveAttribute("open", "");
+    await expect(summary).toBeFocused();
+  });
+
   test("a click outside closes it", async ({ page }) => {
     await page.goto("/");
     await more(page).locator("summary").click();

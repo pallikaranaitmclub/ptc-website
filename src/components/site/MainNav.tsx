@@ -41,6 +41,13 @@ export function MainNav() {
     return () => document.removeEventListener("keydown", onKey);
   }, [open]);
 
+  // More may have been opened before the page finished loading (the browser opens
+  // <details> on its own, and onToggle was not listening yet): pick that up, so
+  // the closing rules below apply to it too.
+  useEffect(() => {
+    if (moreRef.current?.open) setMoreOpen(true);
+  }, []);
+
   // The More group closes on Escape (focus back on More), on a click outside it,
   // and when focus leaves it. With the small-screen menu open, Escape closes the
   // whole menu instead (above).

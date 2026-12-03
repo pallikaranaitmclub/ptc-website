@@ -6,7 +6,8 @@ import { CONSENT_TEXT } from "../src/lib/admin/media-forms";
 import { ONE_POSTER } from "../src/lib/admin/messages";
 import { expectNotice, hasSidewaysScroll, seriousAxe, signIn, submit, tileCount } from "./admin-helpers";
 import { makePng } from "./image-fixtures";
-import { readStore, useUniqueIp, waitForTurnstile } from "./forms-helpers";
+import { T_BEFORE } from "./celebration-seed";
+import { pinBrowserClock, readStore, useUniqueIp, waitForTurnstile } from "./forms-helpers";
 
 /**
  * Admin flows on the admin server (port 3104, its own fake store, clock fixed
@@ -90,6 +91,9 @@ test("A5 add Meeting #105, publish it, see it on the home page, then make it the
 
   // the home page's next meeting card
   const visitor = await browser.newPage({ baseURL: ADMIN_URL });
+  // The browser keeps the admin server's clock (T_BEFORE, Wednesday 2 Dec), so the
+  // meeting on 3 Dec is always still ahead, whatever the real date is.
+  await pinBrowserClock(visitor, T_BEFORE);
   await visitor.goto("/");
   // Let the home page's link prefetches (including /100) finish before the next save.
   await visitor.waitForLoadState("networkidle");
@@ -303,6 +307,7 @@ test("K3 + K5 meeting photos by kind: poster, group photo and winner photo from 
   // the meeting on the home page's next meeting card (deterministic here: this file runs in order)
   const visitorContext = await browser.newContext({ baseURL: ADMIN_URL, viewport: { width: 375, height: 812 } });
   const visitor = await visitorContext.newPage();
+  await pinBrowserClock(visitor, T_BEFORE);
   await visitor.goto("/");
   const label = await visitor.locator("#next-meeting-title + p").innerText();
   const number = Number(/#(\d+)/.exec(label)?.[1]);
@@ -405,6 +410,7 @@ test("K3 + K5 meeting photos by kind: poster, group photo and winner photo from 
     const shooterContext = await browser.newContext({ baseURL: ADMIN_URL, viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
     await shooterContext.addCookies(await page.context().cookies());
     const shooter = await shooterContext.newPage();
+    await pinBrowserClock(shooter, T_BEFORE);
     await shooter.goto(`/admin/meetings/${meeting.id}`);
     await shooter.locator("#photos").screenshot({ path: join(shots, "kinds-admin-photos.png") });
     await shooter.goto(`/meetings/${number}`);

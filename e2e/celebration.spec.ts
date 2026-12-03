@@ -4,7 +4,7 @@ import { FOOTER_STATEMENT_1, FOOTER_STATEMENT_2 } from "../src/content/brand";
 import { MESSAGES } from "../src/lib/forms/fields";
 import { CELEBRATION_MESSAGES } from "../src/lib/forms/celebration-fields";
 import { APPROVED, BEFORE_PORT, DURING_PORT, T_BEFORE, T_DURING, T_ONE_MINUTE_BEFORE, HTML_WISH } from "./celebration-seed";
-import { FAILING_TURNSTILE_PORT, ipHash, readStore, uniqueName, useUniqueIp, waitForTurnstile } from "./forms-helpers";
+import { FAILING_TURNSTILE_PORT, ipHash, pinBrowserClock, readStore, uniqueName, useUniqueIp, waitForTurnstile } from "./forms-helpers";
 
 const BEFORE = `http://localhost:${BEFORE_PORT}`;
 const DURING = `http://localhost:${DURING_PORT}`;
@@ -190,7 +190,8 @@ test.describe("/100 during and after (H2)", () => {
 test.describe("RSVP (H3, H4)", () => {
   test.beforeEach(async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
-    await page.clock.setFixedTime(new Date(T_BEFORE));
+    // The browser thinks it is T_BEFORE whatever the real date (see pinBrowserClock).
+    await pinBrowserClock(page, T_BEFORE);
   });
 
   test("H3 happy path saves once, thanks with the number, offers calendar and WhatsApp", async ({ page, request }) => {

@@ -66,3 +66,48 @@ export function uniqueName(first: string): string {
 export async function waitForTurnstile(page: Page): Promise<void> {
   await expect(page.locator('input[name="cf-turnstile-response"]')).toHaveValue(/.+/, { timeout: 20_000 });
 }
+
+/**
+ * Cloudflare's Turnstile script, as a small stand-in, for tests that pin the
+ * browser clock with page.clock. page.clock also reaches Turnstile's own
+ * iframe, and the real widget refuses a clock that is far from the real time
+ * (console: "[Cloudflare Turnstile] Error: 200100", no token). The pinned test
+ * clock (T_BEFORE, 2 Dec 2026) is a day or more from the real date on any later
+ * day, so those tests would pass or fail by calendar date. The stand-in keeps
+ * the widget contract the site relies on (src/components/forms/Turnstile.tsx):
+ * render() puts a hidden cf-turnstile-response input in the box and calls back
+ * with Cloudflare's test token; reset() issues a new one. The server still
+ * checks every token with Cloudflare siteverify and the test secret, so the
+ * always-pass and always-fail secrets behave as before. Tests without a pinned
+ * clock (visit, contact, guestbook, admin sign-in) keep the real widget.
+ */
+const TURNSTILE_STAND_IN = `(() => {
+  const TOKEN = "XXXX.DUMMY.TOKEN.XXX";
+  const widgets = new Map();
+  let n = 0;
+  const issue = (w) => { w.input.value = TOKEN; setTimeout(() => w.opts.callback && w.opts.callback(TOKEN), 0); };
+  window.turnstile = {
+    render(el, opts) {
+      const id = "stand-in-" + ++n;
+      const input = document.createElement("input");
+      input.type = "hidden";
+      input.name = "cf-turnstile-response";
+      el.appendChild(input);
+      const w = { input, opts };
+      widgets.set(id, w);
+      issue(w);
+      return id;
+    },
+    reset(id) { const w = widgets.get(id); if (w) { w.input.value = ""; issue(w); } },
+    remove(id) { const w = widgets.get(id); if (w) { w.input.remove(); widgets.delete(id); } },
+    getResponse(id) { return widgets.get(id) ? widgets.get(id).input.value : undefined; },
+  };
+})();`;
+
+/** Pin the browser clock to the servers' test clock; Turnstile then needs the stand-in above. */
+export async function pinBrowserClock(page: Page, at: string): Promise<void> {
+  await page.clock.setFixedTime(new Date(at));
+  await page.route(/^https:\/\/challenges\.cloudflare\.com\/turnstile\/v0\/api\.js/, (route) =>
+    route.fulfill({ status: 200, contentType: "text/javascript", body: TURNSTILE_STAND_IN }),
+  );
+}
