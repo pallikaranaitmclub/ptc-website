@@ -10,7 +10,9 @@
  * Wave 2 adds the read doors the content pages use (public_meetings,
  * public_meeting, public_awards, public_milestones, public_faqs,
  * public_excom, public_testimonials, public_photos), so the consent masking
- * the fake applies is checked against the SQL.
+ * the fake applies is checked against the SQL. Photo kinds
+ * (20261203090000_photo_kinds.sql) add the kind to public_photos and the
+ * consented, published poster to public_meetings and public_meeting.
  */
 import { spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
@@ -102,7 +104,18 @@ const M = { open: uuid("c1", 100), past: uuid("c1", 90), draftMilestone: uuid("c
 const P = { a: uuid("c2", 1), b: uuid("c2", 2), c: uuid("c2", 3) };
 const W = [1, 2, 3, 4, 5, 6].map((n) => uuid("c3", n));
 
-const PH = { pub: uuid("c4", 1), noConsent: uuid("c4", 2), unpublished: uuid("c4", 3), loose: uuid("c4", 4) };
+const PH = {
+  pub: uuid("c4", 1),
+  noConsent: uuid("c4", 2),
+  unpublished: uuid("c4", 3),
+  loose: uuid("c4", 4),
+  poster: uuid("c4", 5),
+  group: uuid("c4", 6),
+  winner: uuid("c4", 7),
+  posterNoConsent: uuid("c4", 8),
+  posterUnpublished: uuid("c4", 9),
+  posterDraft: uuid("c4", 10),
+};
 
 const SEED: Pick<
   FakeState,
@@ -138,6 +151,14 @@ const SEED: Pick<
     { id: PH.noConsent, meeting_id: M.past, storage_path: "private-media/photos/contract-2.jpg", caption: null, alt_text: null, consent_confirmed: false, published: true, sort_order: 0 },
     { id: PH.unpublished, meeting_id: M.past, storage_path: "public-media/photos/contract-3.jpg", caption: null, alt_text: null, consent_confirmed: true, published: false, sort_order: 2 },
     { id: PH.loose, meeting_id: null, storage_path: "public-media/photos/contract-4.jpg", caption: "Group", alt_text: "Members", consent_confirmed: true, published: true, sort_order: 3 },
+    // Photo kinds: a poster, a group photo and a winner photo of the past meeting are public;
+    // posters without consent, unpublished, or of a draft meeting are never shown.
+    { id: PH.poster, meeting_id: M.past, storage_path: "public-media/photos/contract-poster.jpg", caption: "Poster caption", alt_text: "Meeting poster", consent_confirmed: true, published: true, sort_order: 4, kind: "poster" },
+    { id: PH.group, meeting_id: M.past, storage_path: "public-media/photos/contract-group.jpg", caption: null, alt_text: "Everyone together", consent_confirmed: true, published: true, sort_order: 5, kind: "group" },
+    { id: PH.winner, meeting_id: M.past, storage_path: "public-media/photos/contract-winner.jpg", caption: "Best Speaker", alt_text: "Winner with ribbon", consent_confirmed: true, published: true, sort_order: 6, kind: "winner" },
+    { id: PH.posterNoConsent, meeting_id: M.open, storage_path: "private-media/photos/contract-poster-nc.jpg", caption: null, alt_text: "Hidden poster", consent_confirmed: false, published: true, sort_order: 7, kind: "poster" },
+    { id: PH.posterUnpublished, meeting_id: M.inProgress, storage_path: "public-media/photos/contract-poster-up.jpg", caption: null, alt_text: "Unpublished poster", consent_confirmed: true, published: false, sort_order: 8, kind: "poster" },
+    { id: PH.posterDraft, meeting_id: M.draft, storage_path: "public-media/photos/contract-poster-draft.jpg", caption: null, alt_text: "Draft poster", consent_confirmed: true, published: true, sort_order: 9, kind: "poster" },
   ],
   awards: [
     { id: uuid("c5", 1), person_id: P.a, meeting_id: M.past, category: "meeting_award", title: "Best Speaker", awarded_on: "2026-11-01", published: true },
@@ -244,7 +265,9 @@ const CELEBRATION = okJson({
 });
 
 const read = (fn: ReadDoor, arg?: number | null): Call => ({ door: "read", args: { fn, arg } });
-const pastRow = { id: M.past, number: 90, title: "Past Milestone", theme: "Old", starts_at: SEED.meetings[1].starts_at, ends_at: SEED.meetings[1].ends_at, kind: "milestone", venue_override: "Test Hall" };
+const POSTER = { poster_path: "public-media/photos/contract-poster.jpg", poster_alt_text: "Meeting poster" };
+const NO_POSTER = { poster_path: null, poster_alt_text: null };
+const pastRow = { id: M.past, number: 90, title: "Past Milestone", theme: "Old", starts_at: SEED.meetings[1].starts_at, ends_at: SEED.meetings[1].ends_at, kind: "milestone", venue_override: "Test Hall", ...POSTER };
 const meetingRow = (m: (typeof SEED.meetings)[number]) => ({
   id: m.id,
   number: m.number,
@@ -254,6 +277,7 @@ const meetingRow = (m: (typeof SEED.meetings)[number]) => ({
   ends_at: m.ends_at,
   kind: m.kind,
   venue_override: m.venue_override,
+  ...(m.id === M.past ? POSTER : NO_POSTER),
 });
 const PUBLISHED_MEETINGS = okJson([SEED.meetings[0], SEED.meetings[3], SEED.meetings[1]].map(meetingRow));
 
@@ -292,7 +316,10 @@ const photoRow = (p: (typeof SEED.photos)[number], meeting_number: number | null
   caption: p.caption,
   alt_text: p.alt_text,
   sort_order: p.sort_order,
+  // a row saved without a kind is a moment (the column default)
+  kind: p.kind ?? "moment",
 });
+const photoById = (id: string) => SEED.photos.find((p) => p.id === id)!;
 
 type Case = { name: string; calls: Call[]; expected: Outcome[] };
 
@@ -437,16 +464,28 @@ const CASES: Case[] = [
     expected: [TESTIMONIALS],
   },
   {
-    name: "photos for a meeting: consented, published, public-media only",
+    name: "photos for a meeting: consented, published, public-media only, with their kind",
     calls: [read("public_photos", 90)],
-    expected: [okJson([photoRow(SEED.photos[0], 90)])],
+    expected: [okJson([PH.pub, PH.poster, PH.group, PH.winner].map((id) => photoRow(photoById(id), 90)))],
   },
   {
     name: "photos: all public photos in order",
     calls: [read("public_photos", null)],
-    expected: [okJson([photoRow(SEED.photos[0], 90), photoRow(SEED.photos[3], null)])],
+    expected: [okJson([photoRow(SEED.photos[0], 90), photoRow(SEED.photos[3], null), ...[PH.poster, PH.group, PH.winner].map((id) => photoRow(photoById(id), 90))])],
   },
-  { name: "photos for a meeting with none", calls: [read("public_photos", 100)], expected: ["ok:[]"] },
+  { name: "photos for a meeting with none (its poster has no consent)", calls: [read("public_photos", 100)], expected: ["ok:[]"] },
+  { name: "photos: an unpublished poster is not listed", calls: [read("public_photos", 99)], expected: ["ok:[]"] },
+  { name: "photos: a draft meeting's poster is not listed", calls: [read("public_photos", 98)], expected: ["ok:[]"] },
+  {
+    name: "meeting: a poster without consent is not the meeting's poster",
+    calls: [read("public_meeting", 100)],
+    expected: [okJson([{ ...meetingRow(SEED.meetings[0]), agenda: [{ time: "4:00 PM", item: "Welcome" }], recap: null }])],
+  },
+  {
+    name: "meeting: an unpublished poster is not the meeting's poster",
+    calls: [read("public_meeting", 99)],
+    expected: [okJson([{ ...meetingRow(SEED.meetings[3]), agenda: [], recap: null }])],
+  },
 ];
 
 // The fake -----------------------------------------------------------------
