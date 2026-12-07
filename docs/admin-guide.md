@@ -24,7 +24,7 @@ A short guide to the club website's admin pages. Screenshots will be added later
 4. Approved wishes show on the guestbook page within a minute.
 
 ## Guests, RSVPs and messages
-1. **Guests and RSVPs**: tap **Call** or **WhatsApp**, then **Mark as followed up**. **Messages** works the same way.
+1. **Guests and RSVPs** (each one also emails the club inbox): tap **Call** or **WhatsApp**, then **Mark as followed up**. **Messages** works the same way.
 
 ## Club pages (each save shows on the website at once)
 - **Awards**: every award for the Wall of Fame, with a filter; add contest and Pathways awards here.

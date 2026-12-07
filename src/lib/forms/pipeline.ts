@@ -129,10 +129,14 @@ export function fromDoorError<F extends string>(
   return generic();
 }
 
-async function sendAlert(
-  form: "guest_registration" | "contact_message",
-  id: string,
-  runtime: Extract<FormsRuntime, { ok: true }>,
+/**
+ * Sends the alert email, then records whether it went. RSVPs have no
+ * alert_status column, so for them (id null) the result is only logged.
+ */
+export async function sendAlert<B extends FormsBackend>(
+  form: "guest_registration" | "contact_message" | "rsvp",
+  id: string | null,
+  runtime: Extract<FormsRuntime<B>, { ok: true }>,
   build: (addresses: { from: string; to: string }) => Parameters<MailTransport["send"]>[0],
   log: FormLogger,
 ): Promise<void> {
@@ -148,6 +152,7 @@ async function sendAlert(
   } else {
     log("warn", "alert_skipped", { form, reason: "mail_not_configured" });
   }
+  if (form === "rsvp" || id === null) return;
   try {
     await runtime.backend.markAlertStatus({ p_gate_secret: config.gateSecret, p_form: form, p_id: id, p_status: status });
   } catch (error) {

@@ -230,7 +230,7 @@ test.describe("RSVP (H3, H4)", () => {
     expect(rows[0]).toMatchObject({ phone: "+91 90000 00003", email: "rsvp@example.com", attendee_type: "guest", party_size: 3 });
     expect(store.form_rate_limits.filter((r) => r.ip_hash === ipHash(ip) && r.form === "rsvp")).toHaveLength(1);
     expect(JSON.stringify(store)).not.toContain(ip);
-    expect(store.outbox.filter((m) => m.text.includes(name))).toHaveLength(0); // no email alert for RSVPs
+    expect(store.outbox.filter((m) => m.text.includes(name))).toHaveLength(1); // one email alert per RSVP
 
     const wa = thanks.getByRole("link", { name: /WhatsApp/ });
     const waUrl = new URL((await wa.getAttribute("href")) ?? "");

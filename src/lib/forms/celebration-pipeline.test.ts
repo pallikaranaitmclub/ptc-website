@@ -41,7 +41,7 @@ const config: FormsConfig = {
   siteHostname: null,
 };
 
-function setup(options: { human?: boolean; now?: Date; backend?: DoorsBackend } = {}) {
+function setup(options: { human?: boolean; now?: Date; backend?: DoorsBackend; mail?: "ok" | "fail" | "none" } = {}) {
   const store = new FakeStore(null, { meetings: [MEETING] });
   const verify = vi.fn(async () => options.human ?? true);
   const logs: string[] = [];
@@ -50,7 +50,7 @@ function setup(options: { human?: boolean; now?: Date; backend?: DoorsBackend } 
     ok: true,
     config,
     backend: options.backend ?? new FakeFormsBackend({ store, gateSecret: GATE, now: () => options.now ?? BEFORE }),
-    mail: new FakeMailTransport(store),
+    mail: options.mail === "none" ? null : new FakeMailTransport(store, options.mail === "fail"),
     verifyTurnstile: verify,
   };
   const deps: PipelineDeps<DoorsBackend> = { runtime, ip: IP, now: options.now ?? BEFORE, log };
@@ -69,7 +69,7 @@ const rsvp = {
 };
 
 describe("RSVP pipeline", () => {
-  it("H3 saves one row with party size and type, hashes the IP, sends no email", async () => {
+  it("H3 saves one row with party size and type, hashes the IP, emails one alert", async () => {
     const { store, deps, verify, logs } = setup();
     const result = await runRsvp(rsvp, deps, 100);
     expect(result).toEqual({ status: "success", firstName: "Meena", partySize: 3 });
@@ -84,9 +84,41 @@ describe("RSVP pipeline", () => {
       party_size: 3,
     });
     expect(store.state.form_rate_limits).toEqual([{ form: "rsvp", ip_hash: hashIp(IP, SALT), created_at: BEFORE.toISOString() }]);
-    expect(store.state.outbox).toHaveLength(0);
+    expect(store.state.outbox).toHaveLength(1);
+    const [mail] = store.state.outbox;
+    expect(mail).toMatchObject({ from: "website@example.com", to: "vpm-alerts@example.com", subject: "New RSVP for meeting #100: Meena Test (3)" });
+    for (const line of ["Name: Meena Test", "Phone: +91 90000 00003", "Email: meena@example.com", "Coming as: Guest", "People: 3"]) {
+      expect(mail.text).toContain(line);
+    }
     expect(JSON.stringify(store.state)).not.toContain(IP);
     expect(logs.join("\n")).not.toMatch(/Meena|90000|203\.0\.113|example\.com/);
+  });
+
+  it("H3b the alert keeps user text on one line, and a failed or missing mail still saves and says thanks", async () => {
+    const one = setup();
+    await runRsvp({ ...rsvp, full_name: "Meena\r\nBcc: x@example.com" }, one.deps, 100);
+    expect(one.store.state.outbox[0].subject).not.toMatch(/[\r\n]/);
+    for (const mail of ["fail", "none"] as const) {
+      const { store, deps, logs } = setup({ mail });
+      expect(await runRsvp(rsvp, deps, 100)).toEqual({ status: "success", firstName: "Meena", partySize: 3 });
+      expect(store.state.rsvps).toHaveLength(1);
+      expect(store.state.outbox).toHaveLength(0);
+      expect(logs.join("\n")).toMatch(mail === "fail" ? /alert_failed/ : /alert_skipped/);
+      expect(logs.join("\n")).not.toMatch(/Meena|90000|example\.com/);
+    }
+  });
+
+  it("H3c refused RSVPs send no email", async () => {
+    for (const [opts, raw] of [
+      [{}, { ...rsvp, company: "Spam Corp" }],
+      [{}, { ...rsvp, phone: "12" }],
+      [{ human: false }, rsvp],
+      [{ now: DURING }, rsvp],
+    ] as const) {
+      const { store, deps } = setup(opts);
+      await runRsvp(raw, deps, 100);
+      expect(store.state.outbox).toHaveLength(0);
+    }
   });
 
   it("H4 validation errors save nothing", async () => {

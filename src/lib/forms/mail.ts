@@ -1,4 +1,5 @@
 import { formatCalendarDate, formatInIndia } from "@/lib/datetime";
+import { ATTENDEE_TYPES, type RsvpInput } from "./celebration-fields";
 import type { ContactInput, GuestInput } from "./fields";
 
 /**
@@ -73,6 +74,26 @@ export function contactAlert(input: ContactInput, now: Date, addresses: { from: 
       "",
       "Message:",
       input.message ?? "",
+    ].join("\n"),
+  };
+}
+
+export function rsvpAlert(input: RsvpInput, meetingNumber: number, now: Date, addresses: { from: string; to: string }): MailMessage {
+  const comingAs = ATTENDEE_TYPES.find((t) => t.value === input.attendee_type)?.label ?? input.attendee_type;
+  return {
+    ...addresses,
+    subject: `New RSVP for meeting #${meetingNumber}: ${oneLine(input.full_name)} (${input.party_size})`,
+    text: [
+      `Someone has RSVPed for meeting #${meetingNumber} on the club website.`,
+      "",
+      `Name: ${oneLine(input.full_name)}`,
+      `Phone: ${oneLine(input.phone)}`,
+      `Email: ${oneLine(input.email)}`,
+      `Coming as: ${comingAs}`,
+      `People: ${input.party_size}`,
+      `Sent: ${sentAt(now)}`,
+      "",
+      "All RSVPs are in Admin, under RSVPs.",
     ].join("\n"),
   };
 }
