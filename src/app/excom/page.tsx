@@ -35,7 +35,7 @@ export default async function ExcomPage() {
         <p>The Executive Committee are members who give their time to run the club, welcome guests and help every member grow.</p>
       </PageHero>
 
-      <PresidentMessage settings={settings} portrait={presidentPortrait(terms, settings.club.name)} />
+      <PresidentMessage settings={settings} portrait={presidentPortrait(terms, settings.club.name, settings.president?.name)} />
 
       {terms.length === 0 ? (
         <Section labelledBy="officers-title">

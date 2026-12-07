@@ -215,14 +215,14 @@ describe("presidentPortrait: the President's photo from the newest term (L4)", (
       term("2026-27", [officer({}), officer({ role: "Secretary", name: "Secretary Test", photoPath: "public-media/people/sec.jpg" })]),
       term("2025-26", [officer({ name: "Older President Test", photoPath: "public-media/people/old.jpg" })]),
     ];
-    expect(presidentPortrait(terms, CLUB)).toEqual({
+    expect(presidentPortrait(terms, CLUB, "President Test")).toEqual({
       photoPath: "public-media/people/president.jpg",
       alt: "President Test, President of Pallikaranai Toastmasters Club",
     });
   });
 
   it("is nothing when the President has no public photo (the door sends no path without photo consent)", () => {
-    expect(presidentPortrait([term("2026-27", [officer({ photoPath: null })])], CLUB)).toBeNull();
+    expect(presidentPortrait([term("2026-27", [officer({ photoPath: null })])], CLUB, "President Test")).toBeNull();
   });
 
   it("is never an older term's President, nor another officer's photo", () => {
@@ -230,12 +230,26 @@ describe("presidentPortrait: the President's photo from the newest term (L4)", (
       term("2026-27", [officer({ role: "Secretary", name: "Secretary Test", photoPath: "public-media/people/sec.jpg" })]),
       term("2025-26", [officer({ name: "Older President Test", photoPath: "public-media/people/old.jpg" })]),
     ];
-    expect(presidentPortrait(terms, CLUB)).toBeNull();
-    expect(presidentPortrait([], CLUB)).toBeNull();
+    expect(presidentPortrait(terms, CLUB, "President Test")).toBeNull();
+    expect(presidentPortrait([], CLUB, "President Test")).toBeNull();
+  });
+
+  it("is only the photo of the person named with the message, so it never contradicts the printed name", () => {
+    // newest term has no shown officer, an older term's President is shown: the door's first term is the old one
+    const onlyOld = [term("2025-26", [officer({ name: "Older President Test", photoPath: "public-media/people/old.jpg" })])];
+    expect(presidentPortrait(onlyOld, CLUB, "Current President Test")).toBeNull();
+    // a President-elect entered early in a newer term
+    const elect = [term("2027-28", [officer({ name: "Elect President Test", photoPath: "public-media/people/elect.jpg" })])];
+    expect(presidentPortrait(elect, CLUB, "Current President Test")).toBeNull();
+    // the same person, spelt with other spacing or case, still matches
+    expect(presidentPortrait(onlyOld, CLUB, "  older  president TEST ")?.photoPath).toBe("public-media/people/old.jpg");
+    // no name with the message: no photo
+    expect(presidentPortrait(onlyOld, CLUB, null)).toBeNull();
+    expect(presidentPortrait(onlyOld, CLUB, undefined)).toBeNull();
   });
 
   it("never uses a private file", () => {
-    expect(presidentPortrait([term("2026-27", [officer({ photoPath: "private-media/people/p.jpg" })])], CLUB)).toBeNull();
+    expect(presidentPortrait([term("2026-27", [officer({ photoPath: "private-media/people/p.jpg" })])], CLUB, "President Test")).toBeNull();
   });
 });
 
@@ -318,15 +332,15 @@ describe("W2 consent through the read doors", () => {
   it("President's photo: only when the President's person agreed to be shown and to their photo (L4)", async () => {
     const CLUB = "Pallikaranai Toastmasters Club";
     // photo consent off: the door sends no photo, so there is none
-    expect(presidentPortrait(await getExcom(), CLUB)).toBeNull();
+    expect(presidentPortrait(await getExcom(), CLUB, "Shown Person Test")).toBeNull();
     const state = fakeState();
     state.people![0].consent_photo = true;
     reader.current = new FakeFormsBackend({ store: new FakeStore(null, state), gateSecret: "x" });
-    expect(presidentPortrait(await getExcom(), CLUB)).toEqual({ photoPath: "public-media/people/shown.jpg", alt: `Shown Person Test, President of ${CLUB}` });
+    expect(presidentPortrait(await getExcom(), CLUB, "Shown Person Test")).toEqual({ photoPath: "public-media/people/shown.jpg", alt: `Shown Person Test, President of ${CLUB}` });
     // the person switched off: no photo (and no officer at all)
     state.people![0].consent_profile = false;
     reader.current = new FakeFormsBackend({ store: new FakeStore(null, state), gateSecret: "x" });
-    expect(presidentPortrait(await getExcom(), CLUB)).toBeNull();
+    expect(presidentPortrait(await getExcom(), CLUB, "Shown Person Test")).toBeNull();
   });
 
   it("recap: the leaders' messages of the meeting, only from people who agreed to be shown (L3)", async () => {

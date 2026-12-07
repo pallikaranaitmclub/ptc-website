@@ -279,12 +279,20 @@ export function excomTerms(rows: readonly ExcomDoorRow[]): OfficerTerm[] {
  * The photo for "A message from our President": the photo of the person who
  * holds President in the newest term public_excom returns, so it is there only
  * when that person agreed to be shown and to their photo. Never an older
- * term's President or another officer. null when there is none; the message
- * then shows without a photo.
+ * term's President or another officer. It must also be the person named with
+ * the message (presidentName, from Settings): the door's newest term is only
+ * the newest with someone shown, so it can be last year's term or a
+ * President-elect's. null when there is none; the message then shows alone.
  */
-export function presidentPortrait(terms: readonly OfficerTerm[], clubName: string): { photoPath: string; alt: string } | null {
+export function presidentPortrait(
+  terms: readonly OfficerTerm[],
+  clubName: string,
+  presidentName: string | null | undefined,
+): { photoPath: string; alt: string } | null {
+  const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
   const president = terms[0]?.officers.find((o) => roleRank(o.role) === 0);
   if (!president?.photoPath?.startsWith("public-media/")) return null;
+  if (!presidentName || norm(presidentName) === "" || norm(president.name) !== norm(presidentName)) return null;
   return { photoPath: president.photoPath, alt: `${president.name}, President of ${clubName}` };
 }
 

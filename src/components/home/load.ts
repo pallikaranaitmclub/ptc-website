@@ -41,7 +41,7 @@ export async function loadHomeData() {
   return {
     settings,
     /** The President's photo for "A message from our President" (newest term, with their consent); null shows the message alone. */
-    presidentPortrait: presidentPortrait(excom, club.name),
+    presidentPortrait: presidentPortrait(excom, club.name, settings.president?.name),
     testimonials,
     nextMeeting: nextMeeting ? toMeetingView(nextMeeting, settings) : null,
     /** For the card when no meeting is posted: the arrive-by time against the weekly start. */
