@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { FormPanel, type FormFrame } from "@/components/forms/FormPanel";
 import { RsvpForm, type RsvpFormProps } from "@/components/forms/RsvpForm";
 import { FormNotAvailable } from "@/components/forms/FormNotAvailable";
+import { LeaderMessages } from "@/components/club/LeaderMessages";
 import { WishList } from "@/components/guestbook/WishList";
 import { buttonClasses, ButtonLink, ChatIcon } from "@/components/ui/Button";
 import { Container, Eyebrow, Section } from "@/components/ui/Section";
@@ -17,18 +18,24 @@ export type CelebrationViewData = {
   celebration: Celebration;
   clubName: string;
   dateLabel: string;
+  /** The meeting's own start and end in India time, e.g. "3:45 PM to 6:00 PM". */
   timeLabel: string;
+  /** The meeting's own end in India time, e.g. "6:00 PM". */
+  endTimeLabel: string;
   /** e.g. "October 2024" */
   charteredMonth: string;
   timeZoneLabel: string;
   venue: { name: string; address: string };
+  /** The "What to expect" line with the venue and the meeting's own times. */
+  venueAndTime: string;
   directionsUrl: string;
   calendarHref: string;
   serverPhase: CelebrationPhase;
   serverCountdown: CountdownValue;
   /** Latest approved wishes; null when they cannot be read. */
   wishes: Wish[] | null;
-  schedule: { weekday: string; startTime: string; endTime: string; arriveBy: string };
+  /** The weekly schedule, only for the "Join us on a Sunday" invitation. */
+  schedule: { weekday: string; startTime: string; endTime: string };
   contact: { name: string; phoneDigits: string };
   whatsappUrl: string;
 };
@@ -95,7 +102,7 @@ export function CelebrationView({ data, rsvp }: Props) {
               during={
                 <div className="max-w-2xl">
                   <p className="inline-flex rounded-button bg-happy-yellow px-3 py-1 font-heading text-small font-semibold text-loyal-blue">
-                    On now, until {data.schedule.endTime}
+                    On now, until {data.endTimeLabel}
                   </p>
                   <h2 className="mt-4 text-h2 font-semibold md:text-h2-lg">Happening now</h2>
                   <p className="mt-3">
@@ -169,7 +176,7 @@ function BeforeSections({ data, rsvp }: Props) {
   const expectations = [
     `The club was chartered in ${data.charteredMonth}. This meeting celebrates how far it has come.`,
     "Members and guests are all welcome. One RSVP can save up to 10 places, including you.",
-    `At our usual ${data.schedule.weekday} venue, ${data.venue.name}, at the usual time: ${data.timeLabel}. Please arrive by ${data.schedule.arriveBy}.`,
+    data.venueAndTime,
     "The theme, agenda and chief guests will be announced on this page.",
   ];
   const rsvpFrame: FormFrame = {
@@ -252,6 +259,8 @@ function BeforeSections({ data, rsvp }: Props) {
           </div>
         </div>
       </Section>
+
+      <LeaderMessages messages={c.leaderMessages} />
 
       <Section id="rsvp" labelledBy="rsvp-title">
         <div className="mx-auto max-w-2xl">
@@ -353,6 +362,8 @@ function AfterSections({ data }: { data: CelebrationViewData }) {
           </figcaption>
         </figure>
       </Section>
+
+      <LeaderMessages messages={data.celebration.leaderMessages} tone="fair" />
 
       <Section id="wishes" labelledBy="latest-wishes-title" tone="fair">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">

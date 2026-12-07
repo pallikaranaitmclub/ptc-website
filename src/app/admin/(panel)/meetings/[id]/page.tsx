@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { AwardForm } from "@/components/admin/ClubForms";
+import { AddLeaderForm, AwardForm } from "@/components/admin/ClubForms";
 import { PhotoUploader } from "@/components/admin/GalleryForms";
 import { MeetingForm } from "@/components/admin/MeetingForm";
 import { PhotoList } from "@/components/admin/PhotoList";
@@ -9,7 +9,7 @@ import { Notice, PageHeading, cardClass, linkClass } from "@/components/admin/ui
 import { utcToIndia } from "@/lib/admin/times";
 import { isUuid } from "@/lib/admin/validate";
 import { saveAward } from "../../../_actions/club";
-import { saveMeeting } from "../../../_actions/meetings";
+import { addLeader, saveMeeting } from "../../../_actions/meetings";
 import { adminPageData, one, photoPreviews } from "../../../_lib";
 
 export const metadata: Metadata = { title: "Edit meeting" };
@@ -32,6 +32,8 @@ export default async function EditMeetingPage({ params, searchParams }: PageProp
   const query = await searchParams;
   const saved = one(query.saved);
   const awardSaved = one(query.award) === "saved";
+  const leaderId = one(query.leader);
+  const addedLeader = leaderId && isUuid(leaderId) ? people.find((p) => p.id === leaderId) : undefined;
   const awards = allAwards.filter((a) => a.meetingId === meeting.id);
   const personOptions = people.map((p) => ({ id: p.id, fullName: p.fullName, isPublic: p.consentProfile }));
   const start = utcToIndia(meeting.startsAt);
@@ -58,9 +60,20 @@ export default async function EditMeetingPage({ params, searchParams }: PageProp
       )}
       {saved === "draft" && <Notice tone="ok">Saved as a draft. It is not on the website.</Notice>}
       <MeetingForm
-        key={`${meeting.id}-${saved ?? ""}`}
+        key={`${meeting.id}-${saved ?? ""}-${addedLeader?.id ?? ""}`}
         action={saveMeeting}
         people={personOptions}
+        guestsNotice={
+          addedLeader && (
+            <Notice tone="ok">
+              {addedLeader.fullName} is added as a chief guest. Write their message below and tap Save changes. Nothing about them shows on the
+              website until you turn on &quot;Show this person on the website&quot; for them in People, where you can also add their photo.{" "}
+              <Link href={`/admin/people/${addedLeader.id}`} className={linkClass}>
+                Open {addedLeader.fullName} in People
+              </Link>
+            </Notice>
+          )
+        }
         values={{
           id: meeting.id,
           number: meeting.number,
@@ -77,6 +90,18 @@ export default async function EditMeetingPage({ params, searchParams }: PageProp
           guests,
         }}
       />
+
+      <section id="add-leader" aria-labelledby="add-leader-title" className="space-y-4 border-t border-cool-gray pt-8">
+        <h2 id="add-leader-title" className="text-h2 font-semibold text-loyal-blue">
+          Add a new leader
+        </h2>
+        <p className="text-small text-ink-soft">
+          Not in the People list yet? Add a District or club leader here without leaving this page. They are added to People as a guest of
+          honour with every switch off, and listed as a chief guest above. Save any changes above first: adding a leader reloads this page.
+          Add their photo on the People page.
+        </p>
+        <AddLeaderForm key={`leader-${addedLeader?.id ?? ""}`} meetingId={meeting.id} action={addLeader} />
+      </section>
 
       <section id="awards" aria-labelledby="awards-title" className="space-y-4 border-t border-cool-gray pt-8">
         <h2 id="awards-title" className="text-h2 font-semibold text-loyal-blue">

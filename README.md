@@ -119,8 +119,10 @@ pnpm test:e2e    # browser tests (Playwright); builds and starts the site on por
 
 Browser tests use the Chromium that Playwright already has. Do not run `playwright install`. They start
 servers from one build, all with the fake backend and Cloudflare's Turnstile test keys: port 3100 (check
-passes) and port 3101 (check fails); 3102 and 3103 fix the clock for the 100th Milestone Meeting tests, and 3104
-is the admin server (fake sign-in, its own store). Tests name the visitor IP in the header `x-ptc-test-client-ip`, which
+passes) and port 3101 (check fails); 3102 and 3103 are before and during the 100th Milestone Meeting, and 3104
+is the admin server (fake sign-in, its own store). Every server, and the build, runs on a fixed clock (`PTC_TEST_NOW`,
+2 Dec 2026 unless a server sets its own), and tests on pages that work out dates in the browser pin the browser's clock
+too (`pinBrowserClock` in `e2e/forms-helpers.ts`), so the results never depend on the real date. Tests name the visitor IP in the header `x-ptc-test-client-ip`, which
 those servers trust through `TRUSTED_IP_HEADER`. The fake backend writes what it saved to `.fake-backend/` for the tests
 to read.
 
@@ -133,6 +135,7 @@ skipped and says so.
 
 - `src/content/brand.ts`: the two Toastmasters footer statements, tagline and logo files. Never reword the statements.
 - `src/content/seed.ts`: club facts and placeholder content. Items not yet approved are marked `isPlaceholder`.
+- `src/content/table-topics.ts`: the 50 practice questions for `/table-topics` (rules checked in `src/lib/table-topics/practice.test.ts`).
 - `src/lib/content/`: the getters pages use to read content. Each reads a database read door (`public_settings`,
   `public_meetings`, `public_testimonials`, `public_guestbook`, `public_celebration`; and in `club.ts` `public_meeting`,
   `public_awards`, `public_milestones`, `public_faqs`, `public_excom`, `public_photos`) through the forms backend and falls

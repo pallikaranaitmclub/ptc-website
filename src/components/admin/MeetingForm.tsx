@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { AdminActionState } from "@/lib/admin/action-state";
 import type { AgendaRow, Meeting, MeetingGuest } from "@/lib/admin/types";
-import { AGENDA_LIMITS, MEETING_KINDS } from "@/lib/admin/validate";
+import { AGENDA_LIMITS, LEADER_MESSAGE_MAX, MEETING_KINDS } from "@/lib/admin/validate";
 import { buttonClasses } from "@/components/ui/Button";
 import { FieldError, inputBase, inputBorder } from "@/components/forms/Fields";
+import { CountedTextArea } from "./CountedTextArea";
 import { Choice, Input, Notice, TextArea, cardClass } from "./ui";
 import { useAdminForm } from "./useAdminForm";
 
@@ -38,10 +39,13 @@ export function MeetingForm({
   values,
   people,
   action,
+  guestsNotice,
 }: {
   values: MeetingFormValues;
   people: { id: string; fullName: string; isPublic: boolean }[];
   action: Action;
+  /** Shown at the top of the chief guests (for example after a leader was added). */
+  guestsNotice?: ReactNode;
 }) {
   const { state, pending, onSubmit } = useAdminForm(action);
   const [agenda, setAgenda] = useState<Row<AgendaRow>[]>(() =>
@@ -134,12 +138,18 @@ export function MeetingForm({
         </button>
       </section>
 
-      <section aria-labelledby="m-guests" className={`${cardClass} space-y-4`}>
+      <section id="guests" aria-labelledby="m-guests" className={`${cardClass} scroll-mt-24 space-y-4`}>
         <h2 id="m-guests" className="text-h3 font-semibold text-loyal-blue">
           Chief guests
         </h2>
+        {guestsNotice}
         <p className="text-small text-ink-soft">
-          Choose from the People list. A guest shows on the website only if &quot;Show this person on the website&quot; is on for them.
+          Choose from the People list. Leaders such as the District Director, the Program Quality Director, club mentors and chief guests
+          can each send a short message.
+        </p>
+        <p className="border-l-4 border-true-maroon pl-3 text-small font-semibold text-ink" data-testid="guests-consent-note">
+          A guest&apos;s name, message and photo show on the website only when &quot;Show this person on the website&quot; is on for them
+          in People. Their photo also needs &quot;Show their photo&quot;.
         </p>
         {people.length === 0 && <p>Add people on the People page first.</p>}
         <ol className="space-y-4">
@@ -163,6 +173,15 @@ export function MeetingForm({
                   <span className="block text-small font-semibold">Role</span>
                   <input name="guest_role" defaultValue={g.roleLabel} placeholder="e.g. Chief Guest" className={`mt-1 ${small}`} />
                 </label>
+                <CountedTextArea
+                  id={`m-guest-message-${g.key}`}
+                  name="guest_message"
+                  label="Their message"
+                  optional
+                  max={LEADER_MESSAGE_MAX}
+                  defaultValue={g.message}
+                  hint="Plain text, line breaks kept. Shows under Messages from our leaders on this meeting's page, and on the 100th Milestone Meeting page for that meeting."
+                />
                 <button
                   type="button"
                   onClick={() => setGuests((list) => list.filter((r) => r.key !== g.key))}
@@ -176,7 +195,7 @@ export function MeetingForm({
         </ol>
         <FieldError id="guests-error">{e.guests}</FieldError>
         {people.length > 0 && (
-          <button type="button" onClick={() => setGuests((list) => [...list, withKey({ personId: "", roleLabel: "Chief Guest" })])} className={buttonClasses("secondary")}>
+          <button type="button" onClick={() => setGuests((list) => [...list, withKey({ personId: "", roleLabel: "Chief Guest", message: null })])} className={buttonClasses("secondary")}>
             Add a chief guest
           </button>
         )}

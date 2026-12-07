@@ -36,6 +36,17 @@ for (const path of ["/"]) {
       await expect(main.locator('a[href="/journey"]').first()).toBeAttached();
     });
 
+    // The card shows the meeting's own times; "Arrive by" only when it is earlier
+    // than that start (a 3:45 PM meeting has none: src/components/home/load.test.ts).
+    test("the Next meeting card shows Meeting #104, 4:00 PM to 6:00 PM, arrive by 3:45 PM", async ({ page }) => {
+      await page.goto(path);
+      const card = page.getByRole("region", { name: "Next meeting" });
+      const text = (await card.innerText()).replace(/\s+/g, " ");
+      expect(text).toContain("Meeting #104");
+      expect(text).toContain("4:00 PM to 6:00 PM");
+      expect(text).toMatch(/Arrive by 3:45 PM/);
+    });
+
     // AC5: calls to action and the map.
     test("CTAs point to /visit and WhatsApp, map loads only on request", async ({ page }) => {
       await page.goto(path);

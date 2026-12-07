@@ -1,8 +1,10 @@
+import { PresidentMessage } from "@/components/club/PresidentMessage";
 import { ClosingInvitation } from "./ClosingInvitation";
 import { HeroBlue } from "./HeroBlue";
 import { JourneyTeaser } from "./JourneyTeaser";
 import type { HomeData } from "./load";
 import { MeetingSteps } from "./MeetingSteps";
+import { QuickLinks } from "./QuickLinks";
 import { Testimonials } from "./Testimonials";
 import { WhenWhere } from "./WhenWhere";
 import { WhoWeAre } from "./WhoWeAre";
@@ -12,6 +14,8 @@ export function HomeView({ data }: { data: HomeData }) {
   return (
     <>
       <HeroBlue data={data} />
+      <QuickLinks data={data} />
+      <PresidentMessage settings={data.settings} portrait={data.presidentPortrait} />
       <WhenWhere data={data} />
       <WhoWeAre data={data} />
       <JourneyTeaser data={data} />

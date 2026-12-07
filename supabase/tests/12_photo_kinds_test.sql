@@ -30,6 +30,8 @@ alter table public.photos drop column kind;
 drop function public.public_photos(integer);
 drop function public.public_meetings();
 drop function public.public_meeting(integer);
+-- public_excom changed its shape later (20261207090000_leader_messages.sql)
+drop function public.public_excom();
 set local role ptc_migrator;
 \ir ../migrations/20261202090200_read_doors.sql
 reset role;
@@ -78,9 +80,10 @@ select tests.ok(
   (select pg_catalog.pg_get_function_result('public.public_meetings()'::regprocedure))
     = 'TABLE(id uuid, number integer, title text, theme text, starts_at timestamp with time zone, ends_at timestamp with time zone, kind text, venue_override text, poster_path text, poster_alt_text text)',
   'DB15 public_meetings returns poster_path and poster_alt_text');
+-- public_meeting gained chief_guests after these columns (20261207090000_leader_messages.sql, DB16).
 select tests.ok(
-  (select pg_catalog.pg_get_function_result('public.public_meeting(integer)'::regprocedure))
-    = 'TABLE(id uuid, number integer, title text, theme text, starts_at timestamp with time zone, ends_at timestamp with time zone, kind text, venue_override text, agenda jsonb, recap text, poster_path text, poster_alt_text text)',
+  starts_with(pg_catalog.pg_get_function_result('public.public_meeting(integer)'::regprocedure),
+    'TABLE(id uuid, number integer, title text, theme text, starts_at timestamp with time zone, ends_at timestamp with time zone, kind text, venue_override text, agenda jsonb, recap text, poster_path text, poster_alt_text text'),
   'DB15 public_meeting returns poster_path and poster_alt_text');
 
 -- (d) Masking per kind, called as anon. Meetings 1, 3 and 150 are published, meeting 2 is a draft.

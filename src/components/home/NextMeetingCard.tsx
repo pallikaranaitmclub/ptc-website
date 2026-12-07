@@ -3,12 +3,21 @@ import Link from "next/link";
 import type { HomeData } from "./load";
 
 /**
- * The next meeting at a glance. One card, no nested cards. With a consented,
+ * The next meeting at a glance, with that meeting's own times. One card, no nested cards. With a consented,
  * published poster the card shows it as a thumbnail in a fixed 4:5 frame, so
  * nothing moves while it loads.
  */
 export function NextMeetingCard({ data }: { data: HomeData }) {
   const { nextMeeting, settings } = data;
+  // "Arrive by" only when it is earlier than the start shown on the card (the rule /100 uses).
+  const arriveBy = nextMeeting ? nextMeeting.arriveBy : data.scheduleArriveBy;
+  const directions = (
+    <dd>
+      <Link href="#when-where" className="inline-flex min-h-11 items-center text-small font-semibold text-loyal-blue underline underline-offset-4 hover:no-underline">
+        Directions and map
+      </Link>
+    </dd>
+  );
   return (
     <section
       aria-labelledby="next-meeting-title"
@@ -43,16 +52,15 @@ export function NextMeetingCard({ data }: { data: HomeData }) {
           <div>
             <dt className="text-small font-semibold text-ink-soft">Where</dt>
             <dd className="font-semibold text-ink">{settings.venue.name}</dd>
+            {!arriveBy && directions}
           </div>
-          <div>
-            <dt className="text-small font-semibold text-ink-soft">Arrive by</dt>
-            <dd className="font-semibold text-ink">{settings.schedule.arriveBy}</dd>
-            <dd>
-              <Link href="#when-where" className="inline-flex min-h-11 items-center text-small font-semibold text-loyal-blue underline underline-offset-4 hover:no-underline">
-                Directions and map
-              </Link>
-            </dd>
-          </div>
+          {arriveBy && (
+            <div>
+              <dt className="text-small font-semibold text-ink-soft">Arrive by</dt>
+              <dd className="font-semibold text-ink">{arriveBy}</dd>
+              {directions}
+            </div>
+          )}
         </dl>
       </div>
     </section>

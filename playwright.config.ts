@@ -9,7 +9,10 @@ const baseURL = `http://localhost:${PORT}`;
 
 // The forms use the in-memory fake backend (never allowed in production,
 // see src/lib/forms/config.ts) and Cloudflare's public Turnstile test keys.
-const env = { NEXT_PUBLIC_SITE_URL: "http://localhost:3000", ...TEST_ENV };
+// Every server, and the build, runs on a fixed clock (PTC_TEST_NOW, refused in
+// production, src/lib/test-clock.ts): T_BEFORE unless a server sets its own, so
+// no page a test reads depends on the real date.
+const env = { NEXT_PUBLIC_SITE_URL: "http://localhost:3000", ...TEST_ENV, PTC_TEST_NOW: T_BEFORE };
 const store = (port: number) => join(process.cwd(), ".fake-backend", `store-${port}.json`);
 // Approved, pending and rejected wishes for the guestbook tests (invented names).
 const seed = writeSeed();
@@ -30,13 +33,14 @@ export default defineConfig({
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   // Started in order: the first builds, the others reuse that build. 3101 has a
   // Turnstile secret that always fails and an empty guestbook. 3102 and 3103
-  // fix the clock (PTC_TEST_NOW) before and during the 100th Milestone Meeting.
-  // The build itself uses the "before" clock so the prerendered /100 is known.
+  // fix the clock (PTC_TEST_NOW) before and during the 100th Milestone Meeting;
+  // 3100, 3101 and the build use the "before" clock too, so what they prerender
+  // and render per request is the same on any calendar day.
   // 3104 is the admin server: the fake sign-in (PTC_ADMIN_AUTH=fake, refused in
   // production) and its own store, so admin changes never disturb other tests.
   webServer: [
     {
-      command: `PTC_TEST_NOW=${T_BEFORE} pnpm build && pnpm start --port ${PORT}`,
+      command: `pnpm build && pnpm start --port ${PORT}`,
       url: baseURL,
       timeout: 300_000,
       reuseExistingServer: !process.env.CI,

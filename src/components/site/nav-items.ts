@@ -8,6 +8,7 @@ export const NAV_ITEMS = [
 
 export const MORE_ITEMS = [
   { href: "/new-to-toastmasters", label: "New to Toastmasters" },
+  { href: "/table-topics", label: "Table Topics practice" },
   { href: "/journey", label: "Our journey" },
   { href: "/wall-of-fame", label: "Wall of Fame" },
   { href: "/testimonials", label: "What members say" },

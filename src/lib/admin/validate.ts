@@ -3,7 +3,7 @@
  * supabase/migrations/20261202090000_core_tables.sql so most mistakes are
  * explained before anything is sent. Messages are plain words.
  */
-import { SETTING_KEYS, TEXT_SETTING_MAX, cleanUrl, phoneDigitsOf } from "@/lib/content/settings";
+import { SETTING_KEYS, TEXT_SETTING_MAX, cleanUrl, normalizeMultiline, phoneDigitsOf } from "@/lib/content/settings";
 import { indiaToUtc } from "./times";
 import { OFFICER_ROLES } from "@/lib/content/officer-roles";
 import type { AgendaRow, AwardCategory, FaqInput, MeetingGuest, MeetingInput, MeetingKind, PersonInput, PersonKind, Setting, TestimonialInput } from "./types";
@@ -27,6 +27,16 @@ function all(fd: FormData, name: string): string[] {
 }
 
 const chars = (s: string) => [...s].length;
+
+/** A leader's message for a meeting (meeting_guests.message) and an officer's note (officer_terms.note). */
+export const LEADER_MESSAGE_MAX = 1000;
+export const OFFICER_NOTE_MAX = 400;
+export const ROLE_LABEL_MAX = 100;
+
+/** Plain text from a text box: Windows line ends made plain, spaces at the ends removed; empty means none. */
+function multiline(v: FormDataEntryValue | null | undefined): string {
+  return typeof v === "string" ? normalizeMultiline(v) : "";
+}
 
 /** The agenda (meetings.agenda): at most 60 rows; time, segment and who capped per row. */
 export const AGENDA_LIMITS = { rows: 60, time: 20, item: 120, who: 120 } as const;
@@ -100,6 +110,7 @@ export function parseMeetingForm(fd: FormData): Parsed<{ meeting: MeetingInput; 
 
   const people = all(fd, "guest_person");
   const roles = all(fd, "guest_role");
+  const messages = fd.getAll("guest_message").map(multiline);
   const guests: MeetingGuest[] = [];
   people.forEach((personId, i) => {
     if (personId === "") return;
@@ -108,9 +119,11 @@ export function parseMeetingForm(fd: FormData): Parsed<{ meeting: MeetingInput; 
       return;
     }
     const roleLabel = roles[i] || "Chief Guest";
-    if (chars(roleLabel) > 100) errors.guests = "Keep each role to 100 characters or fewer.";
+    if (chars(roleLabel) > ROLE_LABEL_MAX) errors.guests = `Keep each role to ${ROLE_LABEL_MAX} characters or fewer.`;
     if (guests.some((g) => g.personId === personId)) errors.guests = "Each person can be listed only once.";
-    guests.push({ personId, roleLabel });
+    const message = messages[i] ?? "";
+    if (chars(message) > LEADER_MESSAGE_MAX) errors.guests = `Chief guest ${i + 1}: keep the message to ${LEADER_MESSAGE_MAX} characters or fewer.`;
+    guests.push({ personId, roleLabel, message: message || null });
   });
 
   const status = str(fd, "intent") === "draft" ? "draft" : "published";
@@ -182,19 +195,26 @@ export const publicField = (key: string) => `p:${key}`;
 export function parseSettingsForm(fd: FormData): Parsed<Setting[]> {
   const errors: FieldErrors = {};
   const rows: Setting[] = [];
+  const isOn = (key: string) => fd.get(settingField(key)) === "on";
   for (const k of SETTING_KEYS) {
-    const value = str(fd, settingField(k.key));
     const field = settingField(k.key);
+    if (k.kind === "switch") {
+      rows.push({ key: k.key, value: isOn(k.key), isPublic: true });
+      continue;
+    }
+    const value = k.kind === "multiline" ? normalizeMultiline(str(fd, field)) : str(fd, field);
+    const max = k.maxLength ?? TEXT_SETTING_MAX;
     if (value === "") {
       if (!k.optional) errors[field] = `Enter the ${k.label.toLowerCase()}.`;
-    } else if (chars(value) > TEXT_SETTING_MAX) {
-      errors[field] = `Keep this to ${TEXT_SETTING_MAX} characters or fewer.`;
+    } else if (chars(value) > max) {
+      errors[field] = `Keep this to ${max} characters or fewer.`;
     } else if (k.kind === "phone" && !phoneDigitsOf(value)) {
       errors[field] = "Enter a phone number with the country code, for example +91 91599 81834.";
     } else if (k.kind === "url" && !cleanUrl(value)) {
       errors[field] = "Enter the full address, starting https://";
     }
-    rows.push({ key: k.key, value, isPublic: k.hasPublicSwitch ? fd.get(publicField(k.key)) === "on" : true });
+    const isPublic = k.hasPublicSwitch ? fd.get(publicField(k.key)) === "on" : k.publicWhen ? isOn(k.publicWhen) : true;
+    rows.push({ key: k.key, value, isPublic });
   }
   if (Object.keys(errors).length > 0) return { ok: false, fieldErrors: errors };
   return { ok: true, value: rows };
@@ -329,7 +349,7 @@ export function parseTestimonialForm(fd: FormData): Parsed<TestimonialInput> {
   return { ok: true, value: { personId, quote, consent: on(fd, "consent"), published: on(fd, "published") } };
 }
 
-export type OfficerForm = { personId: string; role: string; termLabel: string; sortOrder: number };
+export type OfficerForm = { personId: string; role: string; termLabel: string; sortOrder: number; note: string | null };
 
 /** "2026-27": a year and the next year's last two digits. */
 export function isTermLabel(value: string): boolean {
@@ -351,8 +371,26 @@ export function parseOfficerForm(fd: FormData): Parsed<OfficerForm> {
     if (!/^\d{1,3}$/.test(orderText)) errors.sort_order = "Enter a whole number, for example 0 for the first.";
     else sortOrder = Number(orderText);
   }
+  const note = multiline(fd.get("note"));
+  if (chars(note) > OFFICER_NOTE_MAX) errors.note = `Keep the note to ${OFFICER_NOTE_MAX} characters or fewer.`;
   if (Object.keys(errors).length > 0) return { ok: false, fieldErrors: errors };
-  return { ok: true, value: { personId, role: role!, termLabel, sortOrder } };
+  return { ok: true, value: { personId, role: role!, termLabel, sortOrder, note: note || null } };
+}
+
+export type LeaderForm = { meetingId: string; fullName: string; roleLabel: string };
+
+/** A new leader added from a meeting's screen: their name and their role at the meeting. */
+export function parseLeaderForm(fd: FormData): Parsed<LeaderForm> {
+  const errors: FieldErrors = {};
+  const meetingId = str(fd, "meeting_id");
+  if (!isUuid(meetingId)) errors.meeting_id = "That meeting was not found. Please reload the page.";
+  const fullName = str(fd, "full_name");
+  if (fullName === "") errors.leader_name = "Enter the leader's full name.";
+  else if (chars(fullName) > 100) errors.leader_name = "Keep the name to 100 characters or fewer.";
+  const roleLabel = str(fd, "role_label") || "Chief Guest";
+  if (chars(roleLabel) > ROLE_LABEL_MAX) errors.leader_role = `Keep the role to ${ROLE_LABEL_MAX} characters or fewer.`;
+  if (Object.keys(errors).length > 0) return { ok: false, fieldErrors: errors };
+  return { ok: true, value: { meetingId, fullName, roleLabel } };
 }
 
 /** The list with one id moved one place up or down; null if it cannot move. */

@@ -13,6 +13,10 @@
  * the fake applies is checked against the SQL. Photo kinds
  * (20261203090000_photo_kinds.sql) add the kind to public_photos and the
  * consented, published poster to public_meetings and public_meeting.
+ * Leaders' messages and officer notes (20261207090000_leader_messages.sql)
+ * add each chief guest's message to public_celebration and public_meeting
+ * (its chief_guests) and each officer's note to public_excom, masked by the
+ * person's consent like the rest of the row.
  */
 import { spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
@@ -133,10 +137,13 @@ const SEED: Pick<
     { id: P.b, full_name: "Contract Guest B", bio: "Hidden", photo_path: null, phone: "+91 90000 00022", email: "b@example.com", consent_profile: false, consent_photo: false, consent_phone: true, consent_email: true },
     { id: P.c, full_name: "Contract Guest C", bio: null, photo_path: "private-media/people/contract-c.jpg", phone: "+91 90000 00023", email: "c@example.com", consent_profile: true, consent_photo: false, consent_phone: true, consent_email: false },
   ],
+  // Leaders' messages (20261207090000_leader_messages.sql): A has one with line breaks, B is not public
+  // (the message must never show), C's is blank (null in the door); the past meeting has a guest too.
   meeting_guests: [
-    { meeting_id: M.open, person_id: P.a, role_label: "Chief Guest", sort_order: 2 },
-    { meeting_id: M.open, person_id: P.b, role_label: "Chief Guest", sort_order: 0 },
-    { meeting_id: M.open, person_id: P.c, role_label: "Guest of Honour", sort_order: 1 },
+    { meeting_id: M.open, person_id: P.a, role_label: "Chief Guest", sort_order: 2, message: "Congratulations, PTC!\nKeep growing." },
+    { meeting_id: M.open, person_id: P.b, role_label: "Chief Guest", sort_order: 0, message: "Hidden leader message" },
+    { meeting_id: M.open, person_id: P.c, role_label: "Guest of Honour", sort_order: 1, message: "   " },
+    { meeting_id: M.past, person_id: P.c, role_label: "Club Mentor", sort_order: 0, message: "<b>Well done</b> & thank you" },
   ],
   guestbook_entries: [
     { id: W[0], display_name: "Oldest Wisher", message: "First!", relation: "Member", status: "approved", created_at: at(-72) },
@@ -180,9 +187,10 @@ const SEED: Pick<
   ],
   officer_terms: [
     { id: uuid("c8", 1), person_id: P.a, role: "Secretary", term_label: "2025-26", starts_on: "2025-07-01", ends_on: "2026-06-30", sort_order: 4 },
-    { id: uuid("c8", 2), person_id: P.a, role: "President", term_label: "2026-27", starts_on: null, ends_on: null, sort_order: 0 },
-    { id: uuid("c8", 3), person_id: P.b, role: "Vice President Education", term_label: "2026-27", starts_on: null, ends_on: null, sort_order: 1 },
-    { id: uuid("c8", 4), person_id: P.c, role: "Vice President Membership", term_label: "2026-27", starts_on: null, ends_on: null, sort_order: 2 },
+    // Officer notes: shown only with a public person; a blank note is null.
+    { id: uuid("c8", 2), person_id: P.a, role: "President", term_label: "2026-27", starts_on: null, ends_on: null, sort_order: 0, note: "Leading taught me to listen.\nAnd to plan." },
+    { id: uuid("c8", 3), person_id: P.b, role: "Vice President Education", term_label: "2026-27", starts_on: null, ends_on: null, sort_order: 1, note: "Hidden officer note" },
+    { id: uuid("c8", 4), person_id: P.c, role: "Vice President Membership", term_label: "2026-27", starts_on: null, ends_on: null, sort_order: 2, note: "\n\t " },
   ],
   testimonials: [
     { id: uuid("c9", 1), person_id: P.c, quote: "Third quote", consent: true, published: true, sort_order: 3 },
@@ -259,10 +267,23 @@ const CELEBRATION = okJson({
   venue_override: null,
   agenda: [{ time: "4:00 PM", item: "Welcome" }],
   chief_guests: [
-    { person_id: P.c, full_name: "Contract Guest C", role_label: "Guest of Honour", bio: null, photo_path: null, phone: "+91 90000 00023", email: null },
-    { person_id: P.a, full_name: "Contract Guest A", role_label: "Chief Guest", bio: "Bio A", photo_path: "public-media/people/contract-a.jpg", phone: null, email: "a@example.com" },
+    { person_id: P.c, full_name: "Contract Guest C", role_label: "Guest of Honour", bio: null, photo_path: null, phone: "+91 90000 00023", email: null, message: null },
+    {
+      person_id: P.a,
+      full_name: "Contract Guest A",
+      role_label: "Chief Guest",
+      bio: "Bio A",
+      photo_path: "public-media/people/contract-a.jpg",
+      phone: null,
+      email: "a@example.com",
+      message: "Congratulations, PTC!\nKeep growing.",
+    },
   ],
 });
+const OPEN_GUESTS = (JSON.parse(CELEBRATION.slice(3)) as { chief_guests: unknown[] }).chief_guests;
+const PAST_GUESTS = [
+  { person_id: P.c, full_name: "Contract Guest C", role_label: "Club Mentor", bio: null, photo_path: null, phone: "+91 90000 00023", email: null, message: "<b>Well done</b> & thank you" },
+];
 
 const read = (fn: ReadDoor, arg?: number | null): Call => ({ door: "read", args: { fn, arg } });
 const POSTER = { poster_path: "public-media/photos/contract-poster.jpg", poster_alt_text: "Meeting poster" };
@@ -299,9 +320,9 @@ const FAQS = okJson([
 ]);
 
 const EXCOM = okJson([
-  { term_label: "2026-27", role: "President", sort_order: 0, starts_on: null, ends_on: null, person_id: P.a, full_name: "Contract Guest A", photo_path: "public-media/people/contract-a.jpg", phone: null, email: "a@example.com" },
-  { term_label: "2026-27", role: "Vice President Membership", sort_order: 2, starts_on: null, ends_on: null, person_id: P.c, full_name: "Contract Guest C", photo_path: null, phone: "+91 90000 00023", email: null },
-  { term_label: "2025-26", role: "Secretary", sort_order: 4, starts_on: "2025-07-01", ends_on: "2026-06-30", person_id: P.a, full_name: "Contract Guest A", photo_path: "public-media/people/contract-a.jpg", phone: null, email: "a@example.com" },
+  { term_label: "2026-27", role: "President", sort_order: 0, starts_on: null, ends_on: null, person_id: P.a, full_name: "Contract Guest A", photo_path: "public-media/people/contract-a.jpg", phone: null, email: "a@example.com", note: "Leading taught me to listen.\nAnd to plan." },
+  { term_label: "2026-27", role: "Vice President Membership", sort_order: 2, starts_on: null, ends_on: null, person_id: P.c, full_name: "Contract Guest C", photo_path: null, phone: "+91 90000 00023", email: null, note: null },
+  { term_label: "2025-26", role: "Secretary", sort_order: 4, starts_on: "2025-07-01", ends_on: "2026-06-30", person_id: P.a, full_name: "Contract Guest A", photo_path: "public-media/people/contract-a.jpg", phone: null, email: "a@example.com", note: null },
 ]);
 
 const TESTIMONIALS = okJson([
@@ -442,7 +463,7 @@ const CASES: Case[] = [
   {
     name: "meeting: one published meeting with agenda and recap",
     calls: [read("public_meeting", 90)],
-    expected: [okJson([{ ...pastRow, agenda: [], recap: null }])],
+    expected: [okJson([{ ...pastRow, agenda: [], recap: null, chief_guests: PAST_GUESTS }])],
   },
   { name: "meeting: a draft is not found", calls: [read("public_meeting", 98)], expected: ["ok:[]"] },
   { name: "meeting: an unknown number is not found", calls: [read("public_meeting", 12345)], expected: ["ok:[]"] },
@@ -479,12 +500,12 @@ const CASES: Case[] = [
   {
     name: "meeting: a poster without consent is not the meeting's poster",
     calls: [read("public_meeting", 100)],
-    expected: [okJson([{ ...meetingRow(SEED.meetings[0]), agenda: [{ time: "4:00 PM", item: "Welcome" }], recap: null }])],
+    expected: [okJson([{ ...meetingRow(SEED.meetings[0]), agenda: [{ time: "4:00 PM", item: "Welcome" }], recap: null, chief_guests: OPEN_GUESTS }])],
   },
   {
     name: "meeting: an unpublished poster is not the meeting's poster",
     calls: [read("public_meeting", 99)],
-    expected: [okJson([{ ...meetingRow(SEED.meetings[3]), agenda: [], recap: null }])],
+    expected: [okJson([{ ...meetingRow(SEED.meetings[3]), agenda: [], recap: null, chief_guests: [] }])],
   },
 ];
 

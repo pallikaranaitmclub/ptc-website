@@ -2,9 +2,11 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { MESSAGES } from "../src/lib/forms/fields";
 import { upcomingSundays } from "../src/lib/forms/visit-dates";
+import { T_BEFORE } from "./celebration-seed";
 import {
   FAILING_TURNSTILE_PORT,
   ipHash,
+  pinBrowserClock,
   readStore,
   TEST_ENV,
   uniqueName,
@@ -14,8 +16,9 @@ import {
 
 const ADDRESS = "9-29, 5th Cross Street, Kamakoti Nagar, Pallikaranai, Chennai 600100";
 
+/** The first Sunday the form offers, on the servers' and the browser's fixed clock (T_BEFORE). */
 function nextSunday(): { ymd: string; label: string } {
-  const ymd = upcomingSundays(new Date(), "4:00 PM")[0];
+  const ymd = upcomingSundays(new Date(T_BEFORE), "4:00 PM")[0];
   const label = new Intl.DateTimeFormat("en-GB", {
     timeZone: "UTC",
     weekday: "long",
@@ -45,6 +48,8 @@ async function submit(page: Page) {
 test.describe("visit form", () => {
   test.beforeEach(async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
+    // The form lists the coming Sundays from the browser's clock; pin it to the servers' clock.
+    await pinBrowserClock(page, T_BEFORE);
   });
 
   test("F1/F2 happy path saves one row, sends one alert, offers WhatsApp and calendar", async ({ page, request }) => {

@@ -78,8 +78,9 @@ export async function waitForTurnstile(page: Page): Promise<void> {
  * render() puts a hidden cf-turnstile-response input in the box and calls back
  * with Cloudflare's test token; reset() issues a new one. The server still
  * checks every token with Cloudflare siteverify and the test secret, so the
- * always-pass and always-fail secrets behave as before. Tests without a pinned
- * clock (visit, contact, guestbook, admin sign-in) keep the real widget.
+ * always-pass and always-fail secrets behave as before. Tests on pages that do
+ * not work out dates in the browser (contact, guestbook, admin sign-in) keep
+ * the real widget.
  */
 const TURNSTILE_STAND_IN = `(() => {
   const TOKEN = "XXXX.DUMMY.TOKEN.XXX";

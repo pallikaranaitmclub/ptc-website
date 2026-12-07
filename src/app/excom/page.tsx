@@ -3,14 +3,16 @@ import { cacheLife, cacheTag } from "next/cache";
 import Image from "next/image";
 import Link from "next/link";
 import { PageHero } from "@/components/club/PageHero";
+import { PresidentMessage } from "@/components/club/PresidentMessage";
 import { VisitInvite } from "@/components/club/VisitInvite";
 import { cardClass, emptyClass, h2Class, linkClass } from "@/components/club/styles";
 import { Section } from "@/components/ui/Section";
 import { getSiteSettings } from "@/lib/content";
 import { CONTENT_TAGS, PUBLIC_CACHE_LIFE } from "@/lib/content/cache";
-import { getExcom } from "@/lib/content/club";
+import { getExcom, presidentPortrait } from "@/lib/content/club";
+import { mediaUrl } from "@/lib/content/media";
 import type { Officer, OfficerTerm, SiteSettings } from "@/lib/content/types";
-import { publicMediaUrl, telFromDisplay, telUrl, whatsappUrl } from "@/lib/links";
+import { telFromDisplay, telUrl, whatsappUrl } from "@/lib/links";
 import { pageMetadata } from "@/lib/page-metadata";
 
 const title = "Our ExCom";
@@ -32,6 +34,8 @@ export default async function ExcomPage() {
       <PageHero id="excom-title" eyebrow={terms[0] ? `Term ${terms[0].termLabel}` : "Club leadership"} title="Our ExCom">
         <p>The Executive Committee are members who give their time to run the club, welcome guests and help every member grow.</p>
       </PageHero>
+
+      <PresidentMessage settings={settings} portrait={presidentPortrait(terms, settings.club.name, settings.president?.name)} />
 
       {terms.length === 0 ? (
         <Section labelledBy="officers-title">
@@ -65,7 +69,7 @@ export default async function ExcomPage() {
 
 function OfficerCard({ officer }: { officer: Officer }) {
   // Photo, phone and email are here only when the person switched them on (public_excom masks the rest).
-  const photo = publicMediaUrl(officer.photoPath);
+  const photo = mediaUrl(officer.photoPath);
   const tel = officer.phone ? telFromDisplay(officer.phone) : null;
   return (
     <li className={`${cardClass} flex gap-4`}>
@@ -75,6 +79,12 @@ function OfficerCard({ officer }: { officer: Officer }) {
       <div className="min-w-0">
         <p className="font-heading text-small font-semibold tracking-wide text-true-maroon uppercase">{officer.role}</p>
         <p className="mt-1 font-heading text-h3 font-semibold text-loyal-blue">{officer.name}</p>
+        {/* The officer's own words; the read door sends it only while the person is shown. Plain text, line breaks kept. */}
+        {officer.note && (
+          <p className="mt-2 whitespace-pre-line break-words" data-testid="officer-note">
+            {officer.note}
+          </p>
+        )}
         {(tel || officer.email) && (
           <ul className="mt-2" aria-label={`Contact ${officer.name}`}>
             {tel && officer.phone && (

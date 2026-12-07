@@ -3,6 +3,7 @@ import { cacheLife, cacheTag } from "next/cache";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { LeaderMessages } from "@/components/club/LeaderMessages";
 import { PageHero } from "@/components/club/PageHero";
 import { VisitInvite } from "@/components/club/VisitInvite";
 import { cardClass, h2Class, linkClass } from "@/components/club/styles";
@@ -273,6 +274,8 @@ export default async function MeetingPage({ params }: PageProps<"/meetings/[numb
           )}
         </Section>
       )}
+
+      <LeaderMessages messages={meeting.leaderMessages} tone="fair" />
 
       <Section labelledBy="share-title">
         <h2 id="share-title" className="text-h3 font-semibold text-loyal-blue md:text-h3-lg">

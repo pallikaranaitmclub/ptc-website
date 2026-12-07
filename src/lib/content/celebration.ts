@@ -3,11 +3,11 @@
  * maps what public_celebration() returns onto the same Celebration shape the
  * seed uses, so the page does not change when the database replaces the seed.
  */
-import type { CelebrationJson, GuestbookRow } from "@/lib/forms/backend/types";
+import type { CelebrationGuestJson, CelebrationJson, GuestbookRow } from "@/lib/forms/backend/types";
 import type { FormLogger } from "@/lib/forms/log";
 import { fullAddress } from "@/lib/links";
 import { indiaDate } from "@/lib/forms/visit-dates";
-import type { AgendaItem, Celebration, SiteSettings, Wish } from "./types";
+import type { AgendaItem, Celebration, LeaderMessage, SiteSettings, Wish } from "./types";
 
 /** Any timestamptz text (e.g. 2026-12-13T10:30:00+00:00) as ISO UTC with milliseconds. */
 export function toIsoUtc(value: string): string {
@@ -24,6 +24,17 @@ function agendaFromJson(value: unknown): AgendaItem[] {
     if (typeof r.item !== "string" || r.item.trim() === "") return [];
     const who = typeof r.who === "string" && r.who.trim() !== "" ? r.who : null;
     return [{ time: typeof r.time === "string" && r.time.trim() !== "" ? r.time : null, title: r.item, ...(who ? { who } : {}) }];
+  });
+}
+
+/**
+ * "Messages from our leaders": the chief guests (already masked by the read
+ * door) who sent a message, in the door's order. Plain text; never HTML.
+ */
+export function leaderMessagesFrom(guests: readonly CelebrationGuestJson[]): LeaderMessage[] {
+  return guests.flatMap((g) => {
+    const message = g.message?.trim();
+    return message ? [{ name: g.full_name, role: g.role_label, message, photoPath: g.photo_path }] : [];
   });
 }
 
@@ -53,6 +64,7 @@ export function celebrationFromDoor(door: CelebrationJson): Celebration {
       guests.length > 0
         ? { isPlaceholder: false, items: guests }
         : { isPlaceholder: true, items: [{ name: null, role: "Chief guest", bio: null }] },
+    leaderMessages: leaderMessagesFrom(door.chief_guests),
     details: {
       isPlaceholder: agenda.length === 0 || guests.length === 0,
       agenda: agenda.length > 0 ? "Agenda announced" : "Agenda to be announced",

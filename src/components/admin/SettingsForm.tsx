@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import type { AdminActionState } from "@/lib/admin/action-state";
 import { publicField, settingField } from "@/lib/admin/validate";
 import { buttonClasses } from "@/components/ui/Button";
-import { Input, Notice, Switch, cardClass } from "./ui";
+import { Input, Notice, Switch, TextArea, cardClass } from "./ui";
 import { useAdminForm } from "./useAdminForm";
 
 type Action = (prev: AdminActionState, fd: FormData) => Promise<AdminActionState>;
@@ -13,11 +13,13 @@ export type SettingView = {
   key: string;
   label: string;
   hint?: string;
-  kind: "text" | "phone" | "url";
+  kind: "text" | "phone" | "url" | "multiline" | "switch";
   group: string;
   optional?: boolean;
   hasPublicSwitch?: boolean;
   value: string;
+  /** For a switch setting: whether it is on. */
+  checked: boolean;
   isPublic: boolean;
 };
 
@@ -43,17 +45,7 @@ export function SettingsForm({ settings, action }: { settings: SettingView[]; ac
             .filter((s) => s.group === group)
             .map((s) => (
               <div key={s.key} className="space-y-3">
-                <Input
-                  id={`set-${s.key}`}
-                  name={settingField(s.key)}
-                  label={s.label}
-                  hint={s.hint}
-                  optional={s.optional}
-                  type={s.kind === "phone" ? "tel" : s.kind === "url" ? "url" : "text"}
-                  inputMode={s.kind === "phone" ? "tel" : s.kind === "url" ? "url" : "text"}
-                  defaultValue={s.value}
-                  error={state.fieldErrors[settingField(s.key)]}
-                />
+                <SettingField setting={s} error={state.fieldErrors[settingField(s.key)]} />
                 {s.hasPublicSwitch && (
                   <Switch
                     id={`pub-${s.key}`}
@@ -71,5 +63,28 @@ export function SettingsForm({ settings, action }: { settings: SettingView[]; ac
         {pending ? "Saving..." : "Save settings"}
       </button>
     </form>
+  );
+}
+
+/** One setting: a text box, a larger box that keeps line breaks, or an on/off switch. */
+function SettingField({ setting: s, error }: { setting: SettingView; error?: string }) {
+  if (s.kind === "switch") {
+    return <Switch id={`set-${s.key}`} name={settingField(s.key)} label={s.label} explanation={s.hint ?? ""} defaultChecked={s.checked} />;
+  }
+  if (s.kind === "multiline") {
+    return <TextArea id={`set-${s.key}`} name={settingField(s.key)} label={s.label} hint={s.hint} optional={s.optional} rows={7} defaultValue={s.value} error={error} />;
+  }
+  return (
+    <Input
+      id={`set-${s.key}`}
+      name={settingField(s.key)}
+      label={s.label}
+      hint={s.hint}
+      optional={s.optional}
+      type={s.kind === "phone" ? "tel" : s.kind === "url" ? "url" : "text"}
+      inputMode={s.kind === "phone" ? "tel" : s.kind === "url" ? "url" : "text"}
+      defaultValue={s.value}
+      error={error}
+    />
   );
 }

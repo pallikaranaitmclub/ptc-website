@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseMeetingForm, parseNewPassword, parsePersonForm, parseSettingsForm, publicField, settingField } from "./validate";
+import { LEADER_MESSAGE_MAX, OFFICER_NOTE_MAX, parseLeaderForm, parseMeetingForm, parseNewPassword, parseOfficerForm, parsePersonForm, parseSettingsForm, publicField, settingField } from "./validate";
 import { SETTING_KEYS } from "@/lib/content/settings";
 
 function form(values: Record<string, string | string[]>): FormData {
@@ -115,7 +115,7 @@ describe("parsePersonForm (A6)", () => {
 describe("parseSettingsForm (A7)", () => {
   const filled = () => {
     const values: Record<string, string> = {};
-    for (const k of SETTING_KEYS) if (!k.optional) values[settingField(k.key)] = k.kind === "phone" ? "+91 90000 00055" : "Some text";
+    for (const k of SETTING_KEYS) if (!k.optional && k.kind !== "switch") values[settingField(k.key)] = k.kind === "phone" ? "+91 90000 00055" : "Some text";
     return values;
   };
   it("saves every key, public except the contact phone when its switch is off", () => {
@@ -135,10 +135,114 @@ describe("parseSettingsForm (A7)", () => {
   });
 });
 
+describe("parseSettingsForm: the President's message (president.*)", () => {
+  const filled = () => {
+    const values: Record<string, string> = {};
+    for (const k of SETTING_KEYS) if (!k.optional && k.kind !== "switch") values[settingField(k.key)] = k.kind === "phone" ? "+91 90000 00055" : "Some text";
+    return values;
+  };
+  const row = (r: ReturnType<typeof parseSettingsForm>, key: string) => (r.ok ? r.value.find((x) => x.key === key) : undefined);
+  const MESSAGE = "First line.\r\nSecond line.\r\n\r\nA new paragraph.";
+
+  it("keeps the message's line breaks, and the message and name stay private until the consent switch is on", () => {
+    const off = parseSettingsForm(form({ ...filled(), [settingField("president.message")]: MESSAGE, [settingField("president.name")]: "Test President" }));
+    expect(off.ok).toBe(true);
+    expect(row(off, "president.message")).toEqual({ key: "president.message", value: "First line.\nSecond line.\n\nA new paragraph.", isPublic: false });
+    expect(row(off, "president.name")).toEqual({ key: "president.name", value: "Test President", isPublic: false });
+    expect(row(off, "president.consent")).toEqual({ key: "president.consent", value: false, isPublic: true });
+
+    const on = parseSettingsForm(
+      form({ ...filled(), [settingField("president.message")]: MESSAGE, [settingField("president.name")]: "Test President", [settingField("president.consent")]: "on" }),
+    );
+    expect(row(on, "president.message")?.isPublic).toBe(true);
+    expect(row(on, "president.name")?.isPublic).toBe(true);
+    expect(row(on, "president.consent")).toEqual({ key: "president.consent", value: true, isPublic: true });
+  });
+
+  it("can be cleared: an empty message and name are saved as empty", () => {
+    const r = parseSettingsForm(form({ ...filled(), [settingField("president.consent")]: "on" }));
+    expect(r.ok).toBe(true);
+    expect(row(r, "president.message")?.value).toBe("");
+    expect(row(r, "president.name")?.value).toBe("");
+  });
+
+  it("allows 800 characters in the message and 100 in the name, and no more", () => {
+    const ok = parseSettingsForm(form({ ...filled(), [settingField("president.message")]: "m".repeat(800), [settingField("president.name")]: "n".repeat(100) }));
+    expect(ok.ok).toBe(true);
+    const long = parseSettingsForm(form({ ...filled(), [settingField("president.message")]: "m".repeat(801), [settingField("president.name")]: "n".repeat(101) }));
+    expect(!long.ok && long.fieldErrors).toEqual({
+      [settingField("president.message")]: "Keep this to 800 characters or fewer.",
+      [settingField("president.name")]: "Keep this to 100 characters or fewer.",
+    });
+  });
+
+  it("labels the consent switch with the agreed words", () => {
+    expect(SETTING_KEYS.find((k) => k.key === "president.consent")?.label).toBe(
+      "The President agreed to this message, name and photo being on the website",
+    );
+  });
+});
+
 describe("parseNewPassword", () => {
   it("needs 8 characters and the same password twice", () => {
     expect(parseNewPassword(form({ password: "short", password_again: "short" })).ok).toBe(false);
     expect(parseNewPassword(form({ password: "long-enough", password_again: "different" })).ok).toBe(false);
     expect(parseNewPassword(form({ password: "long-enough", password_again: "long-enough" }))).toEqual({ ok: true, value: "long-enough" });
+  });
+});
+
+describe("leaders' messages and officer notes (L3)", () => {
+  const base = { number: "105", date: "2026-12-20", start_time: "16:00", intent: "publish" };
+  const A = "11111111-0000-4000-8000-000000000001";
+  const B = "11111111-0000-4000-8000-000000000002";
+
+  it("reads each chief guest's message in the guest's row: line breaks kept, Windows line ends made plain, empty means none", () => {
+    const r = parseMeetingForm(
+      form({ ...base, guest_person: [A, B], guest_role: ["District Director", ""], guest_message: ["  First line\r\nSecond line  ", "   "] }),
+    );
+    expect(r.ok && r.value.guests).toEqual([
+      { personId: A, roleLabel: "District Director", message: "First line\nSecond line" },
+      { personId: B, roleLabel: "Chief Guest", message: null },
+    ]);
+  });
+
+  it("allows 1000 characters (emoji count as one) and refuses 1001, naming the guest", () => {
+    const ok = parseMeetingForm(form({ ...base, guest_person: [A], guest_role: [""], guest_message: ["🎉".repeat(1000)] }));
+    expect(ok.ok).toBe(true);
+    const long = parseMeetingForm(form({ ...base, guest_person: [A], guest_role: [""], guest_message: ["m".repeat(1001)] }));
+    expect(!long.ok && long.fieldErrors.guests).toBe("Chief guest 1: keep the message to 1000 characters or fewer.");
+    expect(LEADER_MESSAGE_MAX).toBe(1000);
+  });
+
+  it("a form without message boxes (an older page) keeps working with no messages", () => {
+    const r = parseMeetingForm(form({ ...base, guest_person: [A], guest_role: ["Chief Guest"] }));
+    expect(r.ok && r.value.guests).toEqual([{ personId: A, roleLabel: "Chief Guest", message: null }]);
+  });
+
+  it("reads the officer's note: optional, line breaks kept, 400 characters at most", () => {
+    const officer = { term_label: "2026-27", role: "President", person_id: A, sort_order: "" };
+    const r = parseOfficerForm(form({ ...officer, note: " Line one\r\nLine two " }));
+    expect(r.ok && r.value).toEqual({ personId: A, role: "President", termLabel: "2026-27", sortOrder: 0, note: "Line one\nLine two" });
+    const none = parseOfficerForm(form(officer));
+    expect(none.ok && none.value.note).toBeNull();
+    expect(parseOfficerForm(form({ ...officer, note: "n".repeat(400) })).ok).toBe(true);
+    const long = parseOfficerForm(form({ ...officer, note: "n".repeat(401) }));
+    expect(!long.ok && long.fieldErrors.note).toBe("Keep the note to 400 characters or fewer.");
+    expect(OFFICER_NOTE_MAX).toBe(400);
+  });
+
+  it("reads a new leader added from the meeting screen: a name and a role", () => {
+    const r = parseLeaderForm(form({ meeting_id: A, full_name: "  New Leader Test ", role_label: " District Director " }));
+    expect(r).toEqual({ ok: true, value: { meetingId: A, fullName: "New Leader Test", roleLabel: "District Director" } });
+    const blankRole = parseLeaderForm(form({ meeting_id: A, full_name: "New Leader Test", role_label: "" }));
+    expect(blankRole.ok && blankRole.value.roleLabel).toBe("Chief Guest");
+    const bad = parseLeaderForm(form({ meeting_id: "x", full_name: "", role_label: "r".repeat(101) }));
+    expect(!bad.ok && bad.fieldErrors).toEqual({
+      meeting_id: "That meeting was not found. Please reload the page.",
+      leader_name: "Enter the leader's full name.",
+      leader_role: "Keep the role to 100 characters or fewer.",
+    });
+    const longName = parseLeaderForm(form({ meeting_id: A, full_name: "n".repeat(101), role_label: "" }));
+    expect(!longName.ok && longName.fieldErrors.leader_name).toBe("Keep the name to 100 characters or fewer.");
   });
 });

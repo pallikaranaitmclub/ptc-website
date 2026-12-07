@@ -230,20 +230,22 @@ export class FakeAdminData implements AdminData {
     return this.rows(this.s.meeting_guests)
       .filter((g) => g.meeting_id === meetingId)
       .sort((a, b) => a.sort_order - b.sort_order)
-      .map((g) => ({ personId: g.person_id, roleLabel: g.role_label }));
+      .map((g) => ({ personId: g.person_id, roleLabel: g.role_label, message: g.message ?? null }));
   }
 
   async setMeetingGuests(meetingId: string, guests: MeetingGuest[]): Promise<void> {
     this.mustBeAdmin();
     for (const g of guests) {
       if (!this.s.people.some((p) => p.id === g.personId)) throw new AdminError("not_found", "person");
+      // meeting_guests_message_length
+      if (g.message !== null && [...g.message].length > 1000) throw new AdminError("invalid", "message");
     }
     this.s.meeting_guests = this.s.meeting_guests.filter((g) => g.meeting_id !== meetingId);
     guests.forEach((g, i) => {
       const id = this.newId();
-      this.s.meeting_guests.push({ id, meeting_id: meetingId, person_id: g.personId, role_label: g.roleLabel, sort_order: i });
+      this.s.meeting_guests.push({ id, meeting_id: meetingId, person_id: g.personId, role_label: g.roleLabel, sort_order: i, message: g.message });
     });
-    this.audit("meeting_guests", meetingId, "update", ["person_id", "role_label", "sort_order"]);
+    this.audit("meeting_guests", meetingId, "update", ["person_id", "role_label", "sort_order", "message"]);
     this.save();
   }
 
@@ -527,7 +529,7 @@ export class FakeAdminData implements AdminData {
   }
 
   private toOfficer(o: FakeStore["state"]["officer_terms"][number]): AdminOfficer {
-    return { id: o.id, personId: o.person_id, personName: this.personName(o.person_id), role: o.role, termLabel: o.term_label, sortOrder: o.sort_order };
+    return { id: o.id, personId: o.person_id, personName: this.personName(o.person_id), role: o.role, termLabel: o.term_label, sortOrder: o.sort_order, note: o.note ?? null };
   }
 
   async listOfficers(): Promise<AdminOfficer[]> {
@@ -545,6 +547,7 @@ export class FakeAdminData implements AdminData {
     this.mustBeAdmin();
     this.mustExist(input.personId, null);
     if (!/^[0-9]{4}-[0-9]{2}$/.test(input.termLabel)) throw new AdminError("invalid", "term_label");
+    if (input.note !== null && [...input.note].length > 400) throw new AdminError("invalid", "note");
     const existing = id === null ? null : this.s.officer_terms.find((o) => o.id === id);
     return this.upsert("officer_terms", id, {
       person_id: input.personId,
@@ -553,6 +556,7 @@ export class FakeAdminData implements AdminData {
       starts_on: existing?.starts_on ?? null,
       ends_on: existing?.ends_on ?? null,
       sort_order: input.sortOrder,
+      note: input.note,
     });
   }
 

@@ -18,7 +18,7 @@ type Props = {
 /**
  * Shows the part of the page that fits the time now. The server renders all
  * three parts; the browser picks one with its own clock and checks again each
- * minute, so a cached page switches at 4:00 PM and 6:00 PM without a reload.
+ * minute, so a cached page switches at the start and the end without a reload.
  */
 export function PhaseSwitch({ startsAt, endsAt, serverPhase, before, during, after }: Props) {
   const start = Date.parse(startsAt);

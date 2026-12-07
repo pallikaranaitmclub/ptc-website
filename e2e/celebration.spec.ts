@@ -62,10 +62,20 @@ test.describe("/100 before the meeting", () => {
     await expect(page.locator("h1")).toHaveCount(1);
     await expect(page.locator("h1")).toHaveText("100th Milestone Meeting");
     const main = (await page.getByRole("main").innerText()).replace(/\s+/g, " ");
-    for (const s of ["Sunday, 13 December 2026", "4:00 PM to 6:00 PM", "Please arrive by 3:45 PM.", "Little Millennium Preschool, Pallikaranai", ADDRESS]) {
+    for (const s of ["Sunday, 13 December 2026", "Little Millennium Preschool, Pallikaranai", ADDRESS]) {
       expect(main).toContain(s);
     }
-    expect(await countdownText(page)).toMatch(/11 days 5 hours 0 minutes/);
+    // The meeting's own time (3:45 PM to 6:00 PM), not the weekly 4:00 PM to 6:00 PM.
+    const flat = async (role: "list" | "region", name: string) => (await page.getByRole(role, { name }).innerText()).replace(/\s+/g, " ");
+    expect(await flat("list", "When and where")).toContain("3:45 PM to 6:00 PM (India time)");
+    const expectLine = await flat("region", "What to expect");
+    expect(expectLine).toContain("At our usual Sunday venue, Little Millennium Preschool, Pallikaranai, from 3:45 PM to 6:00 PM.");
+    // The usual "arrive by 3:45 PM" is not earlier than this meeting's start, so it is not said.
+    expect(expectLine).not.toMatch(/arrive by|usual time|4:00 PM/i);
+    expect(await page.locator('meta[name="description"]').getAttribute("content")).toContain("3:45 PM to 6:00 PM");
+    // The weekly invitation keeps the regular Sunday schedule.
+    expect(await flat("region", "Join us on a Sunday")).toContain("We meet every Sunday, 4:00 PM to 6:00 PM");
+    expect(await countdownText(page)).toMatch(/11 days 4 hours 45 minutes/);
     await expect(rsvpForm(page)).toBeVisible();
     await expect(page.getByRole("link", { name: /Add to calendar/ }).first()).toHaveAttribute("href", "/100/calendar");
     await expect(page.getByRole("link", { name: /Leave a wish/ }).first()).toHaveAttribute("href", "/guestbook");
@@ -84,7 +94,7 @@ test.describe("/100 before the meeting", () => {
     const context = await browser.newContext({ javaScriptEnabled: false });
     const page = await context.newPage();
     await page.goto(`${BEFORE}/100`);
-    expect(await countdownText(page)).toMatch(/11 days 5 hours 0 minutes/);
+    expect(await countdownText(page)).toMatch(/11 days 4 hours 45 minutes/);
     await expect(rsvpForm(page)).toBeVisible();
     await context.close();
   });
@@ -110,11 +120,11 @@ test.describe("/100 before the meeting", () => {
     await page.goto(`${BEFORE}/100`);
     await page.waitForLoadState("load");
     await page.evaluate(() => document.fonts.ready);
-    expect(await countdownText(page)).toMatch(/11 days 5 hours 0 minutes/);
+    expect(await countdownText(page)).toMatch(/11 days 4 hours 45 minutes/);
     await page.clock.runFor(61_000);
-    await expect(page.getByRole("timer")).toContainText("59 minutes");
+    await expect(page.getByRole("timer")).toContainText("44 minutes");
     await page.clock.runFor(60_000);
-    await expect(page.getByRole("timer")).toContainText("58 minutes");
+    await expect(page.getByRole("timer")).toContainText("43 minutes");
     const shifts = await page.evaluate(() => (window as unknown as { __shifts: { value: number }[] }).__shifts);
     expect(shifts).toEqual([]);
   });
@@ -124,21 +134,22 @@ test.describe("/100 before the meeting", () => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.clock.install({ time: new Date(Date.parse(T_BEFORE) + 10 * 60_000) });
     await page.goto(`${BEFORE}/100`);
-    await expect(page.getByRole("timer")).toContainText("11 days 4 hours 50 minutes");
+    await expect(page.getByRole("timer")).toContainText("11 days 4 hours 35 minutes");
     await page.clock.runFor(125_000);
-    expect(await countdownText(page)).toMatch(/11 days 4 hours 50 minutes/);
+    expect(await countdownText(page)).toMatch(/11 days 4 hours 35 minutes/);
   });
 
   test("H8 without reduced motion the countdown uses the visitor's clock and ticks each minute", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.clock.install({ time: new Date(Date.parse(T_BEFORE) + 10 * 60_000) });
     await page.goto(`${BEFORE}/100`);
-    await expect(page.getByRole("timer")).toContainText("11 days 4 hours 50 minutes");
+    await expect(page.getByRole("timer")).toContainText("11 days 4 hours 35 minutes");
     await page.clock.runFor(60_000);
-    await expect(page.getByRole("timer")).toContainText("11 days 4 hours 49 minutes");
+    await expect(page.getByRole("timer")).toContainText("11 days 4 hours 34 minutes");
   });
 
   test("H9 no horizontal scroll at 375px and both footer statements", async ({ page }) => {
+    await pinBrowserClock(page, T_BEFORE);
     await page.goto(`${BEFORE}/100`);
     const { scrollWidth, viewport } = await page.evaluate(() => ({ scrollWidth: document.documentElement.scrollWidth, viewport: window.innerWidth }));
     expect(scrollWidth).toBeLessThanOrEqual(viewport);
@@ -153,7 +164,7 @@ test.describe("/100 during and after (H2)", () => {
     await page.setViewportSize({ width: 375, height: 812 });
   });
 
-  test("a page loaded at 3:59 PM switches to Happening now at 4:00 PM and to the recap at 6:15 PM, without a reload", async ({ page }) => {
+  test("a page loaded at 3:44 PM switches to Happening now at 3:45 PM and to the recap at 6:00 PM, without a reload", async ({ page }) => {
     await page.clock.install({ time: new Date(T_ONE_MINUTE_BEFORE) });
     await page.goto(`${BEFORE}/100`);
     await expect(page.getByRole("timer")).toContainText("0 days 0 hours 1 minute");
@@ -162,6 +173,7 @@ test.describe("/100 during and after (H2)", () => {
 
     await page.clock.runFor(61_000);
     await expect(page.getByRole("heading", { name: "Happening now" })).toBeVisible();
+    await expect(page.getByText(/^On now, until 6:00\sPM$/)).toBeVisible();
     await expect(rsvpForm(page)).toHaveCount(0);
     await expect(page.getByRole("timer")).toHaveCount(0);
     const main = (await page.getByRole("main").innerText()).replace(/\s+/g, " ");
@@ -171,9 +183,9 @@ test.describe("/100 during and after (H2)", () => {
     await expect(page.getByRole("main").getByRole("link", { name: /guestbook|wish/i }).first()).toHaveAttribute("href", "/guestbook");
     expect(await seriousAxe(page)).toEqual([]);
 
-    await page.clock.runFor(2 * 60 * 60_000); // 6:01 PM: the meeting runs to 6:15 PM
+    await page.clock.runFor(134 * 60_000); // 5:59 PM: still on
     await expect(page.getByRole("heading", { name: "Happening now" })).toBeVisible();
-    await page.clock.runFor(15 * 60_000); // 6:16 PM
+    await page.clock.runFor(60_000); // 6:00 PM: the meeting has ended
     await expect(page.getByRole("heading", { name: "Thank you for celebrating our 100th Milestone Meeting with us" })).toBeVisible();
     expect(await unconfirmedCountText(page)).toEqual([]); // round 1, fix 10
     await expect(rsvpForm(page)).toHaveCount(0);
@@ -206,6 +218,7 @@ test.describe("RSVP (H3, H4)", () => {
     await submitRsvp(page);
     const thanks = page.getByRole("status");
     await expect(thanks).toContainText("Thank you, Meena. We have saved 3 places for the 100th Milestone Meeting.");
+    expect((await thanks.innerText()).replace(/\s+/g, " ")).toContain("See you on Sunday, 13 December 2026, 3:45 PM to 6:00 PM, at Little Millennium Preschool, Pallikaranai.");
     await expect(thanks).toBeFocused();
     // Round 1, fix 9: no form heading or intro left above the thank-you.
     await expect(page.getByRole("heading", { name: "RSVP", exact: true })).toHaveCount(0);
@@ -229,8 +242,8 @@ test.describe("RSVP (H3, H4)", () => {
     expect(res.status()).toBe(200);
     expect(res.headers()["content-type"]).toContain("text/calendar");
     const ics = (await res.text()).replace(/\r\n /g, "");
-    expect(ics).toContain("DTSTART:20261213T103000Z");
-    expect(ics).toContain("DTEND:20261213T124500Z");
+    expect(ics).toContain("DTSTART:20261213T101500Z");
+    expect(ics).toContain("DTEND:20261213T123000Z");
     expect(/LOCATION:(.*)\r\n/.exec(ics)?.[1].replace(/\\,/g, ",")).toContain(ADDRESS);
     expect(await seriousAxe(page)).toEqual([]);
   });
@@ -306,8 +319,8 @@ test.describe("RSVP (H3, H4)", () => {
     expect(store.form_rate_limits.filter((r) => r.ip_hash === ipHash(ip))).toHaveLength(5);
   });
 
-  test("H4 a form opened before 4:00 PM but sent after it: RSVPs are closed, nothing saved", async ({ page }) => {
-    // The DURING server's database clock is 4:30 PM; this browser still thinks it is before the start.
+  test("H4 a form opened before 3:45 PM but sent after it: RSVPs are closed, nothing saved", async ({ page }) => {
+    // The DURING server's database clock is 3:50 PM, after the 3:45 PM start; this browser still thinks it is before the start.
     await useUniqueIp(page);
     const name = uniqueName("Late");
     await page.goto(`${DURING}/100`);
@@ -322,6 +335,7 @@ test.describe("/100 metadata (H10)", () => {
   const SITE = "http://localhost:3000";
 
   test("title, description, canonical, celebration share image and Event JSON-LD", async ({ page, request }) => {
+    await pinBrowserClock(page, T_BEFORE);
     await page.goto(`${BEFORE}/100`);
     const meta = (sel: string) => page.locator(sel).first().getAttribute("content");
     expect(await page.title()).toContain("100th Milestone Meeting");
@@ -345,8 +359,8 @@ test.describe("/100 metadata (H10)", () => {
     expect(event).toMatchObject({
       "@context": "https://schema.org",
       name: "100th Milestone Meeting",
-      startDate: "2026-12-13T16:00:00+05:30",
-      endDate: "2026-12-13T18:15:00+05:30",
+      startDate: "2026-12-13T15:45:00+05:30",
+      endDate: "2026-12-13T18:00:00+05:30",
       eventStatus: "https://schema.org/EventScheduled",
       eventAttendanceMode: "https://schema.org/OfflineEventAttendanceMode",
       location: { "@type": "Place", address: { "@type": "PostalAddress", postalCode: "600100" } },
@@ -362,6 +376,7 @@ test.describe("/100 metadata (H10)", () => {
 
   test("home and the main menu link to working /100 and /guestbook pages", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
+    await pinBrowserClock(page, T_BEFORE);
     await page.goto("/");
     await page.getByRole("main").locator('a[href="/100"]').first().click();
     await expect(page).toHaveURL(/\/100$/);

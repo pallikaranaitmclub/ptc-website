@@ -10,12 +10,12 @@ import { clubSeedState } from "./club-seed";
  * (PTC_FAKE_SEED_FILE). Servers with a fixed test clock (PTC_TEST_NOW).
  */
 
-/** Wednesday 2 Dec 2026, 11:00 AM India time: 11 days 5 hours before the start. */
+/** Wednesday 2 Dec 2026, 11:00 AM India time: 11 days 4 hours 45 minutes before the 3:45 PM start. */
 export const T_BEFORE = "2026-12-02T05:30:00.000Z";
-/** Sunday 13 Dec 2026, 4:30 PM India time. */
-export const T_DURING = "2026-12-13T11:00:00.000Z";
-/** Sunday 13 Dec 2026, 3:59 PM India time. */
-export const T_ONE_MINUTE_BEFORE = "2026-12-13T10:29:00.000Z";
+/** Sunday 13 Dec 2026, 3:50 PM India time: after the 3:45 PM start, before the usual 4:00 PM. */
+export const T_DURING = "2026-12-13T10:20:00.000Z";
+/** Sunday 13 Dec 2026, 3:44 PM India time: one minute before the start. */
+export const T_ONE_MINUTE_BEFORE = "2026-12-13T10:14:00.000Z";
 
 export const BEFORE_PORT = 3102;
 export const DURING_PORT = 3103;

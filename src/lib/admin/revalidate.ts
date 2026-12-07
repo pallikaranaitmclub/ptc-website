@@ -21,7 +21,8 @@ const PAGES_BY_TAG: Record<ContentTag, string[]> = {
   [CONTENT_TAGS.awards]: ["/wall-of-fame", RECAPS],
   [CONTENT_TAGS.milestones]: ["/journey"],
   [CONTENT_TAGS.faqs]: ["/new-to-toastmasters"],
-  [CONTENT_TAGS.excom]: ["/excom"],
+  // The President's photo in "A message from our President" comes from the newest term (home and /excom).
+  [CONTENT_TAGS.excom]: ["/", "/excom"],
   // A meeting's poster shows on the home card and the /meetings cards too.
   [CONTENT_TAGS.photos]: ["/", "/meetings", "/gallery", ALBUMS, RECAPS],
   [CONTENT_TAGS.newsletters]: ["/", "/newsletter"],

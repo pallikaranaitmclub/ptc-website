@@ -4,19 +4,24 @@
  * through public_settings(), and anything missing or unusable falls back to
  * the seed (src/content/seed.ts). Keep this list and docs/database.md in step.
  */
-import type { SiteSettings } from "./types";
+import type { PresidentMessage, SiteSettings } from "./types";
 
-export type SettingKind = "text" | "phone" | "url";
+/** "multiline" keeps line breaks; "switch" is an on or off value (stored as JSON true or false). */
+export type SettingKind = "text" | "phone" | "url" | "multiline" | "switch";
 
 export type SettingKey = {
   key: string;
   label: string;
   hint?: string;
   kind: SettingKind;
-  group: "Meeting day and time" | "Venue" | "Contact person" | "Social media";
+  group: "Meeting day and time" | "Venue" | "Contact person" | "Social media" | "President's message";
   optional?: boolean;
+  /** Longest value allowed (characters); TEXT_SETTING_MAX when not set. */
+  maxLength?: number;
   /** Only the contact phone has a "show on the website" switch; every other setting is always public. */
   hasPublicSwitch?: boolean;
+  /** Public only while this switch setting is on (the President's message and name follow president.consent). */
+  publicWhen?: string;
   /** Current value in the seed (shown when the database has none). */
   seed: (s: SiteSettings) => string;
 };
@@ -56,7 +61,45 @@ export const SETTING_KEYS: readonly SettingKey[] = [
   { key: "social.linkedin", label: "LinkedIn page", hint: "The full address, starting https://", kind: "url", group: "Social media", optional: true, seed: (s) => s.social.linkedin ?? "" },
   { key: "social.whatsapp_channel", label: "WhatsApp channel", hint: "The full address, starting https://whatsapp.com/channel/", kind: "url", group: "Social media", optional: true, seed: (s) => s.social.whatsappChannel ?? "" },
   { key: "social.youtube", label: "YouTube channel", hint: "The full address, starting https://", kind: "url", group: "Social media", optional: true, seed: (s) => s.social.youtube ?? "" },
+  {
+    key: "president.message",
+    label: "President's message",
+    hint: "Plain text, up to 800 characters. Line breaks are kept. Shows on the home page and the ExCom page only when the name is filled in and the switch below is on.",
+    kind: "multiline",
+    group: "President's message",
+    optional: true,
+    maxLength: 800,
+    publicWhen: "president.consent",
+    seed: () => "",
+  },
+  {
+    key: "president.name",
+    label: "President's name",
+    hint: "As it should appear under the message, up to 100 characters.",
+    kind: "text",
+    group: "President's message",
+    optional: true,
+    maxLength: 100,
+    publicWhen: "president.consent",
+    seed: () => "",
+  },
+  {
+    key: "president.consent",
+    label: "The President agreed to this message, name and photo being on the website",
+    hint: "Turn this on only after the President has said yes. Turn it off to take the message off the website.",
+    kind: "switch",
+    group: "President's message",
+    seed: () => "",
+  },
 ];
+
+export const PRESIDENT_MESSAGE_MAX = 800;
+export const PRESIDENT_NAME_MAX = 100;
+
+/** Line breaks as "\n" (browsers send "\r\n" from a text box), without spaces around the whole text. */
+export function normalizeMultiline(value: string): string {
+  return value.replace(/\r\n?/g, "\n").trim();
+}
 
 export const TEXT_SETTING_MAX = 200;
 
@@ -90,6 +133,23 @@ function text(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const v = value.trim();
   return v === "" || v.length > TEXT_SETTING_MAX ? null : v;
+}
+
+/**
+ * The President's message, only when the consent switch is on (JSON true) and
+ * both the message and the name are there and within their limits. The door
+ * returns the message and name only while consent is on (is_public follows it).
+ */
+function presidentFrom(rows: readonly { key: string; value: unknown }[]): PresidentMessage | null {
+  const value = (key: string) => rows.find((r) => r.key === key)?.value;
+  if (value("president.consent") !== true) return null;
+  const message = value("president.message");
+  const name = value("president.name");
+  if (typeof message !== "string" || typeof name !== "string") return null;
+  const m = normalizeMultiline(message);
+  const n = name.trim();
+  if (!m || !n || [...m].length > PRESIDENT_MESSAGE_MAX || [...n].length > PRESIDENT_NAME_MAX) return null;
+  return { message: m, name: n };
 }
 
 /** The public settings rows over the seed: each usable row replaces the seed value, anything else keeps it. */
@@ -130,5 +190,6 @@ export function settingsFromRows(rows: readonly { key: string; value: unknown }[
     const clean = url ? cleanUrl(url) : null;
     if (clean) s.social[name] = clean;
   }
+  s.president = presidentFrom(rows) ?? s.president;
   return s;
 }

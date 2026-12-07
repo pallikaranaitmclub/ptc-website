@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { MailMessage, MailTransport } from "../mail";
 import { indiaDate } from "../visit-dates";
@@ -12,6 +12,7 @@ import {
   type MilestoneDoorRow,
   type NewsletterDoorRow,
   type PhotoDoorRow,
+  type CelebrationGuestJson,
   type CelebrationJson,
   type MeetingDoorRow,
   type PhotoKind,
@@ -113,7 +114,15 @@ export type FakePersonRow = {
   kind?: "member" | "alumni" | "guest_of_honour";
 };
 
-export type FakeMeetingGuestRow = { id?: string; meeting_id: string; person_id: string; role_label: string; sort_order: number };
+export type FakeMeetingGuestRow = {
+  id?: string;
+  meeting_id: string;
+  person_id: string;
+  role_label: string;
+  sort_order: number;
+  /** Plain text, at most 1000 characters; missing means none. */
+  message?: string | null;
+};
 
 /** public.site_settings: value is any JSON; the app stores strings. */
 export type FakeSettingRow = { key: string; value: unknown; is_public: boolean };
@@ -163,6 +172,8 @@ export type FakeOfficerRow = {
   starts_on: string | null;
   ends_on: string | null;
   sort_order: number;
+  /** Plain text, at most 400 characters; missing means none. */
+  note?: string | null;
 };
 
 export type FakePhotoRow = {
@@ -290,10 +301,13 @@ export class FakeStore {
     this.persist();
   }
 
+  /** Written to a temporary file and renamed over the old one, so a test reading the file never sees half of it. */
   persist(): void {
     if (!this.file) return;
     mkdirSync(dirname(this.file), { recursive: true });
-    writeFileSync(this.file, JSON.stringify(this.state, null, 2));
+    const tmp = `${this.file}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify(this.state, null, 2));
+    renameSync(tmp, this.file);
   }
 }
 
@@ -574,7 +588,29 @@ export class FakeFormsBackend implements DoorsBackend {
       agenda: structuredClone(m.agenda),
       recap: m.recap ?? null,
       ...this.posterOf(m.id),
+      chief_guests: this.guestsOf(m.id),
     };
+  }
+
+  /** As the doors' chief guests (private.meeting_guests_json): public people only, masked, by sort_order then name. */
+  private guestsOf(meetingId: string): CelebrationGuestJson[] {
+    return this.store.state.meeting_guests
+      .filter((g) => g.meeting_id === meetingId)
+      .flatMap((g) => {
+        const p = this.publicPerson(g.person_id);
+        return p ? [{ g, p }] : [];
+      })
+      .sort((a, b) => a.g.sort_order - b.g.sort_order || byText(a.p.full_name, b.p.full_name))
+      .map(({ g, p }) => ({
+        person_id: p.id,
+        full_name: p.full_name,
+        role_label: g.role_label,
+        bio: p.bio,
+        photo_path: p.consent_photo && p.photo_path?.startsWith("public-media/") ? p.photo_path : null,
+        phone: p.consent_phone ? p.phone : null,
+        email: p.consent_email ? p.email : null,
+        message: notBlank(g.message),
+      }));
   }
 
   /** The person when public (consent_profile), as the doors' join does. */
@@ -659,6 +695,7 @@ export class FakeFormsBackend implements DoorsBackend {
         photo_path: p.consent_photo && p.photo_path?.startsWith("public-media/") ? p.photo_path : null,
         phone: p.consent_phone ? p.phone : null,
         email: p.consent_email ? p.email : null,
+        note: notBlank(t.note),
       }));
   }
 
@@ -707,23 +744,7 @@ export class FakeFormsBackend implements DoorsBackend {
         return pastA ? Date.parse(b.starts_at) - Date.parse(a.starts_at) : Date.parse(a.starts_at) - Date.parse(b.starts_at);
       });
     if (!m) return null;
-    const { people, meeting_guests } = this.store.state;
-    const guests = meeting_guests
-      .filter((g) => g.meeting_id === m.id)
-      .flatMap((g) => {
-        const p = people.find((x) => x.id === g.person_id && x.consent_profile);
-        return p ? [{ g, p }] : [];
-      })
-      .sort((a, b) => a.g.sort_order - b.g.sort_order || (a.p.full_name < b.p.full_name ? -1 : a.p.full_name > b.p.full_name ? 1 : 0))
-      .map(({ g, p }) => ({
-        person_id: p.id,
-        full_name: p.full_name,
-        role_label: g.role_label,
-        bio: p.bio,
-        photo_path: p.consent_photo && p.photo_path?.startsWith("public-media/") ? p.photo_path : null,
-        phone: p.consent_phone ? p.phone : null,
-        email: p.consent_email ? p.email : null,
-      }));
+    const guests = this.guestsOf(m.id);
     return {
       id: m.id,
       number: m.number,
@@ -740,6 +761,11 @@ export class FakeFormsBackend implements DoorsBackend {
 
 function byText(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** As the doors: a message or note that is empty or only spaces, tabs or line breaks is null. */
+function notBlank(text: string | null | undefined): string | null {
+  return text && /[^ \t\n\r]/.test(text) ? text : null;
 }
 
 /** Records alert emails in the fake store. `fail` makes every send throw. */

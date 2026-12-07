@@ -5,6 +5,8 @@ import { FAKE_SESSION_COOKIE, fakeSessionUser } from "@/lib/admin/fake-auth";
 import { meetings as seedMeetings } from "@/content/seed";
 import { meetingGate, parseMeetingNumber } from "@/lib/content/meeting-gate";
 import { publicReader } from "@/lib/forms/reader";
+import { TABLE_TOPICS } from "@/content/table-topics";
+import { topicNumberFrom } from "@/lib/table-topics/practice";
 
 /** Published meeting numbers, as /meetings lists them (the seed's while the database has none). */
 const isPublishedMeeting = meetingGate(async () => {
@@ -28,6 +30,13 @@ async function meetingProxy(request: NextRequest): Promise<NextResponse> {
   return NextResponse.next();
 }
 
+/** /table-topics/<n>: only topics 1 to 50 exist; anything else gets the 404 page with a real 404 status. */
+function tableTopicProxy(request: NextRequest): NextResponse {
+  const segment = request.nextUrl.pathname.split("/")[2] ?? "";
+  if (topicNumberFrom(segment, TABLE_TOPICS.length) === null) return NextResponse.rewrite(new URL("/_not-found-meeting", request.url));
+  return NextResponse.next();
+}
+
 /**
  * Runs before every /admin request (Next.js 16 calls this file proxy.ts:
  * node_modules/next/dist/docs/01-app/01-getting-started/16-proxy.md).
@@ -40,6 +49,7 @@ async function meetingProxy(request: NextRequest): Promise<NextResponse> {
  */
 export async function proxy(request: NextRequest) {
   if (request.nextUrl.pathname.startsWith("/meetings/") || request.nextUrl.pathname.startsWith("/gallery/")) return meetingProxy(request);
+  if (request.nextUrl.pathname.startsWith("/table-topics/")) return tableTopicProxy(request);
   let response = NextResponse.next({ request });
   let signedIn = false;
 
@@ -93,5 +103,5 @@ function noStore(response: NextResponse): NextResponse {
 }
 
 export const config = {
-  matcher: ["/admin", "/admin/:path*", "/meetings/:number", "/gallery/:number"],
+  matcher: ["/admin", "/admin/:path*", "/meetings/:number", "/gallery/:number", "/table-topics/:topic"],
 };

@@ -65,6 +65,7 @@ test("desktop nav shows the primary links and every other page under More", asyn
   await nav.getByText("More", { exact: true }).click();
   for (const [name, href] of [
     ["New to Toastmasters", "/new-to-toastmasters"],
+    ["Table Topics practice", "/table-topics"],
     ["Our journey", "/journey"],
     ["Wall of Fame", "/wall-of-fame"],
     ["What members say", "/testimonials"],
@@ -81,7 +82,7 @@ test("desktop nav shows the primary links and every other page under More", asyn
 test("the footer links every club page", async ({ page }) => {
   await page.goto("/");
   const pages = page.getByRole("contentinfo").getByRole("list", { name: "Club pages" });
-  for (const href of ["/meetings", "/journey", "/wall-of-fame", "/testimonials", "/excom", "/new-to-toastmasters", "/gallery", "/newsletter"]) {
+  for (const href of ["/meetings", "/journey", "/wall-of-fame", "/testimonials", "/excom", "/new-to-toastmasters", "/table-topics", "/gallery", "/newsletter"]) {
     await expect(pages.locator(`a[href="${href}"]`)).toHaveCount(1);
   }
 });
