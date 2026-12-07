@@ -12,14 +12,16 @@ import {
 } from "./celebration-fields";
 import { firstName, MESSAGES } from "./fields";
 import { hashIp } from "./ip";
-import { formDataToRaw, fromDoorError, gate, type PipelineDeps } from "./pipeline";
+import { rsvpAlert } from "./mail";
+import { formDataToRaw, fromDoorError, gate, sendAlert, type PipelineDeps } from "./pipeline";
 
 export { formDataToRaw };
 
 /**
  * The RSVP and guestbook forms run the same steps as the guest form
  * (pipeline.ts): settings, Turnstile, honeypot, input checks, IP hash, then
- * the door, which applies the rate limit. Neither sends an alert email.
+ * the door, which applies the rate limit. An RSVP then emails one alert to
+ * the club (sendAlert); a guestbook wish sends none.
  */
 
 type Raw = Record<string, string | undefined>;
@@ -65,6 +67,7 @@ export async function runRsvp(raw: Raw, deps: PipelineDeps<DoorsBackend>, meetin
     return fromDoorError(form, error, RSVP_FIELDS, RSVP_DOOR_MESSAGES, deps.log);
   }
   deps.log("info", "saved", { form });
+  await sendAlert(form, null, runtime, (addresses) => rsvpAlert(input, meetingNumber, deps.now, addresses), deps.log);
   return { status: "success", firstName: firstName(input.full_name ?? ""), partySize: input.party_size };
 }
 
