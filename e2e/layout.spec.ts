@@ -1,0 +1,152 @@
+import { expect, test } from "@playwright/test";
+
+// AC2: no sideways scroll at 375px.
+for (const path of ["/"]) {
+  test(`${path} has no horizontal scroll at 375px`, async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    const response = await page.goto(path);
+    expect(response?.status()).toBe(200);
+    await expect(page.locator("h1")).toHaveCount(1);
+    const { scrollWidth, viewport } = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      viewport: window.innerWidth,
+    }));
+    expect(scrollWidth).toBeLessThanOrEqual(viewport);
+  });
+}
+
+// AC3: the official logo, at least 72px wide, served from /brand/.
+for (const width of [375, 1280]) {
+  test(`header logo is at least 72px wide at ${width}px and comes from /brand/`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/");
+    const logo = page.getByRole("banner").getByRole("img", { name: "Toastmasters International" });
+    await expect(logo).toBeVisible();
+    const box = await logo.boundingBox();
+    expect(box?.width ?? 0).toBeGreaterThanOrEqual(72);
+    const src = await logo.evaluate((img) => (img as HTMLImageElement).currentSrc || (img as HTMLImageElement).src);
+    expect(new URL(src).pathname).toMatch(/^\/brand\//);
+  });
+}
+
+test("mobile menu opens, closes and is keyboard reachable", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto("/");
+  const button = page.getByRole("button", { name: /menu/i });
+  await expect(button).toHaveAttribute("aria-expanded", "false");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await expect(nav.getByRole("link", { name: "Meetings" })).toBeHidden();
+  await button.click();
+  await expect(button).toHaveAttribute("aria-expanded", "true");
+  // a short menu: four primary links, the rest under "More"
+  await expect(nav.getByRole("link", { name: "Meetings" })).toBeVisible();
+  await expect(nav.getByRole("link", { name: /100th/ })).toHaveAttribute("href", "/100");
+  await expect(nav.getByRole("link", { name: "Guestbook" })).toBeHidden();
+  await nav.getByText("More", { exact: true }).click();
+  await expect(nav.getByRole("link", { name: "Guestbook" })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Wall of Fame" })).toHaveAttribute("href", "/wall-of-fame");
+  await page.keyboard.press("Escape");
+  await expect(button).toHaveAttribute("aria-expanded", "false");
+  await expect(button).toBeFocused();
+});
+
+test("desktop nav shows the primary links and every other page under More", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  for (const [name, href] of [
+    ["Home", "/"],
+    ["100th Milestone Meeting", "/100"],
+    ["Visit", "/visit"],
+    ["Meetings", "/meetings"],
+  ]) {
+    await expect(nav.getByRole("link", { name, exact: true })).toHaveAttribute("href", href);
+  }
+  await nav.getByText("More", { exact: true }).click();
+  for (const [name, href] of [
+    ["New to Toastmasters", "/new-to-toastmasters"],
+    ["Our journey", "/journey"],
+    ["Wall of Fame", "/wall-of-fame"],
+    ["What members say", "/testimonials"],
+    ["Our ExCom", "/excom"],
+    ["Photo gallery", "/gallery"],
+    ["Newsletter", "/newsletter"],
+    ["Guestbook", "/guestbook"],
+    ["Contact", "/contact"],
+  ]) {
+    await expect(nav.getByRole("link", { name, exact: true })).toHaveAttribute("href", href);
+  }
+});
+
+test("the footer links every club page", async ({ page }) => {
+  await page.goto("/");
+  const pages = page.getByRole("contentinfo").getByRole("list", { name: "Club pages" });
+  for (const href of ["/meetings", "/journey", "/wall-of-fame", "/testimonials", "/excom", "/new-to-toastmasters", "/gallery", "/newsletter"]) {
+    await expect(pages.locator(`a[href="${href}"]`)).toHaveCount(1);
+  }
+});
+
+test("skip link moves focus to the main content", async ({ page }) => {
+  await page.goto("/");
+  await page.keyboard.press("Tab");
+  const skip = page.getByRole("link", { name: "Skip to main content" });
+  await expect(skip).toBeFocused();
+  await skip.press("Enter");
+  await expect(page.locator("main")).toBeFocused();
+});
+
+
+test.describe("R4 the desktop More menu closes like a menu should", () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  const more = (page: import("@playwright/test").Page) => page.getByRole("navigation", { name: "Main" }).locator("details");
+
+  test("Escape closes it and returns focus to More", async ({ page }) => {
+    await page.goto("/");
+    const summary = more(page).locator("summary");
+    await summary.click();
+    await expect(more(page)).toHaveAttribute("open", "");
+    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Our journey" }).focus();
+    await page.keyboard.press("Escape");
+    await expect(more(page)).not.toHaveAttribute("open", "");
+    await expect(summary).toBeFocused();
+  });
+
+  test("opened before the page has finished loading, it still closes with Escape", async ({ page }) => {
+    // Hold the page's scripts until More is open, as on a slow phone connection.
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    await page.route(/\/_next\/static\/chunks\/.+\.js$/, async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    const summary = more(page).locator("summary");
+    await summary.click();
+    await expect(more(page)).toHaveAttribute("open", "");
+    release();
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Our journey" }).focus();
+    await page.keyboard.press("Escape");
+    await expect(more(page)).not.toHaveAttribute("open", "");
+    await expect(summary).toBeFocused();
+  });
+
+  test("a click outside closes it", async ({ page }) => {
+    await page.goto("/");
+    await more(page).locator("summary").click();
+    await expect(more(page)).toHaveAttribute("open", "");
+    await page.locator("main h1").click();
+    await expect(more(page)).not.toHaveAttribute("open", "");
+  });
+
+  test("moving focus out of it closes it", async ({ page }) => {
+    await page.goto("/");
+    await more(page).locator("summary").click();
+    await expect(more(page)).toHaveAttribute("open", "");
+    const links = more(page).getByRole("link");
+    await links.last().focus();
+    await page.keyboard.press("Tab");
+    await expect(more(page)).not.toHaveAttribute("open", "");
+  });
+});

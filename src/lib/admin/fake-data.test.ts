@@ -1,0 +1,217 @@
+import { describe, expect, it } from "vitest";
+import { FakeFormsBackend, FakeStore, type FakeState } from "@/lib/forms/backend/fake";
+import { FakeAdminData } from "./fake-data";
+import { FAKE_ADMIN, FAKE_HELPER, FAKE_MEMBER, FAKE_UNCONFIRMED } from "./fake-users";
+import { isAdminError } from "./types";
+
+const P1 = "11111111-0000-4000-8000-000000000001";
+const W1 = "22222222-0000-4000-8000-000000000001";
+const NOW = new Date("2026-12-02T05:30:00.000Z");
+
+function setup(extra: Partial<FakeState> = {}) {
+  const store = new FakeStore(null, {
+    admin_users: [{ user_id: FAKE_ADMIN.id, added_by: null, created_at: "2026-12-01T00:00:00.000Z" }],
+    guestbook_entries: [
+      { id: W1, display_name: "Pending Test", message: "Waiting", relation: null, status: "pending", created_at: "2026-12-01T10:00:00.000Z" },
+    ],
+    people: [
+      {
+        id: P1,
+        full_name: "Guest Test",
+        bio: null,
+        photo_path: null,
+        phone: "+91 90000 00042",
+        email: "guest.test@example.com",
+        consent_profile: true,
+        consent_photo: false,
+        consent_phone: false,
+        consent_email: false,
+      },
+    ],
+    ...extra,
+  });
+  const admin = new FakeAdminData(store, FAKE_ADMIN.id, () => NOW);
+  const member = new FakeAdminData(store, FAKE_MEMBER.id, () => NOW);
+  const doors = new FakeFormsBackend({ store, gateSecret: "x", now: () => NOW });
+  return { store, admin, member, doors };
+}
+
+async function refusal(p: Promise<unknown>) {
+  try {
+    await p;
+  } catch (e) {
+    return isAdminError(e) ? e.code : "other";
+  }
+  return "none";
+}
+
+describe("FakeAdminData mirrors RLS", () => {
+  it("a non-admin reads nothing and every write is refused", async () => {
+    const { member } = setup();
+    expect(await member.isAdmin()).toBe(false);
+    expect(await member.listWishes("pending")).toEqual([]);
+    expect(await member.listPeople()).toEqual([]);
+    expect(await member.counts()).toEqual({ pendingWishes: 0, newGuests: 0, newMessages: 0 });
+    expect(await refusal(member.setWishStatus(W1, "approved"))).toBe("not_allowed");
+    expect(await refusal(member.addAdminByEmail(FAKE_MEMBER.email))).toBe("not_allowed");
+  });
+});
+
+describe("A4 guestbook approval", () => {
+  it("approve makes the wish public through the read door; reject keeps it hidden; counts follow", async () => {
+    const { admin, doors, store } = setup();
+    expect((await admin.counts()).pendingWishes).toBe(1);
+    expect(await doors.publicGuestbook(20, 0)).toEqual([]);
+    const w = await admin.setWishStatus(W1, "approved");
+    expect(w.status).toBe("approved");
+    expect((await doors.publicGuestbook(20, 0)).map((g) => g.display_name)).toEqual(["Pending Test"]);
+    expect((await admin.counts()).pendingWishes).toBe(0);
+    // reviewer stamp, as the database trigger
+    expect(store.state.guestbook_entries[0].reviewed_by).toBe(FAKE_ADMIN.id);
+    await admin.setWishStatus(W1, "rejected");
+    expect(await doors.publicGuestbook(20, 0)).toEqual([]);
+    // audit rows hold column names only
+    expect(store.state.audit_log.at(-1)).toMatchObject({ actor: FAKE_ADMIN.id, table_name: "guestbook_entries", action: "update" });
+    expect(JSON.stringify(store.state.audit_log)).not.toContain("Waiting");
+  });
+});
+
+describe("A6 consent masking", () => {
+  it("the phone reaches the read door only with Show phone on", async () => {
+    const { admin, doors } = setup();
+    const id = await admin.saveMeeting(null, {
+      number: 105,
+      title: "Meeting #105",
+      theme: null,
+      startsAt: "2026-12-03T10:30:00.000Z",
+      endsAt: "2026-12-03T12:30:00.000Z",
+      status: "published",
+      kind: "milestone",
+      agenda: [],
+      recap: null,
+      venueOverride: null,
+    });
+    await admin.setMeetingGuests(id, [{ personId: P1, roleLabel: "Chief Guest" }]);
+    const guestOf = async () => (await doors.publicCelebration())?.chief_guests[0];
+    expect((await guestOf())?.phone).toBeNull();
+    const p = (await admin.getPerson(P1))!;
+    await admin.savePerson(P1, { ...p, consentPhone: true });
+    expect((await guestOf())?.phone).toBe("+91 90000 00042");
+    expect((await guestOf())?.email).toBeNull();
+    await admin.savePerson(P1, { ...p, consentProfile: false, consentPhone: true });
+    expect(await guestOf()).toBeUndefined();
+  });
+});
+
+describe("A8 team", () => {
+  it("adds an admin by email and removes one; the last admin cannot be removed; added_by is the acting admin", async () => {
+    const { admin, store } = setup();
+    await admin.addAdminByEmail(`  ${FAKE_HELPER.email.toUpperCase()} `);
+    expect(store.state.admin_users.find((a) => a.user_id === FAKE_HELPER.id)?.added_by).toBe(FAKE_ADMIN.id);
+    expect(store.state.audit_log.filter((l) => l.table_name === "admin_users" && l.row_id === FAKE_HELPER.id)).toHaveLength(1);
+    // already an admin: nothing happens, no second audit row
+    await admin.addAdminByEmail(FAKE_HELPER.email);
+    expect(store.state.admin_users.filter((a) => a.user_id === FAKE_HELPER.id)).toHaveLength(1);
+    expect(store.state.audit_log.filter((l) => l.table_name === "admin_users" && l.row_id === FAKE_HELPER.id)).toHaveLength(1);
+    await admin.removeAdmin(FAKE_HELPER.id);
+    expect(await refusal(admin.removeAdmin(FAKE_ADMIN.id))).toBe("last_admin");
+    expect((await admin.listAdmins()).map((a) => a.userId)).toEqual([FAKE_ADMIN.id]);
+  });
+
+  it("an unknown and an unconfirmed email give the same refusal", async () => {
+    const { admin, store } = setup();
+    for (const email of ["nobody.test@example.com", FAKE_UNCONFIRMED.email, ""]) {
+      const e = await admin.addAdminByEmail(email).then(
+        () => null,
+        (err: unknown) => err,
+      );
+      expect(isAdminError(e) && [e.code, e.detail]).toEqual(["not_found", "no_confirmed_user"]);
+    }
+    expect(store.state.admin_users).toHaveLength(1);
+  });
+
+  it("lists admins with their emails and who added them", async () => {
+    const { admin } = setup();
+    await admin.addAdminByEmail(FAKE_HELPER.email);
+    expect((await admin.listAdmins()).map((a) => [a.email, a.addedByEmail])).toEqual([
+      [FAKE_ADMIN.email, null],
+      [FAKE_HELPER.email, FAKE_ADMIN.email],
+    ]);
+  });
+
+  it("a non-admin cannot add by email or list admins (42501)", async () => {
+    const { member } = setup();
+    expect(await refusal(member.addAdminByEmail(FAKE_MEMBER.email))).toBe("not_allowed");
+    expect(await refusal(member.listAdmins())).toBe("not_allowed");
+  });
+});
+
+describe("A9 handled toggles and lists", () => {
+  it("guest registrations and messages list newest first and keep the handled flag", async () => {
+    const g = (id: string, at: string) => ({
+      id,
+      full_name: `Guest ${id.slice(-1)}`,
+      phone: "90000 00001",
+      email: null,
+      visit_date: "2026-12-06",
+      heard_from: null,
+      consent_at: at,
+      alert_status: "sent" as const,
+      created_at: at,
+    });
+    const { admin } = setup({
+      guest_registrations: [g("33333333-0000-4000-8000-000000000001", "2026-12-01T00:00:00.000Z"), g("33333333-0000-4000-8000-000000000002", "2026-12-02T00:00:00.000Z")],
+    });
+    const list = await admin.listGuestRegistrations();
+    expect(list.map((x) => x.fullName)).toEqual(["Guest 2", "Guest 1"]);
+    expect((await admin.counts()).newGuests).toBe(2);
+    await admin.setGuestHandled(list[0].id, true);
+    expect((await admin.listGuestRegistrations())[0].handled).toBe(true);
+    expect((await admin.counts()).newGuests).toBe(1);
+  });
+
+  it("meeting numbers are unique", async () => {
+    const { admin } = setup();
+    const m = {
+      number: 200,
+      title: "Meeting #200",
+      theme: null,
+      startsAt: "2027-01-03T10:30:00.000Z",
+      endsAt: null,
+      status: "draft" as const,
+      kind: "regular" as const,
+      agenda: [],
+      recap: null,
+      venueOverride: null,
+    };
+    await admin.saveMeeting(null, m);
+    expect(await refusal(admin.saveMeeting(null, m))).toBe("duplicate");
+  });
+});
+
+describe("Wave 2 club tables mirror RLS", () => {
+  it("a non-admin reads no awards, milestones, FAQs, testimonials or officers and cannot write any", async () => {
+    const { member, admin } = setup();
+    await admin.saveFaq(null, { question: "Q?", answer: "A.", published: true });
+    expect(await member.listFaqs()).toEqual([]);
+    expect(await member.listAwards()).toEqual([]);
+    expect(await member.listMilestones()).toEqual([]);
+    expect(await member.listTestimonials()).toEqual([]);
+    expect(await member.listOfficers()).toEqual([]);
+    expect(await refusal(member.saveFaq(null, { question: "Q?", answer: "A.", published: true }))).toBe("not_allowed");
+    expect(await refusal(member.saveAward(null, { personId: P1, meetingId: null, category: "contest", title: "T", awardedOn: "2026-12-01", published: true }))).toBe("not_allowed");
+    expect(await refusal(member.saveMilestone(null, { happenedOn: "2026-12-01", title: "T", body: null, kind: "other", meetingId: null, published: true }))).toBe("not_allowed");
+    expect(await refusal(member.saveTestimonial(null, { personId: P1, quote: "Q", consent: true, published: true }))).toBe("not_allowed");
+    expect(await refusal(member.saveOfficer(null, { personId: P1, role: "President", termLabel: "2026-27", sortOrder: 0 }))).toBe("not_allowed");
+    expect(await refusal(member.deleteFaq((await admin.listFaqs())[0].id))).toBe("not_allowed");
+  });
+
+  it("every club change writes an audit row with column names only", async () => {
+    const { admin, store } = setup();
+    const id = await admin.saveAward(null, { personId: P1, meetingId: null, category: "contest", title: "Winner", awardedOn: "2026-12-01", published: true });
+    await admin.deleteAward(id);
+    const rows = store.state.audit_log.filter((a) => a.table_name === "awards");
+    expect(rows.map((r) => r.action)).toEqual(["insert", "delete"]);
+    expect(JSON.stringify(rows)).not.toContain("Winner");
+  });
+});

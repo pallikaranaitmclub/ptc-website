@@ -1,0 +1,58 @@
+# Crew state: PTC website
+
+Machine-readable checkpoint. Any new session reads this first.
+Spec: "PTC Website: Spec and Page Map" (Claude Doc, owner Suresh).
+
+## Phase
+Build. Checkpoint 1 (spec) approved 1 Dec. Checkpoint 2 (home page, option A) approved 2 Dec. Next: checkpoint 3 (first production release).
+
+## Accounts
+- GitHub: pallikaranaitmclub/ptc-website (public). hnchennai is a collaborator.
+- Vercel: team `ptc-4793`, project `ptc-website`. Production branch must be `production`
+  (only moves with Suresh's yes, checkpoint 3). main and feature branches build previews.
+- Supabase: not created yet. Plan: club-owned org, project `ptc-website`, Mumbai.
+- Cloudflare: domain, DNS, Turnstile. Not created yet.
+- Resend: not created yet. Needs the domain.
+
+## Slices
+| Slice | Status |
+| --- | --- |
+| Scaffold + home page (option A) | done |
+| Database schema, access rules, tests | done, reviewed, applied to live Supabase 2 Dec |
+| Guest form, contact, privacy | done, reviewed, fixed |
+| 100th Milestone Meeting + RSVP, guestbook | done, reviewed, fixed |
+| Admin core + public pages read the database | done, reviewed, fixed |
+| Wave 2 pages (meetings, recaps, journey, FAQ, wall of fame, testimonials, ExCom) | done, reviewed, fixed |
+| Gallery + newsletter | done, reviewed, fixed; storage limits applied live |
+| Vercel preview env vars, form gate hash, Supabase Auth (sign-up off, redirects) | done 2 Dec |
+| Turnstile, Resend, CAPTCHA on Auth, production env | waiting on Suresh (Cloudflare, Resend) |
+| Launch checks, checkpoint 3 | planned |
+
+All work is on branch wip/build-snapshot (no PR yet). Tests at 6aabf62: 744 unit, 157 browser, 648 SQL.
+
+## Live Supabase (project Ptc, Mumbai)
+- 9 migrations applied through the Management API (token on the ptc-website cloud environment).
+- Loaded: meetings #100 (13 Dec, milestone, agenda) and #104 (6 Dec); 2026-27 ExCom (only TM Guru R shown).
+- Loaded: 56 meetings from T360 (#45 to #103, no names), 18 members and 61 awards from The Pulse Issue 1
+  (all consent off), 6 milestones, 3 FAQs, social links. Security advisors: 0 errors.
+
+## Lessons
+- 2 Dec: migrations were applied live while a builder was still editing supabase/. It matched by luck.
+  Rule: apply to live only from a committed tree with no builder touching supabase/.
+
+## Decisions log
+See the spec's "Decisions needed" table. Club facts confirmed 2 Dec: venue Little Millennium Preschool,
+contact TM Guru R (VPM) +91 91599 81834 with consent, page name "100th Milestone Meeting".
+
+## Open questions
+- Number of the 13 Dec meeting (T360 says #104 is 6 Dec).
+- Arrive-by time for the celebration.
+- Keep "you may be invited to say a few words" on /visit?
+- Footer wording check inside the Brand Portal (Suresh).
+- Agenda and chief guests for 13 Dec (Suresh).
+- Domain name (Suresh, by 3 Dec).
+
+## Must verify on hosted Supabase before production
+- postgres role can create triggers on storage.objects.
+- Migration role sees every storage.objects row (storage migration refuses otherwise).
+- pg_cron can be enabled.

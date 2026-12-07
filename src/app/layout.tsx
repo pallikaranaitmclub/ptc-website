@@ -1,0 +1,63 @@
+import type { Metadata, Viewport } from "next";
+import { Montserrat, Source_Sans_3 } from "next/font/google";
+import { Footer } from "@/components/site/Footer";
+import { Header } from "@/components/site/Header";
+import { PublicChrome } from "@/components/site/PublicChrome";
+import { getSiteSettings } from "@/lib/content";
+import { siteUrl } from "@/lib/site";
+import "./globals.css";
+
+const montserrat = Montserrat({
+  subsets: ["latin"],
+  weight: ["600", "700"],
+  display: "swap",
+  variable: "--font-montserrat",
+});
+
+const sourceSans = Source_Sans_3({
+  subsets: ["latin"],
+  weight: ["400", "600"],
+  display: "swap",
+  variable: "--font-source-sans",
+});
+
+export const metadata: Metadata = {
+  metadataBase: new URL(siteUrl()),
+  title: {
+    default: "Pallikaranai Toastmasters Club",
+    template: "%s | Pallikaranai Toastmasters Club",
+  },
+  description: "Pallikaranai Toastmasters Club, a public speaking club in Chennai. Guests are welcome at our Sunday meetings.",
+  openGraph: {
+    siteName: "Pallikaranai Toastmasters Club",
+    locale: "en_IN",
+    type: "website",
+  },
+  twitter: { card: "summary_large_image" },
+  // No favicon yet: the brand rules keep the logo at 72px or wider. See README.
+  icons: { icon: "data:," },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#004165",
+};
+
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  const settings = await getSiteSettings();
+  return (
+    <html lang="en-IN" className={`${montserrat.variable} ${sourceSans.variable}`}>
+      <body className="flex min-h-dvh flex-col">
+        <a
+          href="#main"
+          className="sr-only z-50 rounded-button bg-happy-yellow px-4 py-3 font-heading font-semibold text-loyal-blue focus:not-sr-only focus:fixed focus:top-4 focus:left-4"
+        >
+          Skip to main content
+        </a>
+        {/* Public pages get the site header and <main>; admin pages bring their own (src/app/admin/).
+            The footer, with the two Toastmasters statements, is on every page. */}
+        <PublicChrome header={<Header clubName={settings.club.name} />}>{children}</PublicChrome>
+        <Footer settings={settings} />
+      </body>
+    </html>
+  );
+}

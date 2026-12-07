@@ -1,0 +1,253 @@
+-- DB2 Access matrix. Tables come from the catalog, so a new table in
+-- schema public cannot be missed: it must have RLS, fixture rows, no
+-- anon or non-admin access, and an entry in the admin insert list.
+
+-- Every public table has RLS enabled and fixture rows to test against.
+do $$
+declare r record; n bigint;
+begin
+  perform tests.ok(exists (select 1 from pg_class c join pg_namespace s on s.oid = c.relnamespace
+                           where s.nspname = 'public' and c.relkind in ('r', 'p')),
+                   'DB2 schema public has tables');
+  for r in select c.relname, c.relrowsecurity
+             from pg_class c join pg_namespace s on s.oid = c.relnamespace
+            where s.nspname = 'public' and c.relkind in ('r', 'p') order by 1 loop
+    perform tests.ok(r.relrowsecurity, format('DB2 RLS enabled on public.%s', r.relname));
+    execute format('select count(*) from public.%I', r.relname) into n;
+    perform tests.ok(n > 0, format('DB2 fixtures exist for public.%s', r.relname));
+  end loop;
+end $$;
+
+-- anon and a logged-in non-admin: no reads, no writes, on every table.
+do $$
+declare
+  r record; who text; j jsonb; n bigint; c text;
+begin
+  foreach who in array array['anon', 'non-admin'] loop
+    for r in select c2.relname
+               from pg_class c2 join pg_namespace s on s.oid = c2.relnamespace
+              where s.nspname = 'public' and c2.relkind in ('r', 'p') order by 1 loop
+      perform tests.as_owner();
+      execute format('select to_jsonb(t) from public.%I t limit 1', r.relname) into j;
+      select a.attname into c from pg_attribute a
+       where a.attrelid = format('public.%I', r.relname)::regclass and a.attnum > 0
+         and not a.attisdropped order by a.attnum limit 1;
+      if who = 'anon' then perform tests.as_anon(); else perform tests.as_user(tests.user_id()); end if;
+
+      -- select
+      begin
+        execute format('select count(*) from public.%I', r.relname) into n;
+        perform tests.ok(n = 0, format('DB2 %s select on %s sees no rows', who, r.relname), n || ' rows visible');
+      exception when insufficient_privilege then
+        perform tests.ok(true, format('DB2 %s select on %s is denied', who, r.relname));
+      end;
+      -- insert (a copy of a real row, so only access rules can stop it)
+      perform tests.throws(
+        format('insert into public.%I select * from jsonb_populate_record(null::public.%I, %L::jsonb)',
+               r.relname, r.relname, j),
+        '42501', format('DB2 %s insert on %s is refused', who, r.relname));
+      -- update
+      begin
+        execute format('update public.%I set %I = %I', r.relname, c, c);
+        get diagnostics n = row_count;
+        perform tests.ok(n = 0, format('DB2 %s update on %s changes no rows', who, r.relname), n || ' rows changed');
+      exception when insufficient_privilege then
+        perform tests.ok(true, format('DB2 %s update on %s is denied', who, r.relname));
+      end;
+      -- delete
+      begin
+        execute format('delete from public.%I', r.relname);
+        get diagnostics n = row_count;
+        perform tests.ok(n = 0, format('DB2 %s delete on %s removes no rows', who, r.relname), n || ' rows deleted');
+      exception when insufficient_privilege then
+        perform tests.ok(true, format('DB2 %s delete on %s is denied', who, r.relname));
+      end;
+    end loop;
+  end loop;
+  perform tests.as_owner();
+end $$;
+
+-- Admin: full CRUD on every admin-managed table (all public tables
+-- except audit_log, which admins may only read).
+do $$
+declare
+  r record; t text; key_col text; new_key text; n bigint; c text;
+  ins constant jsonb := jsonb_build_object(
+    'site_settings',       $q$insert into public.site_settings (key, value) values ('t_admin', '1') returning key$q$,
+    'people',              $q$insert into public.people (full_name) values ('Admin Made Person') returning id::text$q$,
+    'admin_users',         $q$insert into public.admin_users (user_id) values (tests.admin2_id()) returning user_id::text$q$,
+    'officer_terms',       $q$insert into public.officer_terms (person_id, role, term_label, starts_on) values ('10000000-0000-4000-8000-000000000005', 'Secretary', '2026-27', '2026-07-01') returning id::text$q$,
+    'meetings',            $q$insert into public.meetings (number, title, starts_at) values (999, 'Admin meeting', now()) returning id::text$q$,
+    'meeting_guests',      $q$insert into public.meeting_guests (meeting_id, person_id, role_label) values ('12000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000005', 'Guest') returning id::text$q$,
+    'awards',              $q$insert into public.awards (person_id, category, title, awarded_on) values ('10000000-0000-4000-8000-000000000001', 'contest', 'Winner', current_date) returning id::text$q$,
+    'photos',              $q$insert into public.photos (storage_path) values ('private-media/photos/admin.jpg') returning id::text$q$,
+    'milestones',          $q$insert into public.milestones (happened_on, title) values (current_date, 'Admin milestone') returning id::text$q$,
+    'testimonials',        $q$insert into public.testimonials (person_id, quote) values ('10000000-0000-4000-8000-000000000001', 'Quote') returning id::text$q$,
+    'newsletters',         $q$insert into public.newsletters (issue_number, title) values (99, 'Admin issue') returning id::text$q$,
+    'faqs',                $q$insert into public.faqs (question, answer) values ('Q?', 'A.') returning id::text$q$,
+    'guestbook_entries',   $q$insert into public.guestbook_entries (display_name, message) values ('Admin', 'Wish') returning id::text$q$,
+    'guest_registrations', $q$insert into public.guest_registrations (full_name, phone, visit_date, consent_at) values ('Walk In', '+91 00000 00020', current_date, now()) returning id::text$q$,
+    'rsvps',               $q$insert into public.rsvps (meeting_id, full_name, phone, attendee_type, party_size, consent_at) values ('12000000-0000-4000-8000-000000000150', 'Admin Rsvp', '+91 00000 00021', 'member', 1, now()) returning id::text$q$,
+    'contact_messages',    $q$insert into public.contact_messages (full_name, message, consent_at) values ('Admin Contact', 'Note', now()) returning id::text$q$
+  );
+begin
+  for r in select c2.relname
+             from pg_class c2 join pg_namespace s on s.oid = c2.relnamespace
+            where s.nspname = 'public' and c2.relkind in ('r', 'p') and c2.relname <> 'audit_log'
+            order by 1 loop
+    t := r.relname;
+    perform tests.ok(ins ? t, format('DB2 admin test covers public.%s', t));
+    continue when not ins ? t;
+    key_col := case t when 'site_settings' then 'key' when 'admin_users' then 'user_id' else 'id' end;
+    select a.attname into c from pg_attribute a
+     where a.attrelid = format('public.%I', t)::regclass and a.attnum > 0
+       and not a.attisdropped order by a.attnum limit 1;
+    perform tests.as_user(tests.admin_id());
+    begin
+      execute format('select count(*) from public.%I', t) into n;
+      perform tests.ok(n > 0, format('DB2 admin select on %s sees rows', t));
+    exception when others then
+      perform tests.ok(false, format('DB2 admin select on %s sees rows', t), sqlerrm);
+    end;
+    begin
+      execute ins ->> t into new_key;
+      perform tests.ok(new_key is not null, format('DB2 admin insert on %s works', t));
+      if t <> 'admin_users' then   -- admin_users rows are added and removed, not edited
+        execute format('update public.%I set %I = %I where %I::text = %L', t, c, c, key_col, new_key);
+        get diagnostics n = row_count;
+        perform tests.ok(n = 1, format('DB2 admin update on %s works', t), n || ' rows');
+      end if;
+      execute format('delete from public.%I where %I::text = %L', t, key_col, new_key);
+      get diagnostics n = row_count;
+      perform tests.ok(n = 1, format('DB2 admin delete on %s works', t), n || ' rows');
+    exception when others then
+      perform tests.ok(false, format('DB2 admin CRUD on %s', t), sqlstate || ' ' || sqlerrm);
+    end;
+    perform tests.as_owner();
+  end loop;
+end $$;
+
+-- audit_log: admins read it; nobody edits it through the API.
+begin;
+select tests.as_user(tests.admin_id());
+select tests.ok(tests.cnt('select * from public.audit_log') > 0, 'DB2 admin can read audit_log');
+select tests.throws($$insert into public.audit_log (table_name, row_id, action) values ('x', 'x', 'insert')$$,
+                    '42501', 'DB2 admin cannot insert into audit_log');
+select tests.throws($$update public.audit_log set table_name = 'x'$$, '42501', 'DB2 admin cannot update audit_log');
+select tests.throws($$delete from public.audit_log$$, '42501', 'DB2 admin cannot delete from audit_log');
+select tests.throws($$update public.admin_users set added_by = null$$, '42501', 'DB2 admin_users rows cannot be edited in place');
+rollback;
+
+-- Functions in public: anon may execute only the allowlisted doors.
+do $$
+declare
+  allow_anon constant text[] := array[
+    'public_settings', 'public_people', 'public_excom', 'public_meetings', 'public_meeting',
+    'public_awards', 'public_photos', 'public_milestones', 'public_testimonials',
+    'public_newsletters', 'public_faqs', 'public_guestbook', 'public_celebration',
+    'submit_guest_registration', 'submit_rsvp', 'submit_guestbook_entry',
+    'submit_contact_message', 'mark_alert_status'];
+  -- Callable by any logged-in user; each one checks is_admin() itself.
+  allow_admin constant text[] := array['is_admin', 'admin_add_by_email', 'admin_list_admins'];
+  got text[];
+begin
+  select coalesce(array_agg(p.proname::text order by p.proname), '{}') into got
+    from pg_proc p join pg_namespace s on s.oid = p.pronamespace
+   where s.nspname = 'public' and has_function_privilege('anon', p.oid, 'execute');
+  perform tests.ok(got @> allow_anon and got <@ allow_anon,
+                   'DB2 anon can execute exactly the allowlisted doors in public',
+                   'anon can execute: ' || array_to_string(got, ', '));
+
+  select coalesce(array_agg(p.proname::text order by p.proname), '{}') into got
+    from pg_proc p join pg_namespace s on s.oid = p.pronamespace
+   where s.nspname = 'public' and has_function_privilege('authenticated', p.oid, 'execute');
+  perform tests.ok(got @> (allow_anon || allow_admin) and got <@ (allow_anon || allow_admin),
+                   'DB2 authenticated can execute exactly the doors plus is_admin and the admin-only functions',
+                   'authenticated can execute: ' || array_to_string(got, ', '));
+
+  select coalesce(array_agg(p.proname::text), '{}') into got
+    from pg_proc p join pg_namespace s on s.oid = p.pronamespace
+   where s.nspname = 'public' and p.proname = any (allow_anon || allow_admin) and not p.prosecdef;
+  perform tests.ok(got = '{}', 'DB2 every door is SECURITY DEFINER', array_to_string(got, ', '));
+
+  select coalesce(array_agg(p.proname::text), '{}') into got
+    from pg_proc p join pg_namespace s on s.oid = p.pronamespace
+   where s.nspname = 'public' and p.proname like 'public\_%' and p.provolatile <> 's';
+  perform tests.ok(got = '{}', 'DB2 every read door is STABLE', array_to_string(got, ', '));
+
+  perform tests.ok(not has_schema_privilege('anon', 'private', 'usage')
+               and not has_schema_privilege('authenticated', 'private', 'usage'),
+                   'DB2 schema private is not usable by anon or authenticated');
+  select coalesce(array_agg(p.proname::text), '{}') into got
+    from pg_proc p join pg_namespace s on s.oid = p.pronamespace
+   where s.nspname = 'private'
+     and (has_function_privilege('anon', p.oid, 'execute')
+          or has_function_privilege('authenticated', p.oid, 'execute'));
+  perform tests.ok(got = '{}', 'DB2 no private function is executable by anon or authenticated',
+                   array_to_string(got, ', '));
+  select coalesce(array_agg(c.relname::text), '{}') into got
+    from pg_class c join pg_namespace s on s.oid = c.relnamespace
+   where s.nspname = 'private' and c.relkind in ('r', 'p')
+     and (has_table_privilege('anon', c.oid, 'select,insert,update,delete')
+          or has_table_privilege('authenticated', c.oid, 'select,insert,update,delete'));
+  perform tests.ok(got = '{}', 'DB2 no private table is accessible to anon or authenticated',
+                   array_to_string(got, ', '));
+end $$;
+
+-- Storage: buckets exist; only admins write; only admins read private-media.
+select tests.ok((select public from storage.buckets where id = 'public-media') is true,
+                'DB2 bucket public-media exists and is public');
+select tests.ok((select public from storage.buckets where id = 'private-media') is false,
+                'DB2 bucket private-media exists and is private');
+insert into storage.objects (bucket_id, name) values
+  ('private-media', 'people/secret.jpg'), ('public-media', 'photos/ok.jpg');
+
+begin;
+select tests.as_anon();
+select tests.throws($$insert into storage.objects (bucket_id, name) values ('public-media', 'x.jpg')$$,
+                    '42501', 'DB2 anon cannot upload to public-media');
+select tests.throws($$insert into storage.objects (bucket_id, name) values ('private-media', 'x.jpg')$$,
+                    '42501', 'DB2 anon cannot upload to private-media');
+select tests.ok(tests.cnt($$select * from storage.objects where bucket_id = 'private-media'$$) = 0,
+                'DB2 anon cannot list private-media');
+select tests.ok(tests.cnt($$select * from storage.objects where bucket_id = 'public-media'$$) = 0,
+                'DB2 anon cannot list public-media through the API');
+rollback;
+
+begin;
+select tests.as_user(tests.user_id());
+select tests.throws($$insert into storage.objects (bucket_id, name) values ('public-media', 'x.jpg')$$,
+                    '42501', 'DB2 non-admin cannot upload to public-media');
+select tests.throws($$insert into storage.objects (bucket_id, name) values ('private-media', 'x.jpg')$$,
+                    '42501', 'DB2 non-admin cannot upload to private-media');
+select tests.ok(tests.cnt($$select * from storage.objects where bucket_id = 'private-media'$$) = 0,
+                'DB2 non-admin cannot list private-media');
+do $$ declare n bigint; begin
+  update storage.objects set name = name; get diagnostics n = row_count;
+  perform tests.ok(n = 0, 'DB2 non-admin cannot update storage objects');
+  delete from storage.objects; get diagnostics n = row_count;
+  perform tests.ok(n = 0, 'DB2 non-admin cannot delete storage objects');
+end $$;
+rollback;
+
+begin;
+select tests.as_user(tests.admin_id());
+select tests.lives($$insert into storage.objects (bucket_id, name) values ('public-media', 'photos/unpublished.jpg')$$,
+                   'DB2 admin can upload to public-media (a consented row has that path)');
+select tests.lives($$insert into storage.objects (bucket_id, name) values ('private-media', 'a.jpg')$$,
+                   'DB2 admin can upload to private-media');
+select tests.ok(tests.cnt($$select * from storage.objects where bucket_id = 'private-media'$$) = 2,
+                'DB2 admin can list private-media');
+do $$ declare n bigint; begin
+  update storage.objects set name = name || '.old' where bucket_id = 'private-media' and name = 'a.jpg';
+  get diagnostics n = row_count;
+  perform tests.ok(n = 1, 'DB2 admin can rename storage objects in private-media');
+  update storage.objects set bucket_id = 'private-media' where bucket_id = 'public-media' and name = 'photos/unpublished.jpg';
+  get diagnostics n = row_count;
+  perform tests.ok(n = 1, 'DB2 admin can move a file from public-media to private-media');
+  delete from storage.objects where name in ('a.jpg.old', 'photos/unpublished.jpg'); get diagnostics n = row_count;
+  perform tests.ok(n = 2, 'DB2 admin can delete storage objects in private-media');
+  delete from storage.objects where bucket_id = 'public-media' and name = 'photos/ok.jpg'; get diagnostics n = row_count;
+  perform tests.ok(n = 1, 'DB2 admin can delete storage objects in public-media');
+end $$;
+rollback;

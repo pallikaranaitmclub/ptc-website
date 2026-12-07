@@ -1,0 +1,60 @@
+# Admin guide for ExCom
+
+A short guide to the club website's admin pages. Screenshots will be added later.
+## Sign in
+1. Open the website address followed by `/admin` on your phone or laptop.
+2. Enter your email and password. Wait a moment for the spam check under the form, then tap **Sign in**.
+3. Forgot your password, or want a new one? Tap **Forgot your password?**, enter your email, and open the link we send you on the same device within 15 minutes.
+4. On a phone, tap **Admin menu** for the admin pages. Tap **Sign out** there when you finish, especially on a shared computer.
+
+## Add a meeting and publish it
+1. On the Dashboard, tap **Add a meeting**. The meeting number is already filled in.
+2. Choose the date. Start and end times are in India time (4:00 PM to 6:00 PM is filled in).
+3. Add the theme if it is announced. Add agenda rows: time, segment and who leads it.
+4. For the 100th Milestone Meeting, choose **100th Milestone Meeting** as the kind of meeting.
+5. Tap **Publish**. The meeting shows on the website at once. **Save as draft** keeps it hidden.
+6. To change it later: **Meetings**, tap the meeting, change it, tap **Save changes**.
+7. Awards: on the meeting's page, under **Awards at this meeting**, choose the award, the winner and tap **Add this award**.
+8. Photos: on the meeting's page, under **Photos**, tap **Poster**, **Group photo**, **Winners** or **Moments**, then describe each photo, tick consent and turn on **Publish**. One poster per meeting: unpublish the old poster before publishing a new one.
+
+## Approve guestbook wishes
+1. Open **Guestbook**. Wishes waiting for approval are listed first.
+2. Tap **Approve** for kind wishes about the club. Tap **Reject** for anything else.
+3. Tapped the wrong one? Tap **Undo** in the message at the top.
+4. Approved wishes show on the guestbook page within a minute.
+
+## Guests, RSVPs and messages
+1. **Guests and RSVPs**: tap **Call** or **WhatsApp**, then **Mark as followed up**. **Messages** works the same way.
+
+## Club pages (each save shows on the website at once)
+- **Awards**: every award for the Wall of Fame, with a filter; add contest and Pathways awards here.
+- **Journey**: milestones for Our journey (date, title, a short story, optional meeting number).
+- **FAQs**: questions for New to Toastmasters; **Move up** and **Move down** set the order.
+- **Testimonials**: a member's own words. Turn on **They said yes to this quote** only after they agree.
+- **ExCom**: officers for each term (like 2026-27). Phone, email and photo follow the People switches.
+- **Gallery**: pick the meeting and the kind of photos, tap **Choose photos**. A photo stays private until you describe it, tick consent and turn on **Publish**.
+- **Newsletters**: add an issue with its PDF (up to 10 MB) and an optional cover. The PDF stays private until **Published** is on.
+- **Show on the website** off keeps an item as a draft. **Delete this ...** asks once more before deleting.
+
+## People and consent
+1. Open **People**, tap a person, or tap **Add a person**.
+2. Every switch starts off. Turn one on only after the person has said yes:
+   **Show this person on the website**, **Show their photo**, **Show their phone number**, **Show their email**.
+3. Phone and email stay private unless their switch is on. Tap **Save changes**.
+
+## Change contact details
+1. Open **Settings**. Change the meeting day and time, the venue, or the contact person and phone.
+2. Write phone numbers with the country code, for example +91 90000 00000.
+3. Tap **Save settings**. Every page, including the WhatsApp buttons, uses the new details at once.
+
+## Add another admin
+1. The website owner invites the person by email in Supabase (Authentication, Users, Invite user). They set a password.
+2. Open **Team**. Under **Add an admin by email**, enter the email they were invited with and tap **Add as admin**.
+3. "That email has no confirmed account yet" means they have not opened the invite, or the email is different.
+4. To remove an admin, tap **Remove**, then **Yes, remove**. The last admin can never be removed.
+
+## Never do this
+- Never share your password, or sign in for someone else. Each admin has their own login.
+- Never turn on a consent switch without asking the person first.
+- Never approve a wish that has a phone number, an email, a link or an advert in it.
+- Never post guests' phone numbers or messages anywhere outside the club's ExCom.

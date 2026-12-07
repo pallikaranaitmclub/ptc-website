@@ -1,0 +1,101 @@
+-- Shared test fixtures. Invented people, fake phone numbers
+-- (+91 00000 0000x) and example.test emails only. Loaded as the
+-- superuser into the template database after the migrations.
+-- Every public table gets at least one row so the access matrix test
+-- is meaningful.
+
+insert into auth.users (id, email) values
+  (tests.admin_id(),  'admin.one@example.test'),
+  (tests.admin2_id(), 'admin.two@example.test'),
+  (tests.user_id(),   'plain.user@example.test');
+
+insert into public.admin_users (user_id) values (tests.admin_id());
+
+insert into public.site_settings (key, value, is_public) values
+  ('club_name',   '"Test Club"',                 true),
+  ('venue',       '{"line1":"Test Hall"}',        true),
+  ('alert_email', '"alerts@example.test"',        false);
+
+-- People: each consent flag on and off across the set.
+--  p1 Asha:  everything consented
+--  p2 Bala:  profile only (phone, email, photo NOT consented)
+--  p3 Chitra: NOT public (profile off) though other flags on
+--  p4 Dev:   guest of honour, profile + photo + email, no phone
+--  p5 Ezhil: alumni, profile + phone only
+insert into public.people (id, full_name, bio, photo_path, phone, email, kind,
+                           consent_profile, consent_photo, consent_phone, consent_email) values
+  ('10000000-0000-4000-8000-000000000001', 'Asha Testperson', 'Bio A',
+   'public-media/people/asha.jpg',  '+91 00000 00001', 'asha@example.test',  'member', true,  true,  true,  true),
+  ('10000000-0000-4000-8000-000000000002', 'Bala Placeholder', 'Bio B',
+   'private-media/people/bala.jpg', '+91 00000 00002', 'bala@example.test',  'member', true,  false, false, false),
+  ('10000000-0000-4000-8000-000000000003', 'Chitra Hiddenname', 'Bio C',
+   'public-media/people/chitra.jpg','+91 00000 00003', 'chitra@example.test','member', false, true,  true,  true),
+  ('10000000-0000-4000-8000-000000000004', 'Dev Chiefguest', 'Bio D',
+   'public-media/people/dev.jpg',   '+91 00000 00004', 'dev@example.test',   'guest_of_honour', true, true, false, true),
+  ('10000000-0000-4000-8000-000000000005', 'Ezhil Sample', null,
+   null,                            '+91 00000 00005', 'ezhil@example.test', 'alumni', true,  false, true,  false);
+
+insert into public.officer_terms (id, person_id, role, term_label, starts_on, ends_on, sort_order) values
+  ('11000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', 'President', '2026-27', '2026-07-01', '2027-06-30', 1),
+  ('11000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000003', 'VP Education', '2026-27', '2026-07-01', '2027-06-30', 2),
+  ('11000000-0000-4000-8000-000000000003', '10000000-0000-4000-8000-000000000002', 'Treasurer', '2026-27', '2026-07-01', '2027-06-30', 3);
+
+insert into public.meetings (id, number, title, theme, starts_at, ends_at, status, kind, agenda, recap, venue_override) values
+  ('12000000-0000-4000-8000-000000000001', 1, 'First Meeting', 'Beginnings',
+   '2026-01-04 04:30+00', '2026-01-04 06:30+00', 'published', 'regular', '[{"time":"10:00","item":"Opening"}]', 'Recap one', null),
+  ('12000000-0000-4000-8000-000000000002', 2, 'Draft Meeting', 'Secret theme',
+   '2026-01-11 04:30+00', '2026-01-11 06:30+00', 'draft', 'regular', '[]', null, null),
+  ('12000000-0000-4000-8000-000000000003', 3, 'Contest Day', 'Contest',
+   '2026-02-01 04:30+00', '2026-02-01 07:30+00', 'published', 'contest', '[]', null, 'Test Annex'),
+  ('12000000-0000-4000-8000-000000000150', 150, 'Celebration Meeting', 'Milestone',
+   '2099-03-01 04:30+00', '2099-03-01 08:30+00', 'published', 'milestone',
+   '[{"time":"10:00","item":"Welcome"},{"time":"10:15","item":"Chief guest address"}]', null, 'Test Grand Hall');
+
+insert into public.meeting_guests (id, meeting_id, person_id, role_label) values
+  ('13000000-0000-4000-8000-000000000001', '12000000-0000-4000-8000-000000000150', '10000000-0000-4000-8000-000000000004', 'Chief Guest'),
+  ('13000000-0000-4000-8000-000000000002', '12000000-0000-4000-8000-000000000150', '10000000-0000-4000-8000-000000000003', 'Guest of Honour');
+
+insert into public.awards (id, person_id, meeting_id, category, title, awarded_on, published) values
+  ('14000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', '12000000-0000-4000-8000-000000000001', 'meeting_award', 'Best Speaker', '2026-01-04', true),
+  ('14000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000003', '12000000-0000-4000-8000-000000000001', 'meeting_award', 'Best Evaluator', '2026-01-04', true),
+  ('14000000-0000-4000-8000-000000000003', '10000000-0000-4000-8000-000000000002', null, 'pathways', 'Level 1', '2026-01-20', false);
+
+insert into public.photos (id, meeting_id, storage_path, caption, alt_text, consent_confirmed, published, sort_order) values
+  ('15000000-0000-4000-8000-000000000001', '12000000-0000-4000-8000-000000000001', 'public-media/photos/ok.jpg', 'Public photo', 'Members on stage', true, true, 1),
+  ('15000000-0000-4000-8000-000000000002', '12000000-0000-4000-8000-000000000001', 'private-media/photos/noconsent.jpg', 'No consent', 'x', false, true, 2),
+  ('15000000-0000-4000-8000-000000000003', '12000000-0000-4000-8000-000000000001', 'public-media/photos/unpublished.jpg', 'Unpublished', 'x', true, false, 3),
+  ('15000000-0000-4000-8000-000000000004', '12000000-0000-4000-8000-000000000002', 'public-media/photos/draftmeeting.jpg', 'Draft meeting', 'x', true, true, 4),
+  ('15000000-0000-4000-8000-000000000005', null, 'public-media/photos/general.jpg', 'General', 'Club banner', true, true, 5);
+
+insert into public.milestones (id, happened_on, title, body, kind, meeting_id, photo_id, published) values
+  ('16000000-0000-4000-8000-000000000001', '2020-01-01', 'Chartered', 'Club chartered', 'charter', null, '15000000-0000-4000-8000-000000000001', true),
+  ('16000000-0000-4000-8000-000000000002', '2021-01-01', 'Award year', 'Body', 'award', '12000000-0000-4000-8000-000000000002', '15000000-0000-4000-8000-000000000002', true),
+  ('16000000-0000-4000-8000-000000000003', '2022-01-01', 'Hidden milestone', 'Body', 'other', null, null, false);
+
+insert into public.testimonials (id, person_id, quote, consent, published, sort_order) values
+  ('17000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', 'Great club', true, true, 1),
+  ('17000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000002', 'No consent quote', false, true, 2),
+  ('17000000-0000-4000-8000-000000000003', '10000000-0000-4000-8000-000000000003', 'Hidden person quote', true, true, 3),
+  ('17000000-0000-4000-8000-000000000004', '10000000-0000-4000-8000-000000000001', 'Unpublished quote', true, false, 4);
+
+insert into public.newsletters (id, issue_number, title, published_on, pdf_path, cover_path, published) values
+  ('18000000-0000-4000-8000-000000000001', 1, 'Issue One', '2026-03-01', 'public-media/newsletters/1.pdf', 'public-media/newsletters/1.jpg', true),
+  ('18000000-0000-4000-8000-000000000002', 2, 'Issue Two Draft', null, 'private-media/newsletters/2.pdf', null, false);
+
+insert into public.faqs (id, question, answer, sort_order, published) values
+  ('19000000-0000-4000-8000-000000000001', 'Can guests attend?', 'Yes.', 1, true),
+  ('19000000-0000-4000-8000-000000000002', 'Draft question?', 'Draft.', 2, false);
+
+insert into public.guestbook_entries (id, display_name, message, relation, status) values
+  ('1a000000-0000-4000-8000-000000000001', 'Happy Visitor', 'Congratulations!', 'guest', 'approved'),
+  ('1a000000-0000-4000-8000-000000000002', 'Pending Visitor', 'Pending wish', null, 'pending'),
+  ('1a000000-0000-4000-8000-000000000003', 'Rude Visitor', 'Rejected wish', null, 'rejected');
+
+insert into public.guest_registrations (id, full_name, phone, email, visit_date, heard_from, consent_at) values
+  ('1b000000-0000-4000-8000-000000000001', 'Fake Guest', '+91 00000 00010', 'guest@example.test', '2099-03-01', 'friend', now());
+
+insert into public.rsvps (id, meeting_id, full_name, phone, email, attendee_type, party_size, consent_at) values
+  ('1c000000-0000-4000-8000-000000000001', '12000000-0000-4000-8000-000000000150', 'Fake Rsvp', '+91 00000 00011', null, 'guest', 2, now());
+
+insert into public.contact_messages (id, full_name, email, phone, message, consent_at) values
+  ('1d000000-0000-4000-8000-000000000001', 'Fake Contact', 'contact@example.test', null, 'Hello club', now());

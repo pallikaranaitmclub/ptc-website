@@ -1,0 +1,51 @@
+/** Every message the admin screens show, in plain words. */
+import { isAdminError } from "./types";
+
+export const ADMIN_MESSAGES = {
+  notAdmin: "Your account is not an admin. Ask a club admin to add you.",
+  signedOut: "Please sign in again.",
+  notConfigured: "The admin area is not set up yet. Ask the person who looks after the website.",
+  unavailable: "Sorry, this is not working right now. Please try again in a few minutes.",
+  wrongPassword: "That email and password do not match. Please check them and try again.",
+  tooManyTries: "Too many tries. Please wait a few minutes and try again.",
+  resetSent: "If that email has an account, we sent a link. Open it on this device to choose a new password.",
+  signedOutDone: "You are signed out.",
+  checkForm: "Please fix the marked fields and try again.",
+  captcha: "The spam check is not finished. Please wait a moment and press the button again.",
+  linkExpired: "This link has expired. Ask for a new one.",
+  noConfirmedUser: "That email has no confirmed account yet. Ask them to accept the invite first.",
+  enterEmail: "Enter an email address like name@example.com.",
+} as const;
+
+/** At most one published poster per meeting (photos_one_published_poster). */
+export const ONE_POSTER = "This meeting already has a poster on the website. Unpublish that poster first, then publish this one.";
+
+/** A plain-words message for anything an admin data call threw. */
+export function adminErrorMessage(error: unknown): string {
+  if (!isAdminError(error)) return ADMIN_MESSAGES.unavailable;
+  switch (error.code) {
+    case "not_allowed":
+      return ADMIN_MESSAGES.notAdmin;
+    case "duplicate":
+      if (error.detail === "number") return "Another meeting already has this number. Use a different number.";
+      if (error.detail === "poster") return ONE_POSTER;
+      return "That is already saved.";
+    case "invalid":
+      return "The database did not accept something in this form. Please check the values and try again.";
+    case "last_admin":
+      return "You cannot remove the last admin. Add another admin first.";
+    case "not_found":
+      if (error.detail === "no_confirmed_user") return ADMIN_MESSAGES.noConfirmedUser;
+      if (error.detail === "file") return "That file was not found. It may have been removed. Please reload the page.";
+      if (error.detail === "person") return "One of the chief guests is no longer on the People list. Choose again.";
+      return "That item was not found. It may have been removed. Please reload the page.";
+    case "public_file":
+      if (error.detail === "photo") return "This photo is still on the public website, so it was not changed. Reload the page and try again.";
+      if (error.detail === "newsletter") return "This issue's files are still on the public website, so it was not changed. Reload the page and try again.";
+      return "This person's photo is on the public website. Move or delete the public file first.";
+    case "storage_refused":
+      return "The website would not make this file public. Check that the consent box is ticked (or the issue is published) and try again.";
+    default:
+      return ADMIN_MESSAGES.unavailable;
+  }
+}

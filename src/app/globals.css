@@ -1,0 +1,98 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens from DESIGN.md. The default Tailwind palette is switched off
+ * so only brand colours can be used.
+ */
+@theme {
+  --color-*: initial;
+  --color-loyal-blue: #004165;
+  --color-true-maroon: #772432;
+  --color-cool-gray: #a9b2b1;
+  --color-happy-yellow: #f2df74;
+  --color-fair-gray: #f5f5f5;
+  --color-ink: #1f2933;
+  --color-ink-soft: #52606d;
+  --color-white: #ffffff;
+
+  /* Type scale. Mobile sizes, with -lg variants for md: and up. */
+  --text-h1: 2rem;
+  --text-h1--line-height: 1.2;
+  --text-h1-lg: 3rem;
+  --text-h1-lg--line-height: 1.2;
+  --text-h2: 1.5rem;
+  --text-h2--line-height: 1.2;
+  --text-h2-lg: 2rem;
+  --text-h2-lg--line-height: 1.2;
+  --text-h3: 1.25rem;
+  --text-h3--line-height: 1.2;
+  --text-h3-lg: 1.375rem;
+  --text-h3-lg--line-height: 1.2;
+  --text-body: 1.0625rem;
+  --text-body--line-height: 1.6;
+  --text-body-lg: 1.125rem;
+  --text-body-lg--line-height: 1.6;
+  --text-small: 0.875rem;
+  --text-small--line-height: 1.6;
+
+  --radius-button: 8px;
+  --radius-card: 12px;
+
+  --container-content: 1120px;
+}
+
+@theme inline {
+  --font-heading: var(--font-montserrat), ui-sans-serif, system-ui, sans-serif;
+  --font-body: var(--font-source-sans), ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer base {
+  html {
+    scroll-padding-top: 7rem;
+  }
+
+  body {
+    background-color: var(--color-white);
+    color: var(--color-ink);
+    font-family: var(--font-body);
+    font-size: var(--text-body);
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  @media (min-width: 48rem) {
+    body {
+      font-size: var(--text-body-lg);
+    }
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-heading);
+    line-height: 1.2;
+    text-wrap: balance;
+  }
+
+  /* Focus ring: 3px happy-yellow outline with a 2px loyal-blue inner ring. */
+  :focus-visible {
+    outline: 3px solid var(--color-happy-yellow);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 2px var(--color-loyal-blue);
+  }
+
+  main:focus {
+    outline: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}

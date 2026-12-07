@@ -1,0 +1,179 @@
+# Database
+
+Supabase Postgres. Migrations live in `supabase/migrations` (forward only, applied in file order). Tests live in `supabase/tests`. Times are stored as `timestamptz` (UTC) and shown in Asia/Kolkata by the app.
+
+## Tables
+
+| Table | Holds | Who can reach it |
+|---|---|---|
+| site_settings | key, value (jsonb), is_public | admins; public rows via `public_settings()` |
+| people | members, alumni, guests of honour, with four consent flags (all off by default) | admins; masked via read doors |
+| admin_users | who is an admin (`user_id` = Supabase Auth user) | admins |
+| officer_terms | ExCom roles per term, e.g. `2026-27` | admins; `public_excom()` |
+| meetings | number, title, theme, times, draft/published, kind, agenda, recap | admins; read doors |
+| meeting_guests | chief guests for a meeting | admins; `public_celebration()` |
+| awards | meeting, contest and Pathways awards | admins; `public_awards()` |
+| photos | storage path, caption, alt text, consent_confirmed, published, kind (poster, group, winner or moment; default moment) | admins; `public_photos()`, the poster via `public_meetings()` and `public_meeting()` |
+| milestones | club history timeline | admins; `public_milestones()` |
+| testimonials | quotes with consent | admins; `public_testimonials()` |
+| newsletters | issues with PDF and cover | admins; `public_newsletters()` |
+| faqs | questions and answers | admins; `public_faqs()` |
+| guestbook_entries | wishes; pending, approved or rejected | admins; approved via `public_guestbook()` |
+| guest_registrations | guest visit sign-ups | admins only; written by a door |
+| rsvps | RSVPs for a meeting | admins only; written by a door |
+| contact_messages | contact form messages | admins only; written by a door |
+| audit_log | who changed which row or storage file and which columns (never the values) | admins read; only triggers write |
+| private.form_rate_limits | form, ip_hash, time | nobody through the API |
+| private.app_secrets | sha256 hash of the form gate secret | nobody through the API |
+
+## Site settings keys
+
+The admin Settings screen writes these keys to `site_settings` (value is a JSON string). The public pages read them
+through `public_settings()`; a missing or unusable value falls back to the built-in one in `src/content/seed.ts`. Keep
+the keys stable; the list lives in `src/lib/content/settings.ts`.
+
+| Key | What it is | is_public |
+|---|---|---|
+| schedule.weekday, schedule.start_time, schedule.end_time, schedule.arrive_by | meeting day and times as text, e.g. "Sunday", "4:00 PM" | always on |
+| venue.name, venue.street_address, venue.locality, venue.city, venue.postal_code | the usual venue | always on |
+| contact.name, contact.role | the person guests contact | always on |
+| contact.phone | their phone with country code; Call buttons, and WhatsApp unless contact.whatsapp is set | admin switch |
+| contact.whatsapp | optional separate WhatsApp number | always on |
+| social.facebook, social.instagram, social.linkedin, social.whatsapp_channel, social.youtube | optional https links shown in the footer | always on |
+
+## Meeting photos by kind
+
+Migration `20261203090000_photo_kinds.sql` adds `photos.kind`: `poster`, `group`, `winner` or `moment` (check `photos_kind_check`; rows saved before it are moments). At most one published poster per meeting (unique index `photos_one_published_poster` on `meeting_id` where `kind = 'poster'` and `published`): a second one is refused with `23505`, so the admin app asks the admin to unpublish the first poster before publishing a new one, and extra posters stay private. The migration drops and creates `public_photos`, `public_meetings` and `public_meeting` (their return types changed) with the same rights as before.
+
+## Storage
+
+Buckets: `public-media` (anyone with the URL can fetch a file) and `private-media` (admins only). Only admins upload, move, delete or list files; every upload, move and delete in either bucket adds an `audit_log` row (`table_name` = `storage.objects`, `row_id` = `<bucket>/<file>`).
+
+Paths in the tables are written as `<bucket>/<file>`, for example `public-media/photos/150-stage.jpg`. A path must not start with `/`, contain `..`, a backslash or an empty part (`//`).
+
+A file may go into `public-media` only while a row points at exactly that path: a person with `consent_profile` and `consent_photo` on, a photo with `consent_confirmed` on, or a published newsletter (`pdf_path` or `cover_path`). Anything else goes to `private-media`. A draft newsletter cannot point at `public-media` at all (`newsletters_public_needs_published`, migration `20261202090700_newsletter_files.sql`, a club decision: draft PDFs stay private).
+
+Order for the admin app:
+
+1. To publish: first save the row with consent on and the path `public-media/<file>`, then upload the file to that name (or move it there from `private-media`).
+2. To withdraw: first move the file to `private-media` (or delete it), then remove consent, change the path or delete the row.
+
+While the file is still in `public-media`, step 2 is refused with `PT409` `move_or_delete_public_file_first`. Show: "Move or delete the public file first." Edits that keep the path and consent (caption, bio, published) always work. For newsletters the same guard also watches `published`: an issue cannot be unpublished, change `pdf_path` or `cover_path`, or be deleted while a public file it points at exists.
+
+The admin app (`src/lib/admin/media-flows.ts`) always uploads to `private-media` first, with a signed upload URL made with the admin's session (the insert policy is checked then; the URL works for 2 hours). Making a photo or issue public then moves the file with the admin's session (the update policy is checked). A photo is set to not published before its file moves back, so no page lists a file in the middle of a move. Files are named `photos/<meeting>/<random>.webp|jpg` and `newsletters/<issue>/<random>[-cover].pdf|webp|jpg`; a new upload never reuses a name.
+
+Limits (migration `20261202090800_storage_limits.sql`): both buckets accept only `image/jpeg`, `image/webp` and `application/pdf` files of at most 10 MB (`allowed_mime_types`, `file_size_limit`), so a signed upload URL, which can be used again until it expires, cannot store anything else. The app also refuses a stored file whose type does not fit its use, or a picture that still has Exif (GPS) details, and deletes it. Withdrawal always wins: if moving a file back to `private-media` fails because that name is taken there, the public copy is deleted, the private copy is kept and the row is still changed. A later save also finishes a publish that stopped half way (a public row whose file is still in `private-media`).
+
+## Access in one paragraph
+
+Visitors (role `anon`) have no rights on any table. Everything they see or send goes through "doors": functions in schema `public` that run with the owner's rights, have an empty `search_path`, and are granted one by one. A logged-in user is an admin only if their id is in `admin_users`; every table policy checks `public.is_admin()`. A logged-in user who is not an admin sees nothing. The last admin cannot be removed, and removing an admin is refused unless the transaction is READ COMMITTED (the default; error `admin_removal_needs_read_committed`). `added_by` is always the admin who adds the row. Every insert, update and delete on the managed tables adds an `audit_log` row (actor is null for doors and maintenance jobs). New tables and functions in `public` start with no API rights, so they must be granted on purpose.
+
+## Doors
+
+| Door | Who may call | Returns |
+|---|---|---|
+| public_settings() | anon, authenticated | public settings |
+| public_people() | anon, authenticated | public people, masked |
+| public_excom() | anon, authenticated | officer terms of public people, all terms, newest first |
+| public_meetings() | anon, authenticated | published meetings (no agenda), with `poster_path` and `poster_alt_text` |
+| public_meeting(p_number) | anon, authenticated | one published meeting with agenda, recap, `poster_path` and `poster_alt_text` |
+| public_awards() | anon, authenticated | published awards of public people |
+| public_photos(p_meeting_number) | anon, authenticated | public photos with their `kind`, all or for one meeting (null = all) |
+| public_milestones() | anon, authenticated | published milestones |
+| public_testimonials() | anon, authenticated | consented, published quotes of public people |
+| public_newsletters() | anon, authenticated | published issues |
+| public_faqs() | anon, authenticated | published FAQs |
+| public_guestbook(p_limit, p_offset) | anon, authenticated | approved wishes, newest first, limit 1 to 100 |
+| public_celebration() | anon, authenticated | jsonb: next (or latest) published milestone meeting, agenda, public chief guests |
+| submit_guest_registration, submit_rsvp, submit_guestbook_entry, submit_contact_message | the Next.js server only (needs the gate secret) | new row id |
+| mark_alert_status(gate, form, id, 'sent' or 'failed') | the Next.js server only | true if the row exists |
+| admin_add_by_email(p_email) | admins (authenticated; refuses others with 42501) | nothing; see "Admin functions" |
+| admin_list_admins() | admins (authenticated; refuses others with 42501) | user_id, email, added_at, added_by_email |
+
+`is_admin()` is callable by logged-in users only, like the two admin functions. Everything else (helpers, triggers, retention) lives in schema `private`, which the API cannot reach. The first migration revokes the API roles' default rights and turns RLS on for each table as it is created, so nothing is reachable before the access rules exist.
+
+Write doors check, in order: gate secret, inputs, rate limit, then save. Errors the server can map:
+
+- `PT403` `gate_not_configured` or `gate_rejected`: server setup problem.
+- `PT400` `invalid_input`, field name in `detail`: bad form input. Limits: names 100, phone 20 (digits, spaces, `+ ( ) -`), email 254, guestbook message 300, other messages 1000, party size 1 to 10, consent must be true (registration, RSVP, contact). Contact needs a phone or an email (`detail` = `phone_or_email`). Guest visit date must be today up to 366 days ahead, by India date (`detail` = `visit_date`). RSVP for an unknown or draft meeting: `detail` = `meeting_number`.
+- `PT400` `rsvp_closed`: the meeting has started. Show "RSVPs for this meeting are closed". RSVPs close at `starts_at`, not at the end.
+- `PT429` `rate_limited`: show "Please try again in a few minutes". More than 5 per ip_hash per form in 10 minutes (30 for the guestbook).
+
+The `ip_hash` is only as good as the IP the server reads. The server trusts only a header the host sets: on Vercel `x-vercel-forwarded-for` (then `x-real-ip`), elsewhere the header named in `TRUSTED_IP_HEADER`; never `x-forwarded-for`. This is trusted on Vercel only while the Cloudflare DNS record stays DNS only, not proxied. With no trusted IP the server does not call a write door at all (see README, "Visitor IP and the rate limit").
+
+## Admin functions
+
+Admins cannot read `auth.users` through the API, so two functions in `public` read it with the owner's rights
+(SECURITY DEFINER, empty `search_path`, no rights for anon, execute for authenticated). Each one first checks
+`public.is_admin()` and raises `42501` for anyone else.
+
+- `admin_add_by_email(p_email)`: finds the login whose email matches (any case, spaces trimmed) and whose email is
+  confirmed (`email_confirmed_at` set), and adds it to `admin_users` with `added_by` = the caller (the audit trigger
+  writes the row). Already an admin: nothing happens. No such confirmed login: `PT404` `no_confirmed_user`, the same
+  for an unknown and an unconfirmed email, with no detail. Show: "That email has no confirmed account yet. Ask them to
+  accept the invite first." It returns nothing, so it never reveals a user id.
+- `admin_list_admins()`: every admin with their email, when they were added (`added_at`) and the email of the admin
+  who added them, oldest first. The Team screen shows these emails.
+
+## Consent masking
+
+A person appears in any read door only when `consent_profile` is on. Their photo path is returned only when `consent_photo` is on, phone only when `consent_phone` is on, email only when `consent_email` is on; otherwise the field is null. A photo needs `consent_confirmed` and `published`, whatever its kind. A meeting's `poster_path` and `poster_alt_text` (in `public_meetings()` and `public_meeting()`) are null unless its poster photo (`kind` = `poster`) has `consent_confirmed`, is published and its file is in `public-media`. A testimonial needs its own `consent`, `published` and a public person. Awards and chief guests show only public people. The guestbook returns only `approved` entries and never has phone or email. Settings appear only when `is_public` is on. Unpublished meetings, milestones, newsletters and FAQs never appear.
+
+## Setting the gate secret
+
+The server keeps the secret in its environment. The database keeps only its sha256 hash. Until the hash is set, every write door refuses (fail closed).
+
+1. Make a secret on your own computer: `openssl rand -hex 32`. Put it in the server's environment settings, not in the repo or chat.
+2. Hash it on your own computer: `printf '%s' 'THE_SECRET' | sha256sum` (64 hex characters).
+3. In the Supabase SQL editor, run the one statement, pasting only the hash:
+
+```sql
+insert into private.app_secrets (name, secret_hash) values ('form_gate', 'PASTE_THE_64_CHARACTER_HASH')
+on conflict (name) do update set secret_hash = excluded.secret_hash, updated_at = now();
+```
+
+To rotate, repeat with a new secret, then update the server.
+
+## Adding the first admin
+
+1. Create the user in Supabase: Authentication, Users, Add user (or sign in once on the admin page).
+2. In the SQL editor (it runs as the owner, so it is allowed):
+
+```sql
+insert into public.admin_users (user_id) select id from auth.users where email = 'their-address@example.com';
+```
+
+After that, admins add other admins by email on the Team screen (`admin_add_by_email`) and remove them there.
+
+## Retention
+
+`private.run_retention()` runs daily at 03:00 India time (21:30 UTC) with pg_cron and deletes:
+
+| What | When |
+|---|---|
+| guest_registrations, contact_messages | 12 months after created |
+| rsvps | 3 months after their meeting |
+| guestbook_entries with status `rejected` | 3 months after `reviewed_at` (or `created_at` if empty); approved and pending are kept |
+| audit_log | 24 months after `at` |
+| private.form_rate_limits | 1 day |
+
+The retention migration fails with `pg_cron_unavailable` if pg_cron cannot be enabled, so the job is never skipped quietly. Enable pg_cron (Database, Extensions) and apply it again. Only the local test runner sets `ptc.allow_missing_cron = 'on'` to skip the schedule; never set it on a real project.
+
+## Running the tests locally
+
+Needs `psql` and any Postgres 15 or newer where you are a superuser (no Supabase needed):
+
+```sh
+PGHOST=127.0.0.1 PGPORT=5432 PGUSER=postgres supabase/tests/run.sh
+```
+
+Optional: `PGPASSWORD`, `PGDATABASE` (default `postgres`), `PTC_TEST_DB_PREFIX` (default `ptc_test`), `PTC_TEST_KEEP=1` to keep the test databases. The runner builds two fresh databases with `shim.sql` (a small Supabase look-alike) and all migrations, applied as a non-superuser role, then runs each `*_test.sql` in its own copy with `fixtures.sql` (invented people, fake numbers). The shim's `auth.users` has only `id`, `email` and `email_confirmed_at`. It also checks a database with only the first migration (`first_migration_only.sql`), and the retention schedule with and without a pg_cron stand-in (`cron_stub.sql`). It prints one `ok` or `not ok` line per check and exits non-zero on any failure. Never apply `shim.sql` to a real Supabase project.
+
+## Phase 2: how it fits
+
+- Member login: `people.auth_user_id` already links a person to a Supabase Auth user. Add policies such as "a member may read and update their own consent flags" using `auth_user_id = (select auth.uid())`. No table changes.
+- Speeches: a new table `speeches(id, meeting_id references meetings, person_id references people, title, project, ...)` with the same admin policy and audit trigger, plus a read door that applies the person masking.
+- Posts: a new table `posts(id, title, body, published, published_at, author_person_id references people)` with the admin policy, audit trigger and a `public_posts()` door.
+- DCP goals: a new table `dcp_goals(id, term_label, goal_number, achieved_on, note)` keyed by the same `term_label` format as `officer_terms`.
+
+For each new table: enable RLS, grant to `authenticated` with the `admin_all` policy, add the `audit_row_change` trigger, add fixtures, and the access matrix test will check it automatically.

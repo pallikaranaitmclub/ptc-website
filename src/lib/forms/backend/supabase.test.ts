@@ -1,0 +1,59 @@
+import { describe, expect, it, vi } from "vitest";
+import { MESSAGES } from "../fields";
+import { fromDoorError } from "../pipeline";
+import { DOOR_TIMEOUT_MS, SupabaseFormsBackend } from "./supabase";
+import { isDoorError } from "./types";
+
+const URL_ = "https://example.supabase.co";
+const ANON = "test-anon-key-not-real";
+
+const contactArgs = {
+  p_gate_secret: "test-gate-secret-not-real",
+  p_ip_hash: "0".repeat(64),
+  p_full_name: "Ravi Test",
+  p_email: "ravi@example.com",
+  p_phone: null,
+  p_message: "Hello",
+  p_consent: true,
+};
+
+/** A fetch that never answers until its signal aborts, like a database that hangs. */
+function hangingFetch() {
+  return vi.fn(
+    (_input: RequestInfo | URL, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        const signal = init?.signal;
+        if (!signal) return; // without a signal it would hang for ever
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      }),
+  );
+}
+
+describe("PostgREST timeout (round 1, fix 3)", () => {
+  it("is 8 seconds by default and every call carries an abort signal", async () => {
+    expect(DOOR_TIMEOUT_MS).toBe(8000);
+    const fetchImpl = vi.fn(async (...args: Parameters<typeof fetch>) => (args.length > 0 ? Response.json("new-id") : Response.error()));
+    const backend = new SupabaseFormsBackend(URL_, ANON, { fetch: fetchImpl as unknown as typeof fetch });
+    await expect(backend.submitContactMessage(contactArgs)).resolves.toBe("new-id");
+    const init = fetchImpl.mock.calls[0][1];
+    expect(init?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("a slow database times out and the visitor sees only the generic message", async () => {
+    const fetchImpl = hangingFetch();
+    const backend = new SupabaseFormsBackend(URL_, ANON, { fetch: fetchImpl as unknown as typeof fetch, timeoutMs: 50 });
+    const started = Date.now();
+    const error = await backend.submitContactMessage(contactArgs).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(isDoorError(error)).toBe(true);
+    expect(isDoorError(error) && [error.code, error.reason]).toEqual(["UNKNOWN", "timeout"]);
+
+    const logs: string[] = [];
+    const result = fromDoorError("contact_message", error, [] as const, {}, (_l, event, fields) => logs.push(JSON.stringify({ event, ...fields })));
+    expect(result).toEqual({ status: "error", message: MESSAGES.generic, fieldErrors: {} });
+    expect(logs.join()).toContain('"reason":"timeout"');
+  });
+});
