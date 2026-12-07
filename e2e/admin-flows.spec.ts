@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { FAKE_ADMIN, FAKE_HELPER, FAKE_UNCONFIRMED } from "../src/lib/admin/fake-users";
 import { ADMIN_URL, SEED_GUESTS, SEED_MESSAGE, SEED_NOTE_OFFICER, SEED_PERSON, SEED_PHOTO_PERSON, SEED_SHOWN, SEED_WISHES } from "./admin-seed";
 import { CONSENT_TEXT } from "../src/lib/admin/media-forms";
@@ -240,7 +240,8 @@ test("L3 a leader's message on the milestone meeting shows on /100 (before and i
   await later.close();
 
   // L5 at 375px with the messages: one H1, axe clean, no sideways scroll, and nothing shifts while /100 loads
-  const phone = await browser.newPage({ baseURL: ADMIN_URL });
+  const phoneContext = await browser.newContext({ baseURL: ADMIN_URL, viewport: { width: 375, height: 812 } });
+  const phone = await phoneContext.newPage();
   await pinBrowserClock(phone, T_BEFORE);
   await watchLayoutShifts(phone);
   await checkPhonePage(phone, "/100");
@@ -249,7 +250,7 @@ test("L3 a leader's message on the milestone meeting shows on /100 (before and i
   await phone.evaluate(() => document.fonts.ready);
   expect(await layoutShifts(phone)).toEqual([]);
   await checkPhonePage(phone, "/meetings/105");
-  await phone.close();
+  await phoneContext.close();
 
   // A new leader added on the meeting screen without leaving it: a private guest of honour, listed as chief guest 2
   const add = page.getByRole("form", { name: "Add a new leader" });
@@ -415,10 +416,16 @@ test("L4 the President's photo shows with the President's message only when the 
   await submit(page, page.getByRole("button", { name: "Save settings" }));
   await expectNotice(page, "Saved");
 
-  // no President in the newest term yet: the message shows without a photo
+  // no President in the newest term yet: the message shows without a photo.
+  // Seen once in three runs: /excom one save behind on the first visit (a rebuild of it was running
+  // when the settings were saved), so each page gets a few short reloads before it must be right.
+  const visit = (path: string, ready: () => Locator) =>
+    expect(async () => {
+      await page.goto(path);
+      await expect(ready()).toBeVisible({ timeout: 1000 });
+    }, path).toPass({ timeout: 10_000 });
   for (const path of ["/", "/excom"]) {
-    await page.goto(path);
-    await expect(region(), path).toBeVisible();
+    await visit(path, region);
     await expect(region().getByTestId("president-message")).toBeVisible();
     await expect(region().getByRole("img")).toHaveCount(0);
   }
@@ -433,9 +440,8 @@ test("L4 the President's photo shows with the President's message only when the 
   await expect(page).toHaveURL(/\/admin\/excom\/[0-9a-f-]{36}\?saved=1$/);
   const officerPage = new URL(page.url()).pathname;
   for (const path of ["/", "/excom"]) {
-    await page.goto(path);
     const photo = region().getByRole("img", { name: ALT });
-    await expect(photo, path).toBeVisible();
+    await visit(path, () => photo);
     await expect.poll(() => photo.evaluate((img) => (img as HTMLImageElement).naturalWidth), { message: path }).toBeGreaterThan(0);
     await expect(region().getByTestId("president-message")).toBeVisible();
   }
@@ -449,14 +455,16 @@ test("L4 the President's photo shows with the President's message only when the 
   await submit(page, page.getByRole("button", { name: "Save changes" }));
   await expectNotice(page, "Saved");
   for (const path of ["/", "/excom"]) {
-    await page.goto(path);
-    await expect(region().getByTestId("president-message"), path).toBeVisible();
-    await expect(region().getByRole("img")).toHaveCount(0);
+    await expect(async () => {
+      await page.goto(path);
+      await expect(region().getByTestId("president-message")).toBeVisible({ timeout: 1000 });
+      await expect(region().getByRole("img")).toHaveCount(0, { timeout: 1000 });
+    }, path).toPass({ timeout: 10_000 });
   }
 
   // Clean up so later tests see the site as before: remove that officer, clear the message and consent.
   await page.goto(officerPage);
-  await page.getByText("Delete this officer").click();
+  await page.getByText("Delete this officer", { exact: true }).click();
   await submit(page, page.getByRole("button", { name: "Yes, delete this officer" }));
   await page.goto("/admin/settings");
   await page.getByRole("textbox", { name: /^President's message/ }).fill("");
