@@ -10,7 +10,7 @@ import type { FormLogger } from "./log";
 import type { FormsRuntime, PipelineDeps } from "./pipeline";
 
 const BEFORE = new Date("2026-12-02T05:30:00.000Z");
-const DURING = new Date("2026-12-13T11:00:00.000Z");
+const DURING = new Date("2026-12-13T10:20:00.000Z"); // 3:50 PM India time: before 4:00 PM, after the 3:45 PM start
 const IP = "203.0.113.9";
 const SALT = "test-salt-not-real";
 const GATE = "test-gate-secret-not-real";
@@ -20,7 +20,7 @@ const MEETING: FakeMeetingRow = {
   number: 100,
   title: "100th Milestone Meeting",
   theme: null,
-  starts_at: "2026-12-13T10:30:00.000Z",
+  starts_at: "2026-12-13T10:15:00.000Z", // 3:45 PM India time
   ends_at: "2026-12-13T12:30:00.000Z",
   status: "published",
   kind: "milestone",
@@ -128,6 +128,16 @@ describe("RSVP pipeline", () => {
     expect(CELEBRATION_MESSAGES.rsvpClosed).toBe("RSVPs for this meeting are now closed. You are still welcome to join us.");
     expect(store.state.rsvps).toHaveLength(0);
     expect(store.state.form_rate_limits).toHaveLength(0);
+  });
+
+  it("H4 RSVPs close at the meeting's own start, 3:45 PM India time: open at 3:44 PM, closed at 3:45 PM", async () => {
+    const open = setup({ now: new Date("2026-12-13T10:14:00.000Z") });
+    expect((await runRsvp(rsvp, open.deps, 100)).status).toBe("success");
+    expect(open.store.state.rsvps).toHaveLength(1);
+
+    const closed = setup({ now: new Date("2026-12-13T10:15:00.000Z") });
+    expect(await runRsvp(rsvp, closed.deps, 100)).toEqual({ status: "error", message: CELEBRATION_MESSAGES.rsvpClosed, fieldErrors: {} });
+    expect(closed.store.state.rsvps).toHaveLength(0);
   });
 
   it("an unknown meeting number is a server problem: generic message", async () => {

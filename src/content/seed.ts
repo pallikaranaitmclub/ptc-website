@@ -77,6 +77,7 @@ export const homeTestimonials: Testimonials = {
 };
 
 // The 100th Milestone Meeting. Date, time and page name are approved (2 Dec 2026).
+// On 7 Dec 2026 the club moved it to 3:45 PM to 6:00 PM India time.
 // Theme, agenda and chief guests are not announced yet, so they are placeholders.
 export const celebration: Celebration = {
   title: "100th Milestone Meeting",
@@ -87,8 +88,8 @@ export const celebration: Celebration = {
     isPendingConfirmation: false,
   },
   date: "2026-12-13",
-  startsAt: "2026-12-13T10:30:00.000Z",
-  endsAt: "2026-12-13T12:45:00.000Z",
+  startsAt: "2026-12-13T10:15:00.000Z",
+  endsAt: "2026-12-13T12:30:00.000Z",
   path: "/100",
   venueOverride: null,
   theme: { isPlaceholder: true, value: null },

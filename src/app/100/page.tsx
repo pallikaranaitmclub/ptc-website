@@ -4,6 +4,7 @@ import { CONTENT_TAGS, PUBLIC_CACHE_LIFE } from "@/lib/content/cache";
 import { CelebrationView, type CelebrationViewData } from "@/components/celebration/CelebrationView";
 import { CELEBRATION_IMAGE_ALT, celebrationEventJsonLd } from "@/lib/celebration/seo";
 import { countdownAt, phaseAt } from "@/lib/celebration/state";
+import { celebrationTimeLabels, venueAndTimeLine } from "@/lib/celebration/wording";
 import { getCelebration, getSiteSettings } from "@/lib/content";
 import { celebrationVenue } from "@/lib/content/celebration";
 import { getWishPage } from "@/lib/content/wishes";
@@ -21,7 +22,7 @@ export const ensureStatic = "navigation";
 
 const title = "100th Milestone Meeting";
 const description =
-  "Celebrate the 100th Milestone Meeting of Pallikaranai Toastmasters Club on Sunday, 13 December 2026, 4:00 PM to 6:00 PM, at Little Millennium Preschool, Pallikaranai, Chennai. RSVP and leave a wish.";
+  "Celebrate the 100th Milestone Meeting of Pallikaranai Toastmasters Club on Sunday, 13 December 2026, 3:45 PM to 6:00 PM, at Little Millennium Preschool, Pallikaranai, Chennai. RSVP and leave a wish.";
 
 export const metadata: Metadata = pageMetadata({ title, description, path: "/100", shareImage: { base: "/100", alt: CELEBRATION_IMAGE_ALT } });
 
@@ -34,21 +35,31 @@ async function loadCelebration(): Promise<CelebrationViewData> {
   const [celebration, settings, latest] = await Promise.all([getCelebration(), getSiteSettings(), getWishPage(1, 6)]);
   const start = Date.parse(celebration.startsAt);
   const { schedule, contact, club } = settings;
+  const venue = celebrationVenue(celebration, settings);
+  // the meeting's own times, never the weekly schedule
+  const times = celebrationTimeLabels(celebration);
   return {
     celebration,
     clubName: club.name,
     dateLabel: formatInIndia(celebration.startsAt, "date"),
-    // a no-break space keeps "4:00 PM" on one line
-    timeLabel: formatInIndia(celebration.startsAt, "time", celebration.endsAt).replace(/ (AM|PM)/g, "\u00a0$1"),
+    timeLabel: times.range,
+    endTimeLabel: times.end,
     charteredMonth: formatCalendarDate(club.charteredOn, "monthYear"),
     timeZoneLabel: schedule.timeZoneLabel,
-    venue: celebrationVenue(celebration, settings),
+    venue,
+    venueAndTime: venueAndTimeLine({
+      weekday: schedule.weekday,
+      venueName: venue.name,
+      arriveBy: schedule.arriveBy,
+      startsAt: celebration.startsAt,
+      endsAt: celebration.endsAt,
+    }),
     directionsUrl: directionsUrl(settings.venue),
     calendarHref: "/100/calendar",
     serverPhase: phaseAt(now, start, Date.parse(celebration.endsAt)),
     serverCountdown: countdownAt(now, start),
     wishes: latest?.wishes ?? null,
-    schedule: { weekday: schedule.weekday, startTime: schedule.startTime, endTime: schedule.endTime, arriveBy: schedule.arriveBy },
+    schedule: { weekday: schedule.weekday, startTime: schedule.startTime, endTime: schedule.endTime },
     contact: { name: contact.name, phoneDigits: contact.whatsappDigits },
     whatsappUrl: whatsappUrl(contact.whatsappDigits, `Hi, I have a question about the ${celebration.title}.`),
   };
