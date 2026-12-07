@@ -24,12 +24,16 @@ export default async function SettingsPage() {
       optional: k.optional,
       hasPublicSwitch: k.hasPublicSwitch,
       value: row && typeof row.value === "string" ? row.value : k.seed(siteSettings),
+      checked: row?.value === true,
       isPublic: row ? row.isPublic : true,
     };
   });
   return (
     <div className="space-y-6">
-      <PageHeading title="Settings" intro="The details every page of the website shows: when and where we meet, and who guests can contact. Changes show on the website as soon as you save." />
+      <PageHeading
+        title="Settings"
+        intro="The details every page of the website shows: when and where we meet, who guests can contact, and the President's message. Changes show on the website as soon as you save."
+      />
       <SettingsForm settings={settings} action={saveSettings} />
     </div>
   );

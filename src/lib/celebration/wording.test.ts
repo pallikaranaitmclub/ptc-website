@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { celebration as seed, siteSettings } from "@/content/seed";
-import { arriveByNote, celebrationTimeLabels, venueAndTimeLine } from "./wording";
+import { arriveByForMeeting, arriveByForSchedule, arriveByNote, celebrationTimeLabels, venueAndTimeLine } from "./wording";
 
 // The page keeps "3:45 PM" on one line with a no-break space; compare as plain text.
 const plain = (s: string | null) => s?.replace(/ /g, " ") ?? null;
@@ -66,5 +66,40 @@ describe("venueAndTimeLine (What to expect on /100)", () => {
   it("keeps the arrive-by sentence when the meeting starts later than it", () => {
     const line = plain(venueAndTimeLine({ weekday: "Sunday", venueName: VENUE, arriveBy: "3:45 PM", ...REGULAR }));
     expect(line).toBe(`At our usual Sunday venue, ${VENUE}, from 4:00 PM to 6:00 PM. Please arrive by 3:45 PM.`);
+  });
+});
+
+describe("arriveByForMeeting (the home Next meeting card): the arrive-by time only when it is before the start", () => {
+  it("is null when the meeting starts at the arrive-by time (the 100th Milestone Meeting, 3:45 PM)", () => {
+    expect(arriveByForMeeting("3:45 PM", MILESTONE.startsAt)).toBeNull();
+  });
+
+  it("is null when the arrive-by time is after the start, or empty", () => {
+    expect(arriveByForMeeting("4:00 PM", MILESTONE.startsAt)).toBeNull();
+    expect(arriveByForMeeting("  ", REGULAR.startsAt)).toBeNull();
+  });
+
+  it("is the time, kept on one line, when it is earlier than the start", () => {
+    expect(arriveByForMeeting("3:45 PM", REGULAR.startsAt)).toBe("3:45\u00a0PM");
+  });
+
+  it("is kept as written when it is not a clock time", () => {
+    expect(arriveByForMeeting("15 minutes early", REGULAR.startsAt)).toBe("15 minutes early");
+  });
+});
+
+describe("arriveByForSchedule (no meeting posted yet): compared with the weekly start time", () => {
+  it("is the time when it is earlier than the weekly start", () => {
+    expect(plain(arriveByForSchedule("3:45 PM", "4:00 PM"))).toBe("3:45 PM");
+  });
+
+  it("is null when it is not earlier than the weekly start", () => {
+    expect(arriveByForSchedule("4:00 PM", "4:00 PM")).toBeNull();
+    expect(arriveByForSchedule("", "4:00 PM")).toBeNull();
+  });
+
+  it("is kept when either time cannot be read", () => {
+    expect(arriveByForSchedule("15 minutes early", "4:00 PM")).toBe("15 minutes early");
+    expect(plain(arriveByForSchedule("3:45 PM", "after lunch"))).toBe("3:45 PM");
   });
 });

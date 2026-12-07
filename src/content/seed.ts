@@ -47,6 +47,8 @@ export const siteSettings: SiteSettings = {
     district: "https://district229.org/",
   },
   social: { facebook: null, instagram: null, linkedin: null, whatsappChannel: null, youtube: null },
+  // Set by an admin in Settings, with the President's consent. Never filled in here.
+  president: null,
 };
 
 export const meetings: Meeting[] = [

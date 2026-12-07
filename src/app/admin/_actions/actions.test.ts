@@ -3,6 +3,8 @@ import { IDLE } from "@/lib/admin/action-state";
 import { ADMIN_MESSAGES } from "@/lib/admin/messages";
 import type { AdminContext } from "@/lib/admin/auth";
 import { AdminError, type AdminData } from "@/lib/admin/types";
+import { settingField } from "@/lib/admin/validate";
+import { SETTING_KEYS } from "@/lib/content/settings";
 
 /**
  * A1 and A2: every admin Server Action checks on the server, for each call,
@@ -209,4 +211,35 @@ describe("photo kinds: every kind is refused without an admin session (K4)", () 
       expect(await media.savePhoto(IDLE, fd)).toEqual({ status: "error", message: ADMIN_MESSAGES.notAdmin, fieldErrors: {} });
     });
   }
+});
+
+describe("the President's message is saved only by an admin", () => {
+  const presidentForm = () => {
+    const fd = new FormData();
+    for (const k of SETTING_KEYS) if (!k.optional && k.kind !== "switch") fd.set(settingField(k.key), k.kind === "phone" ? "+91 90000 00055" : "Some text");
+    fd.set(settingField("president.message"), "Welcome to our club.");
+    fd.set(settingField("president.name"), "Test President");
+    fd.set(settingField("president.consent"), "on");
+    return fd;
+  };
+
+  it("refuses signed-out callers and non-admins without touching the data", async () => {
+    ctx.current = { state: "signed_out" };
+    expect(await settings.saveSettings(IDLE, presidentForm())).toEqual({ status: "error", message: ADMIN_MESSAGES.signedOut, fieldErrors: {} });
+    ctx.current = { state: "not_admin", user: { id: "00000000-0000-4000-8000-000000000009", email: "member@example.com" }, data: trapData() } as unknown as AdminContext;
+    expect(await settings.saveSettings(IDLE, presidentForm())).toEqual({ status: "error", message: ADMIN_MESSAGES.notAdmin, fieldErrors: {} });
+  });
+
+  it("an admin saves the message, the name and consent; consent decides whether they are public", async () => {
+    const saveSettings = vi.fn(async () => {});
+    ctx.current = { state: "admin", user: { id: "00000000-0000-4000-8000-00000000a001", email: "admin.test@example.com" }, data: { saveSettings } as unknown as AdminData };
+    const result = await settings.saveSettings(IDLE, presidentForm());
+    expect(result.status).toBe("ok");
+    const rows = (saveSettings.mock.calls[0] as unknown as [{ key: string; value: unknown; isPublic: boolean }[]])[0];
+    expect(rows.filter((r) => r.key.startsWith("president."))).toEqual([
+      { key: "president.message", value: "Welcome to our club.", isPublic: true },
+      { key: "president.name", value: "Test President", isPublic: true },
+      { key: "president.consent", value: true, isPublic: true },
+    ]);
+  });
 });

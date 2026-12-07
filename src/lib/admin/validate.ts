@@ -3,7 +3,7 @@
  * supabase/migrations/20261202090000_core_tables.sql so most mistakes are
  * explained before anything is sent. Messages are plain words.
  */
-import { SETTING_KEYS, TEXT_SETTING_MAX, cleanUrl, phoneDigitsOf } from "@/lib/content/settings";
+import { SETTING_KEYS, TEXT_SETTING_MAX, cleanUrl, normalizeMultiline, phoneDigitsOf } from "@/lib/content/settings";
 import { indiaToUtc } from "./times";
 import { OFFICER_ROLES } from "@/lib/content/officer-roles";
 import type { AgendaRow, AwardCategory, FaqInput, MeetingGuest, MeetingInput, MeetingKind, PersonInput, PersonKind, Setting, TestimonialInput } from "./types";
@@ -182,19 +182,26 @@ export const publicField = (key: string) => `p:${key}`;
 export function parseSettingsForm(fd: FormData): Parsed<Setting[]> {
   const errors: FieldErrors = {};
   const rows: Setting[] = [];
+  const isOn = (key: string) => fd.get(settingField(key)) === "on";
   for (const k of SETTING_KEYS) {
-    const value = str(fd, settingField(k.key));
     const field = settingField(k.key);
+    if (k.kind === "switch") {
+      rows.push({ key: k.key, value: isOn(k.key), isPublic: true });
+      continue;
+    }
+    const value = k.kind === "multiline" ? normalizeMultiline(str(fd, field)) : str(fd, field);
+    const max = k.maxLength ?? TEXT_SETTING_MAX;
     if (value === "") {
       if (!k.optional) errors[field] = `Enter the ${k.label.toLowerCase()}.`;
-    } else if (chars(value) > TEXT_SETTING_MAX) {
-      errors[field] = `Keep this to ${TEXT_SETTING_MAX} characters or fewer.`;
+    } else if (chars(value) > max) {
+      errors[field] = `Keep this to ${max} characters or fewer.`;
     } else if (k.kind === "phone" && !phoneDigitsOf(value)) {
       errors[field] = "Enter a phone number with the country code, for example +91 91599 81834.";
     } else if (k.kind === "url" && !cleanUrl(value)) {
       errors[field] = "Enter the full address, starting https://";
     }
-    rows.push({ key: k.key, value, isPublic: k.hasPublicSwitch ? fd.get(publicField(k.key)) === "on" : true });
+    const isPublic = k.hasPublicSwitch ? fd.get(publicField(k.key)) === "on" : k.publicWhen ? isOn(k.publicWhen) : true;
+    rows.push({ key: k.key, value, isPublic });
   }
   if (Object.keys(errors).length > 0) return { ok: false, fieldErrors: errors };
   return { ok: true, value: rows };

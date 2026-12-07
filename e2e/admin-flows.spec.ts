@@ -189,6 +189,73 @@ test("A7 changing the contact phone changes the WhatsApp links on public pages",
   await expect(page.getByText("Enter a phone number with the country code")).toBeVisible();
 });
 
+test("A7b the President's message shows on the home page and /excom only with a message, a name and consent; it can be cleared", async ({ page }) => {
+  const region = () => page.getByRole("region", { name: "A message from our President" });
+  const CONSENT = "The President agreed to this message, name and photo being on the website";
+  const MESSAGE = "Welcome to our club.\nCome as our guest this Sunday.\n<b>Not bold</b> <script>alert(1)</script>";
+  const NAME = "Test President Name";
+  const setting = (key: string) => store().site_settings.find((r) => r.key === key);
+  const publicHtml = async (path: string) => (await page.request.get(path)).text();
+
+  await signIn(page, FAKE_ADMIN);
+  for (const path of ["/", "/excom"]) {
+    await page.goto(path);
+    await expect(region()).toHaveCount(0);
+  }
+
+  // A message and a name without consent: saved, but private and not shown.
+  await page.goto("/admin/settings");
+  await page.getByRole("textbox", { name: /^President's message/ }).fill(MESSAGE);
+  await page.getByRole("textbox", { name: /^President's name/ }).fill(NAME);
+  await expect(page.getByRole("checkbox", { name: CONSENT })).not.toBeChecked();
+  await submit(page, page.getByRole("button", { name: "Save settings" }));
+  await expectNotice(page, "Saved");
+  expect(setting("president.message")).toMatchObject({ value: MESSAGE, is_public: false });
+  expect(setting("president.name")).toMatchObject({ value: NAME, is_public: false });
+  expect(setting("president.consent")).toMatchObject({ value: false });
+  for (const path of ["/", "/excom"]) expect(await publicHtml(path), path).not.toContain(NAME);
+
+  // With consent: shown on both pages as plain text, line breaks kept, at the top of /excom.
+  await page.getByRole("checkbox", { name: CONSENT }).check();
+  await submit(page, page.getByRole("button", { name: "Save settings" }));
+  await expectNotice(page, "Saved");
+  expect(setting("president.message")).toMatchObject({ is_public: true });
+  for (const path of ["/", "/excom"]) {
+    await page.goto(path);
+    await expect(region()).toBeVisible();
+    await expect(region()).toContainText(NAME);
+    await expect(region()).toContainText("President, Pallikaranai Toastmasters Club");
+    const shown = await region().getByTestId("president-message").innerText();
+    expect(shown).toBe(MESSAGE);
+    await expect(region().locator("b, script")).toHaveCount(0);
+  }
+  const top = await page.evaluate(() => {
+    const president = document.getElementById("president-title");
+    const firstTerm = document.querySelector("main h2:not(#president-title)");
+    return president && firstTerm ? president.compareDocumentPosition(firstTerm) & Node.DOCUMENT_POSITION_FOLLOWING : 0;
+  });
+  expect(top).toBeTruthy();
+
+  // Cleared: nothing at all, even with consent still on.
+  await page.goto("/admin/settings");
+  await expect(page.getByRole("textbox", { name: /^President's message/ })).toHaveValue(MESSAGE);
+  await page.getByRole("textbox", { name: /^President's message/ }).fill("");
+  await submit(page, page.getByRole("button", { name: "Save settings" }));
+  await expectNotice(page, "Saved");
+  expect(setting("president.message")).toMatchObject({ value: "" });
+  for (const path of ["/", "/excom"]) {
+    await page.goto(path);
+    await expect(region()).toHaveCount(0);
+  }
+
+  // Consent off again, so later tests see the site without the message.
+  await page.goto("/admin/settings");
+  await page.getByRole("textbox", { name: /^President's name/ }).fill("");
+  await page.getByRole("checkbox", { name: CONSENT }).uncheck();
+  await submit(page, page.getByRole("button", { name: "Save settings" }));
+  await expectNotice(page, "Saved");
+});
+
 test("A8 add an admin by email and remove one; the last admin cannot be removed", async ({ page }) => {
   await signIn(page, FAKE_ADMIN);
   await page.goto("/admin/team");

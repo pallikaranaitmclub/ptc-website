@@ -28,7 +28,7 @@ Supabase Postgres. Migrations live in `supabase/migrations` (forward only, appli
 
 ## Site settings keys
 
-The admin Settings screen writes these keys to `site_settings` (value is a JSON string). The public pages read them
+The admin Settings screen writes these keys to `site_settings` (value is a JSON string, or JSON `true`/`false` for a switch). The public pages read them
 through `public_settings()`; a missing or unusable value falls back to the built-in one in `src/content/seed.ts`. Keep
 the keys stable; the list lives in `src/lib/content/settings.ts`.
 
@@ -40,6 +40,8 @@ the keys stable; the list lives in `src/lib/content/settings.ts`.
 | contact.phone | their phone with country code; Call buttons, and WhatsApp unless contact.whatsapp is set | admin switch |
 | contact.whatsapp | optional separate WhatsApp number | always on |
 | social.facebook, social.instagram, social.linkedin, social.whatsapp_channel, social.youtube | optional https links shown in the footer | always on |
+| president.message, president.name | "A message from our President" on the home page and /excom: plain text up to 800 characters (line breaks kept) and the President's name up to 100 | on only while president.consent is on |
+| president.consent | switch: the President agreed to the message, name and photo being on the website. The section shows only with a message, a name and this on; otherwise nothing | always on |
 
 ## Meeting photos by kind
 

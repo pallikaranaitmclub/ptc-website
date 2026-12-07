@@ -2,6 +2,7 @@
  * Words about when the 100th Milestone Meeting runs. They come from the
  * meeting's own start and end, never from the weekly schedule, because this
  * meeting can keep its own hours (3:45 PM to 6:00 PM, club decision 7 Dec 2026).
+ * The home page's Next meeting card uses the same arrive-by rule.
  */
 import type { Celebration } from "@/lib/content/types";
 import { formatInIndia } from "@/lib/datetime";
@@ -28,21 +29,43 @@ function indiaMinuteOfDay(iso: string): number {
   return ((minutes % 1440) + 1440) % 1440;
 }
 
-/**
- * "Please arrive by 3:45 PM." only when that time is earlier than the
- * meeting's start. Null when it is not, or when no time is set. A time that
- * cannot be read as a clock time is kept as written.
- */
-export function arriveByNote(arriveBy: string, startsAt: string): string | null {
+/** The arrive-by label when it is earlier than a start (minutes after midnight); kept as written when it is not a clock time. */
+function earlierThan(arriveBy: string, start: number | null): string | null {
   const label = arriveBy.trim();
   if (!label) return null;
   let arrive: number;
   try {
     arrive = parseClockTime(label);
   } catch {
-    return `Please arrive by ${label}.`;
+    return label;
   }
-  return arrive < indiaMinuteOfDay(startsAt) ? `Please arrive by ${keepTogether(label)}.` : null;
+  return start === null || arrive < start ? keepTogether(label) : null;
+}
+
+/**
+ * The arrive-by time for one meeting, only when it is earlier than that
+ * meeting's own start. Null when it is not, or when no time is set. A time
+ * that cannot be read as a clock time is kept as written.
+ */
+export function arriveByForMeeting(arriveBy: string, startsAt: string): string | null {
+  return earlierThan(arriveBy, indiaMinuteOfDay(startsAt));
+}
+
+/** The same rule against the weekly start time ("4:00 PM"), for when no meeting is posted. */
+export function arriveByForSchedule(arriveBy: string, startTime: string): string | null {
+  let start: number | null;
+  try {
+    start = parseClockTime(startTime.trim());
+  } catch {
+    start = null;
+  }
+  return earlierThan(arriveBy, start);
+}
+
+/** "Please arrive by 3:45 PM." only when that time is earlier than the meeting's start (see arriveByForMeeting). */
+export function arriveByNote(arriveBy: string, startsAt: string): string | null {
+  const label = arriveByForMeeting(arriveBy, startsAt);
+  return label ? `Please arrive by ${label}.` : null;
 }
 
 /** The venue and time line of "What to expect" on /100. */

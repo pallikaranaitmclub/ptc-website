@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { MailMessage, MailTransport } from "../mail";
 import { indiaDate } from "../visit-dates";
@@ -290,10 +290,13 @@ export class FakeStore {
     this.persist();
   }
 
+  /** Written to a temporary file and renamed over the old one, so a test reading the file never sees half of it. */
   persist(): void {
     if (!this.file) return;
     mkdirSync(dirname(this.file), { recursive: true });
-    writeFileSync(this.file, JSON.stringify(this.state, null, 2));
+    const tmp = `${this.file}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify(this.state, null, 2));
+    renameSync(tmp, this.file);
   }
 }
 

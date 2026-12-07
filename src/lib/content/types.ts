@@ -70,7 +70,12 @@ export type SiteSettings = {
     whatsappChannel: string | null;
     youtube: string | null;
   };
+  /** "A message from our President": only with a message, a name and the President's consent (admin Settings); else null. */
+  president: PresidentMessage | null;
 };
+
+/** Plain text; the message keeps its line breaks. */
+export type PresidentMessage = { message: string; name: string };
 
 export type Testimonial = {
   name: string;

@@ -34,6 +34,9 @@ async function loadPage(page: number): Promise<MeetingsPage & { celebrationNumbe
   return { ...meetingsPage(meetings, serverNow(), page), celebrationNumber: celebration.meeting.number };
 }
 
+/** District 229's own events page, opened in the same tab. */
+const DISTRICT_EVENTS_URL = "https://district229.org/events";
+
 const pageHref = (page: number) => (page <= 1 ? "/meetings#past-title" : `/meetings?page=${page}#past-title`);
 
 export default async function MeetingsPage({ searchParams }: PageProps<"/meetings">) {
@@ -69,6 +72,13 @@ export default async function MeetingsPage({ searchParams }: PageProps<"/meeting
             ))}
           </ul>
         )}
+        <p className="mt-8">
+          Toastmasters events across our district are listed by District 229:{" "}
+          <a href={DISTRICT_EVENTS_URL} className={linkClass}>
+            District 229 events
+          </a>
+          .
+        </p>
       </Section>
 
       <Section labelledBy="past-title" tone="fair">

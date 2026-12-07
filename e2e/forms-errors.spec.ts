@@ -2,6 +2,7 @@ import { expect, test, type Locator } from "@playwright/test";
 import { CELEBRATION_MESSAGES } from "../src/lib/forms/celebration-fields";
 import { MESSAGES } from "../src/lib/forms/fields";
 import { BEFORE_PORT, T_BEFORE } from "./celebration-seed";
+import { pinBrowserClock } from "./forms-helpers";
 
 /**
  * Round 1, fix 13: on every public form, a field's error message goes away as
@@ -20,6 +21,8 @@ async function expectOnlyThatErrorClears(form: Locator, edit: () => Promise<void
 test.describe("errors clear when the field is edited", () => {
   test.beforeEach(async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
+    // /visit and /100 work out dates in the browser; pin its clock to the servers' clock.
+    await pinBrowserClock(page, T_BEFORE);
   });
 
   test("visit form", async ({ page }) => {
@@ -45,7 +48,6 @@ test.describe("errors clear when the field is edited", () => {
   });
 
   test("RSVP form", async ({ page }) => {
-    await page.clock.setFixedTime(new Date(T_BEFORE));
     await page.goto(`http://localhost:${BEFORE_PORT}/100`);
     const form = page.getByRole("form", { name: "RSVP" });
     await form.getByRole("button", { name: "Send my RSVP" }).click();

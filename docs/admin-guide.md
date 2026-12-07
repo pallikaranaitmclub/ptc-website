@@ -43,7 +43,7 @@ A short guide to the club website's admin pages. Screenshots will be added later
 3. Phone and email stay private unless their switch is on. Tap **Save changes**.
 
 ## Change contact details
-1. Open **Settings**. Change the meeting day and time, the venue, or the contact person and phone.
+1. Open **Settings**. Change the meeting day and time, the venue, the contact person and phone, or the **President's message** (it shows only with the President's name and their consent switch on).
 2. Write phone numbers with the country code, for example +91 90000 00000.
 3. Tap **Save settings**. Every page, including the WhatsApp buttons, uses the new details at once.
 

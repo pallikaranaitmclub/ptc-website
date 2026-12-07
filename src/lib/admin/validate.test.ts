@@ -115,7 +115,7 @@ describe("parsePersonForm (A6)", () => {
 describe("parseSettingsForm (A7)", () => {
   const filled = () => {
     const values: Record<string, string> = {};
-    for (const k of SETTING_KEYS) if (!k.optional) values[settingField(k.key)] = k.kind === "phone" ? "+91 90000 00055" : "Some text";
+    for (const k of SETTING_KEYS) if (!k.optional && k.kind !== "switch") values[settingField(k.key)] = k.kind === "phone" ? "+91 90000 00055" : "Some text";
     return values;
   };
   it("saves every key, public except the contact phone when its switch is off", () => {
@@ -132,6 +132,54 @@ describe("parseSettingsForm (A7)", () => {
   it("refuses a phone without digits and a link that is not https", () => {
     const r = parseSettingsForm(form({ ...filled(), [settingField("contact.phone")]: "call me", [settingField("social.facebook")]: "http://example.com" }));
     expect(!r.ok && Object.keys(r.fieldErrors).sort()).toEqual([settingField("contact.phone"), settingField("social.facebook")].sort());
+  });
+});
+
+describe("parseSettingsForm: the President's message (president.*)", () => {
+  const filled = () => {
+    const values: Record<string, string> = {};
+    for (const k of SETTING_KEYS) if (!k.optional && k.kind !== "switch") values[settingField(k.key)] = k.kind === "phone" ? "+91 90000 00055" : "Some text";
+    return values;
+  };
+  const row = (r: ReturnType<typeof parseSettingsForm>, key: string) => (r.ok ? r.value.find((x) => x.key === key) : undefined);
+  const MESSAGE = "First line.\r\nSecond line.\r\n\r\nA new paragraph.";
+
+  it("keeps the message's line breaks, and the message and name stay private until the consent switch is on", () => {
+    const off = parseSettingsForm(form({ ...filled(), [settingField("president.message")]: MESSAGE, [settingField("president.name")]: "Test President" }));
+    expect(off.ok).toBe(true);
+    expect(row(off, "president.message")).toEqual({ key: "president.message", value: "First line.\nSecond line.\n\nA new paragraph.", isPublic: false });
+    expect(row(off, "president.name")).toEqual({ key: "president.name", value: "Test President", isPublic: false });
+    expect(row(off, "president.consent")).toEqual({ key: "president.consent", value: false, isPublic: true });
+
+    const on = parseSettingsForm(
+      form({ ...filled(), [settingField("president.message")]: MESSAGE, [settingField("president.name")]: "Test President", [settingField("president.consent")]: "on" }),
+    );
+    expect(row(on, "president.message")?.isPublic).toBe(true);
+    expect(row(on, "president.name")?.isPublic).toBe(true);
+    expect(row(on, "president.consent")).toEqual({ key: "president.consent", value: true, isPublic: true });
+  });
+
+  it("can be cleared: an empty message and name are saved as empty", () => {
+    const r = parseSettingsForm(form({ ...filled(), [settingField("president.consent")]: "on" }));
+    expect(r.ok).toBe(true);
+    expect(row(r, "president.message")?.value).toBe("");
+    expect(row(r, "president.name")?.value).toBe("");
+  });
+
+  it("allows 800 characters in the message and 100 in the name, and no more", () => {
+    const ok = parseSettingsForm(form({ ...filled(), [settingField("president.message")]: "m".repeat(800), [settingField("president.name")]: "n".repeat(100) }));
+    expect(ok.ok).toBe(true);
+    const long = parseSettingsForm(form({ ...filled(), [settingField("president.message")]: "m".repeat(801), [settingField("president.name")]: "n".repeat(101) }));
+    expect(!long.ok && long.fieldErrors).toEqual({
+      [settingField("president.message")]: "Keep this to 800 characters or fewer.",
+      [settingField("president.name")]: "Keep this to 100 characters or fewer.",
+    });
+  });
+
+  it("labels the consent switch with the agreed words", () => {
+    expect(SETTING_KEYS.find((k) => k.key === "president.consent")?.label).toBe(
+      "The President agreed to this message, name and photo being on the website",
+    );
   });
 });
 

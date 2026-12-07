@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { cacheLife, cacheTag } from "next/cache";
+import Link from "next/link";
 import { PageHero } from "@/components/club/PageHero";
 import { VisitInvite } from "@/components/club/VisitInvite";
 import { h2Class, linkClass } from "@/components/club/styles";
@@ -12,6 +13,9 @@ import { faqPageJsonLd, jsonLdScript } from "@/lib/jsonld";
 import { pageMetadata } from "@/lib/page-metadata";
 
 const title = "New to Toastmasters?";
+// Toastmasters International's own pages, opened in the same tab.
+const PATHWAYS_URL = "https://www.toastmasters.org/education/pathways";
+const VIDEO_LIBRARY_URL = "https://www.toastmasters.org/resources/video-library";
 const description =
   "Questions people ask before their first visit to Pallikaranai Toastmasters Club in Chennai: what happens at a meeting, and when and where we meet.";
 
@@ -70,6 +74,26 @@ export default async function NewToToastmastersPage() {
           </a>
           .
         </p>
+        <h3 id="learn-more-title" className="mt-10 text-h3 font-semibold text-loyal-blue md:text-h3-lg">
+          Learn more before your visit
+        </h3>
+        <ul aria-labelledby="learn-more-title" className="mt-4 space-y-1">
+          <li>
+            <Link href="/table-topics" className={`${linkClass} inline-flex min-h-11 items-center`}>
+              Try a practice Table Topic
+            </Link>
+          </li>
+          <li>
+            <a href={PATHWAYS_URL} className={`${linkClass} inline-flex min-h-11 items-center`}>
+              About Pathways
+            </a>
+          </li>
+          <li>
+            <a href={VIDEO_LIBRARY_URL} className={`${linkClass} inline-flex min-h-11 items-center`}>
+              Toastmasters video library
+            </a>
+          </li>
+        </ul>
       </Section>
 
       <VisitInvite settings={settings} />

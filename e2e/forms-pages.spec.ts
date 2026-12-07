@@ -1,6 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { FOOTER_STATEMENT_1, FOOTER_STATEMENT_2 } from "../src/content/brand";
+import { T_BEFORE } from "./celebration-seed";
+import { pinBrowserClock } from "./forms-helpers";
 
 const SITE = "http://localhost:3000";
 const PAGES = ["/visit", "/contact", "/privacy"] as const;
@@ -8,6 +10,8 @@ const PAGES = ["/visit", "/contact", "/privacy"] as const;
 for (const path of PAGES) {
   test(`F10 ${path} has no horizontal scroll at 375px and shows both footer statements`, async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
+    // /visit lists the coming Sundays from the browser's clock; pin it to the servers' clock.
+    await pinBrowserClock(page, T_BEFORE);
     const response = await page.goto(path);
     expect(response?.status()).toBe(200);
     const { scrollWidth, viewport } = await page.evaluate(() => ({

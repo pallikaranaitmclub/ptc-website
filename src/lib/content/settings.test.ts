@@ -94,3 +94,31 @@ describe("phoneDigitsOf", () => {
     expect(phoneDigitsOf("")).toBeNull();
   });
 });
+
+describe("settingsFromRows: the President's message", () => {
+  const rows = (over: Record<string, unknown> = {}) =>
+    Object.entries({ "president.message": "Welcome.\nSee you on Sunday.", "president.name": "Test President", "president.consent": true, ...over }).map(
+      ([key, value]) => ({ key, value }),
+    );
+
+  it("is shown when the message, the name and consent are all there, with line breaks kept", () => {
+    expect(settingsFromRows(rows(), siteSettings).president).toEqual({ message: "Welcome.\nSee you on Sunday.", name: "Test President" });
+  });
+
+  it("is hidden without consent, a message or a name", () => {
+    for (const over of [{ "president.consent": false }, { "president.consent": "true" }, { "president.message": "" }, { "president.message": "   " }, { "president.name": "" }]) {
+      expect(settingsFromRows(rows(over), siteSettings).president, JSON.stringify(over)).toBeNull();
+    }
+    // A row the door did not return (it is private while consent is off) counts as missing.
+    expect(settingsFromRows(rows().filter((r) => r.key !== "president.message"), siteSettings).president).toBeNull();
+  });
+
+  it("is hidden when the stored text is longer than the form allows", () => {
+    expect(settingsFromRows(rows({ "president.message": "m".repeat(801) }), siteSettings).president).toBeNull();
+    expect(settingsFromRows(rows({ "president.name": "n".repeat(101) }), siteSettings).president).toBeNull();
+  });
+
+  it("is never in the built-in seed (no invented message)", () => {
+    expect(siteSettings.president).toBeNull();
+  });
+});

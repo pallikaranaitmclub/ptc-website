@@ -149,6 +149,7 @@ test.describe("/100 before the meeting", () => {
   });
 
   test("H9 no horizontal scroll at 375px and both footer statements", async ({ page }) => {
+    await pinBrowserClock(page, T_BEFORE);
     await page.goto(`${BEFORE}/100`);
     const { scrollWidth, viewport } = await page.evaluate(() => ({ scrollWidth: document.documentElement.scrollWidth, viewport: window.innerWidth }));
     expect(scrollWidth).toBeLessThanOrEqual(viewport);
@@ -334,6 +335,7 @@ test.describe("/100 metadata (H10)", () => {
   const SITE = "http://localhost:3000";
 
   test("title, description, canonical, celebration share image and Event JSON-LD", async ({ page, request }) => {
+    await pinBrowserClock(page, T_BEFORE);
     await page.goto(`${BEFORE}/100`);
     const meta = (sel: string) => page.locator(sel).first().getAttribute("content");
     expect(await page.title()).toContain("100th Milestone Meeting");
@@ -374,6 +376,7 @@ test.describe("/100 metadata (H10)", () => {
 
   test("home and the main menu link to working /100 and /guestbook pages", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
+    await pinBrowserClock(page, T_BEFORE);
     await page.goto("/");
     await page.getByRole("main").locator('a[href="/100"]').first().click();
     await expect(page).toHaveURL(/\/100$/);

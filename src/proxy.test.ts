@@ -110,3 +110,19 @@ describe("R3 meeting and album numbers in the address are never decoded", () => 
     },
   );
 });
+
+describe("/table-topics/<n>: only the practice topics 1 to 50 exist", () => {
+  const rewrite = (res: Response) => res.headers.get("x-middleware-rewrite") ?? "";
+
+  it.each(["/table-topics/0", "/table-topics/51", "/table-topics/05", "/table-topics/abc", "/table-topics/%35"])("%s gets the 404 rewrite", async (path) => {
+    const res = await proxy(new NextRequest(`http://localhost:3000${path}`));
+    expect(rewrite(res)).toContain("/_not-found-meeting");
+  });
+
+  it.each(["/table-topics/1", "/table-topics/50"])("%s goes on to the page", async (path) => {
+    const res = await proxy(new NextRequest(`http://localhost:3000${path}`));
+    expect(rewrite(res)).toBe("");
+    expect(res.headers.get("x-middleware-next")).toBe("1");
+    expect(res.headers.get("X-Robots-Tag")).toBeNull();
+  });
+});

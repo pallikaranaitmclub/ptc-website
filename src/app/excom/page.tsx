@@ -3,6 +3,7 @@ import { cacheLife, cacheTag } from "next/cache";
 import Image from "next/image";
 import Link from "next/link";
 import { PageHero } from "@/components/club/PageHero";
+import { PresidentMessage } from "@/components/club/PresidentMessage";
 import { VisitInvite } from "@/components/club/VisitInvite";
 import { cardClass, emptyClass, h2Class, linkClass } from "@/components/club/styles";
 import { Section } from "@/components/ui/Section";
@@ -32,6 +33,8 @@ export default async function ExcomPage() {
       <PageHero id="excom-title" eyebrow={terms[0] ? `Term ${terms[0].termLabel}` : "Club leadership"} title="Our ExCom">
         <p>The Executive Committee are members who give their time to run the club, welcome guests and help every member grow.</p>
       </PageHero>
+
+      <PresidentMessage settings={settings} />
 
       {terms.length === 0 ? (
         <Section labelledBy="officers-title">

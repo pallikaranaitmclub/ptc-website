@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { pageMetadata } from "@/lib/page-metadata";
 import { cacheLife } from "next/cache";
 import { FormNotAvailable } from "@/components/forms/FormNotAvailable";
@@ -8,6 +9,7 @@ import { Container, Section } from "@/components/ui/Section";
 import { getSiteSettings } from "@/lib/content";
 import { upcomingSundays } from "@/lib/forms/visit-dates";
 import { directionsUrl, fullAddress, whatsappUrl } from "@/lib/links";
+import { serverNow } from "@/lib/test-clock";
 import { registerGuest } from "./actions";
 
 // The page is prerendered; only the form submission runs per request.
@@ -23,7 +25,7 @@ export const metadata: Metadata = pageMetadata({ title, description, path: "/vis
 async function visitDates(startTime: string): Promise<string[]> {
   "use cache";
   cacheLife("hours");
-  return upcomingSundays(new Date(), startTime);
+  return upcomingSundays(serverNow(), startTime);
 }
 
 export default async function VisitPage() {
@@ -83,6 +85,13 @@ export default async function VisitPage() {
                 </li>
               ))}
             </ul>
+            <p className="mt-6">
+              Curious what speaking on the spot feels like?{" "}
+              <Link href="/table-topics" className="font-semibold text-loyal-blue underline underline-offset-4 hover:no-underline">
+                Try a practice Table Topic
+              </Link>
+              .
+            </p>
           </div>
           <div>
             <h2 className="text-h2 font-semibold text-loyal-blue md:text-h2-lg">Where we meet</h2>
