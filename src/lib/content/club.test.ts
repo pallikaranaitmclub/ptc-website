@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFormsBackend, FakeStore, type FakeState } from "@/lib/forms/backend/fake";
 import type { PublicReader } from "@/lib/forms/reader";
-import type { Meeting, Milestone } from "./types";
+import type { Meeting, Milestone, Officer, OfficerTerm } from "./types";
 import { meetingBadge } from "./club";
 
 /**
@@ -25,6 +25,7 @@ import {
   neighbours,
   parseAwardType,
   parsePage,
+  presidentPortrait,
   roleRank,
 } from "./club";
 import { getHomeTestimonials } from "./index";
@@ -166,6 +167,7 @@ describe("ExCom order (P7)", () => {
       photo_path: null,
       phone: null,
       email: null,
+      note: role === "Secretary" ? "Taught me to keep notes.\nAnd to listen." : null,
     });
     const terms = excomTerms([
       row("2025-26", "President", 0),
@@ -189,6 +191,51 @@ describe("ExCom order (P7)", () => {
       "Sergeant at Arms",
       "Immediate Past President",
     ]);
+    expect(terms[0].officers.find((o) => o.role === "Secretary")?.note).toBe("Taught me to keep notes.\nAnd to listen.");
+    expect(terms[0].officers.find((o) => o.role === "Treasurer")?.note).toBeNull();
+  });
+});
+
+describe("presidentPortrait: the President's photo from the newest term (L4)", () => {
+  const CLUB = "Pallikaranai Toastmasters Club";
+  const officer = (over: Partial<Officer>): Officer => ({
+    role: "President",
+    name: "President Test",
+    photoPath: "public-media/people/president.jpg",
+    phone: null,
+    email: null,
+    sortOrder: 0,
+    note: null,
+    ...over,
+  });
+  const term = (termLabel: string, officers: Officer[]): OfficerTerm => ({ termLabel, officers });
+
+  it("is the photo of the person who holds President in the newest term, with alt text naming them", () => {
+    const terms = [
+      term("2026-27", [officer({}), officer({ role: "Secretary", name: "Secretary Test", photoPath: "public-media/people/sec.jpg" })]),
+      term("2025-26", [officer({ name: "Older President Test", photoPath: "public-media/people/old.jpg" })]),
+    ];
+    expect(presidentPortrait(terms, CLUB)).toEqual({
+      photoPath: "public-media/people/president.jpg",
+      alt: "President Test, President of Pallikaranai Toastmasters Club",
+    });
+  });
+
+  it("is nothing when the President has no public photo (the door sends no path without photo consent)", () => {
+    expect(presidentPortrait([term("2026-27", [officer({ photoPath: null })])], CLUB)).toBeNull();
+  });
+
+  it("is never an older term's President, nor another officer's photo", () => {
+    const terms = [
+      term("2026-27", [officer({ role: "Secretary", name: "Secretary Test", photoPath: "public-media/people/sec.jpg" })]),
+      term("2025-26", [officer({ name: "Older President Test", photoPath: "public-media/people/old.jpg" })]),
+    ];
+    expect(presidentPortrait(terms, CLUB)).toBeNull();
+    expect(presidentPortrait([], CLUB)).toBeNull();
+  });
+
+  it("never uses a private file", () => {
+    expect(presidentPortrait([term("2026-27", [officer({ photoPath: "private-media/people/p.jpg" })])], CLUB)).toBeNull();
   });
 });
 
@@ -235,8 +282,12 @@ function fakeState(): Partial<FakeState> {
       { id: id(21), person_id: HIDDEN, meeting_id: M.past, category: "meeting_award", title: "Best Evaluator", awarded_on: "2026-11-01", published: true },
     ],
     officer_terms: [
-      { id: id(30), person_id: PUB, role: "President", term_label: "2026-27", starts_on: null, ends_on: null, sort_order: 0 },
-      { id: id(31), person_id: HIDDEN, role: "Secretary", term_label: "2026-27", starts_on: null, ends_on: null, sort_order: 1 },
+      { id: id(30), person_id: PUB, role: "President", term_label: "2026-27", starts_on: null, ends_on: null, sort_order: 0, note: "Leading taught me patience.\nThank you." },
+      { id: id(31), person_id: HIDDEN, role: "Secretary", term_label: "2026-27", starts_on: null, ends_on: null, sort_order: 1, note: "Hidden officer note" },
+    ],
+    meeting_guests: [
+      { meeting_id: M.past, person_id: PUB, role_label: "Club Mentor", sort_order: 0, message: "Well done, PTC!\nOn to the next 100." },
+      { meeting_id: M.past, person_id: HIDDEN, role_label: "District Director", sort_order: 1, message: "Hidden leader message" },
     ],
     testimonials: [
       { id: id(40), person_id: PUB, quote: "Shown quote", consent: true, published: true, sort_order: 0 },
@@ -259,8 +310,29 @@ describe("W2 consent through the read doors", () => {
   it("excom: hidden people never appear; phone shows only with its switch, email and photo stay hidden", async () => {
     const [term] = await getExcom();
     expect(term.officers).toEqual([
-      { role: "President", name: "Shown Person Test", photoPath: null, phone: "+91 90000 00051", email: null, sortOrder: 0 },
+      { role: "President", name: "Shown Person Test", photoPath: null, phone: "+91 90000 00051", email: null, sortOrder: 0, note: "Leading taught me patience.\nThank you." },
     ]);
+    expect(JSON.stringify(term)).not.toContain("Hidden officer note");
+  });
+
+  it("President's photo: only when the President's person agreed to be shown and to their photo (L4)", async () => {
+    const CLUB = "Pallikaranai Toastmasters Club";
+    // photo consent off: the door sends no photo, so there is none
+    expect(presidentPortrait(await getExcom(), CLUB)).toBeNull();
+    const state = fakeState();
+    state.people![0].consent_photo = true;
+    reader.current = new FakeFormsBackend({ store: new FakeStore(null, state), gateSecret: "x" });
+    expect(presidentPortrait(await getExcom(), CLUB)).toEqual({ photoPath: "public-media/people/shown.jpg", alt: `Shown Person Test, President of ${CLUB}` });
+    // the person switched off: no photo (and no officer at all)
+    state.people![0].consent_profile = false;
+    reader.current = new FakeFormsBackend({ store: new FakeStore(null, state), gateSecret: "x" });
+    expect(presidentPortrait(await getExcom(), CLUB)).toBeNull();
+  });
+
+  it("recap: the leaders' messages of the meeting, only from people who agreed to be shown (L3)", async () => {
+    const detail = await getMeetingDetail(90);
+    expect(detail?.leaderMessages).toEqual([{ name: "Shown Person Test", role: "Club Mentor", message: "Well done, PTC!\nOn to the next 100.", photoPath: null }]);
+    expect(JSON.stringify(detail)).not.toContain("Hidden");
   });
 
   it("testimonials: a hidden person's quote never appears", async () => {
@@ -290,6 +362,7 @@ describe("with no backend", () => {
     expect(await getAwards()).toEqual([]);
     expect(await getExcom()).toEqual([]);
     expect((await getMeetingDetail(104))?.number).toBe(104);
+    expect((await getMeetingDetail(104))?.leaderMessages).toEqual([]);
     expect(await getMeetingDetail(103)).toBeNull();
     expect((await getMilestones()).length).toBe(4);
   });

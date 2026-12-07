@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { FormPanel, type FormFrame } from "@/components/forms/FormPanel";
 import { RsvpForm, type RsvpFormProps } from "@/components/forms/RsvpForm";
 import { FormNotAvailable } from "@/components/forms/FormNotAvailable";
+import { LeaderMessages } from "@/components/club/LeaderMessages";
 import { WishList } from "@/components/guestbook/WishList";
 import { buttonClasses, ButtonLink, ChatIcon } from "@/components/ui/Button";
 import { Container, Eyebrow, Section } from "@/components/ui/Section";
@@ -259,6 +260,8 @@ function BeforeSections({ data, rsvp }: Props) {
         </div>
       </Section>
 
+      <LeaderMessages messages={c.leaderMessages} />
+
       <Section id="rsvp" labelledBy="rsvp-title">
         <div className="mx-auto max-w-2xl">
           {rsvp.siteKey ? (
@@ -359,6 +362,8 @@ function AfterSections({ data }: { data: CelebrationViewData }) {
           </figcaption>
         </figure>
       </Section>
+
+      <LeaderMessages messages={data.celebration.leaderMessages} tone="fair" />
 
       <Section id="wishes" labelledBy="latest-wishes-title" tone="fair">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">

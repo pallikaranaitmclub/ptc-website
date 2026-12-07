@@ -9,9 +9,9 @@ Supabase Postgres. Migrations live in `supabase/migrations` (forward only, appli
 | site_settings | key, value (jsonb), is_public | admins; public rows via `public_settings()` |
 | people | members, alumni, guests of honour, with four consent flags (all off by default) | admins; masked via read doors |
 | admin_users | who is an admin (`user_id` = Supabase Auth user) | admins |
-| officer_terms | ExCom roles per term, e.g. `2026-27` | admins; `public_excom()` |
+| officer_terms | ExCom roles per term, e.g. `2026-27`, with an optional `note` (up to 400 characters) | admins; `public_excom()` |
 | meetings | number, title, theme, times, draft/published, kind, agenda, recap | admins; read doors |
-| meeting_guests | chief guests for a meeting | admins; `public_celebration()` |
+| meeting_guests | chief guests and leaders of a meeting, with an optional `message` (up to 1000 characters) | admins; `public_celebration()`, `public_meeting()` |
 | awards | meeting, contest and Pathways awards | admins; `public_awards()` |
 | photos | storage path, caption, alt text, consent_confirmed, published, kind (poster, group, winner or moment; default moment) | admins; `public_photos()`, the poster via `public_meetings()` and `public_meeting()` |
 | milestones | club history timeline | admins; `public_milestones()` |
@@ -41,11 +41,20 @@ the keys stable; the list lives in `src/lib/content/settings.ts`.
 | contact.whatsapp | optional separate WhatsApp number | always on |
 | social.facebook, social.instagram, social.linkedin, social.whatsapp_channel, social.youtube | optional https links shown in the footer | always on |
 | president.message, president.name | "A message from our President" on the home page and /excom: plain text up to 800 characters (line breaks kept) and the President's name up to 100 | on only while president.consent is on |
-| president.consent | switch: the President agreed to the message, name and photo being on the website. The section shows only with a message, a name and this on; otherwise nothing | always on |
+| president.consent | switch: the President agreed to the message, name and photo being on the website. The section shows only with a message, a name and this on; otherwise nothing. No photo is stored in settings: the photo is the one of the person who holds `President` in the newest term `public_excom()` returns (so only with their `consent_profile` and `consent_photo`); without one the message shows alone, alt text "<name>, President of Pallikaranai Toastmasters Club" | always on |
 
 ## Meeting photos by kind
 
 Migration `20261203090000_photo_kinds.sql` adds `photos.kind`: `poster`, `group`, `winner` or `moment` (check `photos_kind_check`; rows saved before it are moments). At most one published poster per meeting (unique index `photos_one_published_poster` on `meeting_id` where `kind = 'poster'` and `published`): a second one is refused with `23505`, so the admin app asks the admin to unpublish the first poster before publishing a new one, and extra posters stay private. The migration drops and creates `public_photos`, `public_meetings` and `public_meeting` (their return types changed) with the same rights as before.
+
+## Leaders' messages and officer notes
+
+Migration `20261207090000_leader_messages.sql` (club decisions of 7 Dec 2026) adds two plain-text columns:
+
+- `meeting_guests.message`: a short message from a chief guest or leader of the meeting (District Director, Program Quality Director, club mentors, chief guests), at most 1000 characters (check `meeting_guests_message_length`). A leader is a `people` row, usually of kind `guest_of_honour`.
+- `officer_terms.note`: a few lines from the officer on what the role taught them, at most 400 characters (check `officer_terms_note_length`).
+
+Consent stays on the person: a message or note is returned only with the rest of its person, so only while `consent_profile` is on, and the photo only with `consent_photo`. A message or note that is empty or only spaces, tabs or line breaks comes back as null. `public_celebration()` (jsonb, replaced in place) and `public_meeting(p_number)` both build their chief guests with `private.meeting_guests_json(meeting_id)` (SECURITY INVOKER, no API rights), so the masking is the same in both. The migration drops and creates `public_meeting` and `public_excom` (their return types changed) with the same rights as before. The admin app saves messages on the meeting screen (`setMeetingGuests`) and notes on the ExCom form; the public pages show them on `/100` ("Messages from our leaders", before the meeting and in its recap), the meeting's page and `/excom`.
 
 ## Storage
 
@@ -76,9 +85,9 @@ Visitors (role `anon`) have no rights on any table. Everything they see or send 
 |---|---|---|
 | public_settings() | anon, authenticated | public settings |
 | public_people() | anon, authenticated | public people, masked |
-| public_excom() | anon, authenticated | officer terms of public people, all terms, newest first |
+| public_excom() | anon, authenticated | officer terms of public people, all terms, newest first, with each officer's `note` |
 | public_meetings() | anon, authenticated | published meetings (no agenda), with `poster_path` and `poster_alt_text` |
-| public_meeting(p_number) | anon, authenticated | one published meeting with agenda, recap, `poster_path` and `poster_alt_text` |
+| public_meeting(p_number) | anon, authenticated | one published meeting with agenda, recap, `poster_path`, `poster_alt_text` and `chief_guests` (jsonb, as in `public_celebration()`) |
 | public_awards() | anon, authenticated | published awards of public people |
 | public_photos(p_meeting_number) | anon, authenticated | public photos with their `kind`, all or for one meeting (null = all) |
 | public_milestones() | anon, authenticated | published milestones |
@@ -86,7 +95,7 @@ Visitors (role `anon`) have no rights on any table. Everything they see or send 
 | public_newsletters() | anon, authenticated | published issues |
 | public_faqs() | anon, authenticated | published FAQs |
 | public_guestbook(p_limit, p_offset) | anon, authenticated | approved wishes, newest first, limit 1 to 100 |
-| public_celebration() | anon, authenticated | jsonb: next (or latest) published milestone meeting, agenda, public chief guests |
+| public_celebration() | anon, authenticated | jsonb: next (or latest) published milestone meeting, agenda, public chief guests with their `message` |
 | submit_guest_registration, submit_rsvp, submit_guestbook_entry, submit_contact_message | the Next.js server only (needs the gate secret) | new row id |
 | mark_alert_status(gate, form, id, 'sent' or 'failed') | the Next.js server only | true if the row exists |
 | admin_add_by_email(p_email) | admins (authenticated; refuses others with 42501) | nothing; see "Admin functions" |
@@ -119,7 +128,7 @@ Admins cannot read `auth.users` through the API, so two functions in `public` re
 
 ## Consent masking
 
-A person appears in any read door only when `consent_profile` is on. Their photo path is returned only when `consent_photo` is on, phone only when `consent_phone` is on, email only when `consent_email` is on; otherwise the field is null. A photo needs `consent_confirmed` and `published`, whatever its kind. A meeting's `poster_path` and `poster_alt_text` (in `public_meetings()` and `public_meeting()`) are null unless its poster photo (`kind` = `poster`) has `consent_confirmed`, is published and its file is in `public-media`. A testimonial needs its own `consent`, `published` and a public person. Awards and chief guests show only public people. The guestbook returns only `approved` entries and never has phone or email. Settings appear only when `is_public` is on. Unpublished meetings, milestones, newsletters and FAQs never appear.
+A person appears in any read door only when `consent_profile` is on. Their photo path is returned only when `consent_photo` is on, phone only when `consent_phone` is on, email only when `consent_email` is on; otherwise the field is null. A photo needs `consent_confirmed` and `published`, whatever its kind. A meeting's `poster_path` and `poster_alt_text` (in `public_meetings()` and `public_meeting()`) are null unless its poster photo (`kind` = `poster`) has `consent_confirmed`, is published and its file is in `public-media`. A testimonial needs its own `consent`, `published` and a public person. Awards and chief guests show only public people; a chief guest's `message` and an officer's `note` show only with their public person. The guestbook returns only `approved` entries and never has phone or email. Settings appear only when `is_public` is on. Unpublished meetings, milestones, newsletters and FAQs never appear.
 
 ## Setting the gate secret
 

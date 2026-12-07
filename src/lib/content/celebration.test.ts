@@ -4,6 +4,7 @@ import { FakeFormsBackend, FakeStore } from "@/lib/forms/backend/fake";
 import { celebrationMeetingRow } from "@/lib/forms/backend/fake-seed";
 import { runRsvp } from "@/lib/forms/celebration-pipeline";
 import { getCelebration, getSiteSettings } from ".";
+import type { CelebrationGuestJson } from "@/lib/forms/backend/types";
 import { celebrationFromDoor, celebrationFromReader, celebrationVenue, wishFromRow } from "./celebration";
 
 describe("getCelebration (seed)", () => {
@@ -66,13 +67,46 @@ describe("celebrationFromDoor: the database door can replace the seed", () => {
       venue_override: "Test Grand Hall",
       agenda: [{ time: "4:00 PM", item: "Welcome" }, { item: "Test item" }, "junk"],
       chief_guests: [
-        { person_id: "p1", full_name: "Test Guest", role_label: "Chief Guest", bio: "Bio", photo_path: null, phone: null, email: null },
+        { person_id: "p1", full_name: "Test Guest", role_label: "Chief Guest", bio: "Bio", photo_path: null, phone: null, email: null, message: null },
       ],
     });
     expect(c.theme).toEqual({ isPlaceholder: false, value: "Test Theme" });
     expect(c.venueOverride).toBe("Test Grand Hall");
     expect(c.agenda).toEqual({ isPlaceholder: false, items: [{ time: "4:00 PM", title: "Welcome" }, { time: null, title: "Test item" }] });
     expect(c.chiefGuests).toEqual({ isPlaceholder: false, items: [{ name: "Test Guest", role: "Chief Guest", bio: "Bio" }] });
+  });
+
+  it("lists the leaders' messages: only guests with a message, in the door's order, with the photo the door allowed (L3)", () => {
+    const g = (n: number, over: Partial<CelebrationGuestJson>): CelebrationGuestJson => ({
+      person_id: `p${n}`,
+      full_name: `Leader ${n} Test`,
+      role_label: "Club Mentor",
+      bio: null,
+      photo_path: null,
+      phone: null,
+      email: null,
+      message: null,
+      ...over,
+    });
+    const c = celebrationFromDoor({
+      ...door,
+      chief_guests: [
+        g(1, { role_label: "District Director", message: "First line\nSecond line\n", photo_path: "public-media/people/l1.jpg" }),
+        g(2, {}),
+        g(3, { role_label: "Program Quality Director", message: "<b>Not bold</b>" }),
+      ],
+    });
+    expect(c.leaderMessages).toEqual([
+      { name: "Leader 1 Test", role: "District Director", message: "First line\nSecond line", photoPath: "public-media/people/l1.jpg" },
+      { name: "Leader 3 Test", role: "Program Quality Director", message: "<b>Not bold</b>", photoPath: null },
+    ]);
+    // the chief guests list is unchanged
+    expect(c.chiefGuests.items.map((x) => x.name)).toEqual(["Leader 1 Test", "Leader 2 Test", "Leader 3 Test"]);
+  });
+
+  it("has no leaders' messages when none are given, and the seed never invents one", async () => {
+    expect(celebrationFromDoor(door).leaderMessages).toEqual([]);
+    expect((await getCelebration()).leaderMessages).toEqual([]);
   });
 
   it("uses the start as the end when the door has no end time", () => {

@@ -86,6 +86,8 @@ export type CelebrationGuestJson = {
   photo_path: string | null;
   phone: string | null;
   email: string | null;
+  /** The guest's message for the meeting, plain text with line breaks; null when blank (20261207090000_leader_messages.sql). */
+  message: string | null;
 };
 
 /** What public_celebration() returns (jsonb), or null when there is no published milestone meeting. */
@@ -136,11 +138,13 @@ export type TestimonialDoorRow = {
   sort_order: number;
 };
 
-/** One row of public_meeting(p_number): one published meeting with its agenda and recap. */
+/** One row of public_meeting(p_number): one published meeting with its agenda, recap and public chief guests. */
 export type MeetingDetailDoorRow = MeetingDoorRow & {
   /** As stored: an array of { time, item, who } objects (who is free text the admin typed). */
   agenda: unknown;
   recap: string | null;
+  /** Public chief guests with their messages, masked as in public_celebration(). */
+  chief_guests: CelebrationGuestJson[];
 };
 
 export type AwardCategory = "meeting_award" | "contest" | "pathways";
@@ -185,6 +189,8 @@ export type ExcomDoorRow = {
   photo_path: string | null;
   phone: string | null;
   email: string | null;
+  /** The officer's note, plain text with line breaks; null when blank. */
+  note: string | null;
 };
 
 /** One row of public_photos(p_meeting_number): consented, published photos in public-media. */

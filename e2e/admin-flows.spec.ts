@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { FAKE_ADMIN, FAKE_HELPER, FAKE_UNCONFIRMED } from "../src/lib/admin/fake-users";
-import { ADMIN_URL, SEED_GUESTS, SEED_MESSAGE, SEED_PERSON, SEED_WISHES } from "./admin-seed";
+import { ADMIN_URL, SEED_GUESTS, SEED_MESSAGE, SEED_NOTE_OFFICER, SEED_PERSON, SEED_PHOTO_PERSON, SEED_SHOWN, SEED_WISHES } from "./admin-seed";
 import { CONSENT_TEXT } from "../src/lib/admin/media-forms";
 import { ONE_POSTER } from "../src/lib/admin/messages";
 import { expectNotice, hasSidewaysScroll, seriousAxe, signIn, submit, tileCount } from "./admin-helpers";
@@ -171,6 +171,153 @@ test("A6 a phone reaches /100 only after Show their phone number is switched on"
   expect(html).toContain(digits);
 });
 
+/** Watches layout shifts from the first paint (CLS); read them with layoutShifts(page). */
+async function watchLayoutShifts(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    (window as unknown as { __shifts: unknown[] }).__shifts = [];
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries() as (PerformanceEntry & { value: number; hadRecentInput: boolean })[]) {
+        if (!e.hadRecentInput) (window as unknown as { __shifts: unknown[] }).__shifts.push({ value: e.value, at: Math.round(e.startTime) });
+      }
+    }).observe({ type: "layout-shift", buffered: true });
+  });
+}
+const layoutShifts = (page: Page) => page.evaluate(() => (window as unknown as { __shifts: { value: number }[] }).__shifts);
+
+/** L5: one H1, axe clean and no sideways scroll at 375px. */
+async function checkPhonePage(page: Page, path: string): Promise<void> {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(path);
+  await expect(page.getByRole("heading", { level: 1 }), path).toHaveCount(1);
+  expect(await hasSidewaysScroll(page), path).toBe(false);
+  expect(await seriousAxe(page), path).toEqual([]);
+}
+
+const LEADER_MESSAGE = "Congratulations on 100 meetings!\nKeep learning, keep leading.\n<b>Not bold</b> <script>alert(1)</script>";
+const leaders = (page: Page) => page.getByRole("region", { name: "Messages from our leaders" });
+
+test("L3 a leader's message on the milestone meeting shows on /100 (before and in the recap) and the meeting's page; switching the person off removes it", async ({ page, browser }) => {
+  await signIn(page, FAKE_ADMIN);
+  await page.goto("/admin/meetings");
+  await page.getByRole("link", { name: /Meeting #105/ }).click();
+  await expect(page.getByTestId("guests-consent-note")).toContainText('"Show this person on the website" is on for them in People');
+  // A6 made the seeded person (switched on) a chief guest of Meeting #105, now the milestone meeting
+  const guest = page.getByRole("group", { name: "Chief guest 1" });
+  await guest.getByLabel("Role", { exact: true }).fill("District Director");
+  const box = guest.getByRole("textbox", { name: /^Their message/ });
+  await expect(guest.getByText("0 of 1000 characters")).toBeVisible();
+  await box.fill(LEADER_MESSAGE);
+  await expect(guest.getByText(`${[...LEADER_MESSAGE].length} of 1000 characters`)).toBeVisible();
+  await submit(page, page.getByRole("button", { name: "Save changes" }));
+  await expectNotice(page, "Saved and published");
+  await expect.poll(() => store().meeting_guests.find((g) => g.person_id === "ad5eed00-0000-4000-8000-000000000040")?.message).toBe(LEADER_MESSAGE);
+
+  // before the meeting, on /100 and on the meeting's page: name, role, the message as plain text with its line breaks
+  const visitor = await browser.newPage({ baseURL: ADMIN_URL });
+  await pinBrowserClock(visitor, T_BEFORE);
+  for (const path of ["/100", "/meetings/105"]) {
+    await visitor.goto(path);
+    await expect(leaders(visitor), path).toBeVisible();
+    await expect(leaders(visitor)).toContainText(SEED_PERSON.name);
+    await expect(leaders(visitor)).toContainText("District Director");
+    expect(await leaders(visitor).locator("blockquote p").innerText()).toBe(LEADER_MESSAGE);
+    await expect(leaders(visitor).locator("b, script")).toHaveCount(0);
+    // no photo: this person has not agreed to one
+    await expect(leaders(visitor).getByRole("img")).toHaveCount(0);
+  }
+  // the chief guests list keeps working
+  await visitor.goto("/100");
+  await expect(visitor.getByRole("main")).toContainText(SEED_PERSON.name);
+  await visitor.close();
+
+  // after the meeting: in the recap of /100
+  const later = await browser.newPage({ baseURL: ADMIN_URL });
+  await pinBrowserClock(later, "2026-12-03T13:00:00.000Z");
+  await later.goto("/100");
+  await expect(later.getByRole("heading", { name: "Thank you for celebrating our 100th Milestone Meeting with us" })).toBeVisible();
+  await expect(leaders(later)).toBeVisible();
+  expect(await leaders(later).locator("blockquote p").innerText()).toBe(LEADER_MESSAGE);
+  await later.close();
+
+  // L5 at 375px with the messages: one H1, axe clean, no sideways scroll, and nothing shifts while /100 loads
+  const phone = await browser.newPage({ baseURL: ADMIN_URL });
+  await pinBrowserClock(phone, T_BEFORE);
+  await watchLayoutShifts(phone);
+  await checkPhonePage(phone, "/100");
+  await expect(leaders(phone)).toBeVisible();
+  await phone.waitForLoadState("load");
+  await phone.evaluate(() => document.fonts.ready);
+  expect(await layoutShifts(phone)).toEqual([]);
+  await checkPhonePage(phone, "/meetings/105");
+  await phone.close();
+
+  // A new leader added on the meeting screen without leaving it: a private guest of honour, listed as chief guest 2
+  const add = page.getByRole("form", { name: "Add a new leader" });
+  await add.getByLabel("Leader's full name").fill("Quick Leader Test");
+  await add.getByLabel(/^Their role at this meeting/).fill("Club Mentor");
+  await submit(page, add.getByRole("button", { name: "Add this leader" }));
+  await expect(page).toHaveURL(/\/admin\/meetings\/[0-9a-f-]{36}\?leader=[0-9a-f-]{36}#guests$/);
+  await expectNotice(page, "Quick Leader Test is added as a chief guest");
+  const quick = store().people.find((p) => p.full_name === "Quick Leader Test")!;
+  expect(quick).toMatchObject({ kind: "guest_of_honour", consent_profile: false, consent_photo: false, consent_phone: false, consent_email: false });
+  const second = page.getByRole("group", { name: "Chief guest 2" });
+  await expect(second.getByLabel("Person")).toHaveValue(quick.id);
+  await expect(second.getByLabel("Role", { exact: true })).toHaveValue("Club Mentor");
+  // the first guest's message is kept
+  await expect(page.getByRole("group", { name: "Chief guest 1" }).getByRole("textbox", { name: /^Their message/ })).toHaveValue(LEADER_MESSAGE);
+  const html100 = async () => (await page.request.get("/100")).text();
+  expect(await html100()).not.toContain("Quick Leader Test");
+
+  // "Show this person on the website" off: the message, name and photo are gone from /100 and the meeting's page
+  await page.goto("/admin/people");
+  await page.getByRole("link", { name: SEED_PERSON.name }).click();
+  await page.getByRole("checkbox", { name: "Show this person on the website" }).uncheck();
+  await submit(page, page.getByRole("button", { name: "Save changes" }));
+  await expectNotice(page, "Saved");
+  for (const path of ["/100", "/meetings/105"]) {
+    const html = await (await page.request.get(path)).text();
+    expect(html, path).not.toContain("Keep learning, keep leading.");
+    expect(html, path).not.toContain("Messages from our leaders");
+    expect(html, path).not.toContain(SEED_PERSON.name);
+  }
+});
+
+test("L3 an officer's note shows on Our ExCom under the name and role, line breaks kept; switching the person off removes it", async ({ page }) => {
+  const NOTE = "Being Secretary taught me to listen.\nAnd to write things down.";
+  await signIn(page, FAKE_ADMIN);
+  await page.goto(`/admin/excom/${SEED_NOTE_OFFICER.officerId}`);
+  await expect(page.getByText("3 or 4 lines on what this role taught you")).toBeVisible();
+  await page.getByRole("textbox", { name: /^Note from this officer \(optional\)/ }).fill(NOTE);
+  await expect(page.getByText(`${[...NOTE].length} of 400 characters`)).toBeVisible();
+  await submit(page, page.getByRole("button", { name: "Save changes" }));
+  await expectNotice(page, "Saved");
+  expect(store().officer_terms.find((o) => o.id === SEED_NOTE_OFFICER.officerId)?.note).toBe(NOTE);
+
+  await page.goto("/excom");
+  const card = page.getByRole("listitem").filter({ hasText: SEED_NOTE_OFFICER.name });
+  await expect(card).toContainText("Secretary");
+  expect(await card.getByTestId("officer-note").innerText()).toBe(NOTE);
+  await checkPhonePage(page, "/excom");
+
+  // a note over 400 characters is explained, not saved
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(`/admin/excom/${SEED_NOTE_OFFICER.officerId}`);
+  await page.getByRole("textbox", { name: /^Note from this officer/ }).fill("n".repeat(401));
+  await expect(page.getByText("401 of 400 characters: 1 too many")).toBeVisible();
+  await submit(page, page.getByRole("button", { name: "Save changes" }));
+  await expect(page.getByText("Keep the note to 400 characters or fewer.")).toBeVisible();
+  expect(store().officer_terms.find((o) => o.id === SEED_NOTE_OFFICER.officerId)?.note).toBe(NOTE);
+
+  await page.goto("/admin/people");
+  await page.getByRole("link", { name: SEED_NOTE_OFFICER.name }).click();
+  await page.getByRole("checkbox", { name: "Show this person on the website" }).uncheck();
+  await submit(page, page.getByRole("button", { name: "Save changes" }));
+  await expectNotice(page, "Saved");
+  const html = await (await page.request.get("/excom")).text();
+  expect(html).not.toContain("Being Secretary taught me to listen.");
+  expect(html).not.toContain(SEED_NOTE_OFFICER.name);
+});
+
 test("A7 changing the contact phone changes the WhatsApp links on public pages", async ({ page }) => {
   await signIn(page, FAKE_ADMIN);
   await page.goto("/admin/settings");
@@ -250,6 +397,69 @@ test("A7b the President's message shows on the home page and /excom only with a 
 
   // Consent off again, so later tests see the site without the message.
   await page.goto("/admin/settings");
+  await page.getByRole("textbox", { name: /^President's name/ }).fill("");
+  await page.getByRole("checkbox", { name: CONSENT }).uncheck();
+  await submit(page, page.getByRole("button", { name: "Save settings" }));
+  await expectNotice(page, "Saved");
+});
+
+test("L4 the President's photo shows with the President's message only when the President's person agreed to be shown and to their photo", async ({ page }) => {
+  const region = () => page.getByRole("region", { name: "A message from our President" });
+  const CONSENT = "The President agreed to this message, name and photo being on the website";
+  const ALT = `${SEED_PHOTO_PERSON.name}, President of Pallikaranai Toastmasters Club`;
+  await signIn(page, FAKE_ADMIN);
+  await page.goto("/admin/settings");
+  await page.getByRole("textbox", { name: /^President's message/ }).fill("Welcome to our club.\nCome as our guest.");
+  await page.getByRole("textbox", { name: /^President's name/ }).fill(SEED_PHOTO_PERSON.name);
+  await page.getByRole("checkbox", { name: CONSENT }).check();
+  await submit(page, page.getByRole("button", { name: "Save settings" }));
+  await expectNotice(page, "Saved");
+
+  // no President in the newest term yet: the message shows without a photo
+  for (const path of ["/", "/excom"]) {
+    await page.goto(path);
+    await expect(region(), path).toBeVisible();
+    await expect(region().getByTestId("president-message")).toBeVisible();
+    await expect(region().getByRole("img")).toHaveCount(0);
+  }
+
+  // the person with both switches on becomes President of 2026-27: their photo shows, with alt text
+  await page.goto("/admin/excom/new");
+  await page.getByLabel("Term", { exact: true }).fill("2026-27");
+  await page.getByLabel("Role", { exact: true }).selectOption("President");
+  await page.getByLabel("Who", { exact: true }).selectOption({ label: SEED_PHOTO_PERSON.name });
+  await submit(page, page.getByRole("button", { name: "Add this officer" }));
+  await expectNotice(page, "Saved");
+  await expect(page).toHaveURL(/\/admin\/excom\/[0-9a-f-]{36}\?saved=1$/);
+  const officerPage = new URL(page.url()).pathname;
+  for (const path of ["/", "/excom"]) {
+    await page.goto(path);
+    const photo = region().getByRole("img", { name: ALT });
+    await expect(photo, path).toBeVisible();
+    await expect.poll(() => photo.evaluate((img) => (img as HTMLImageElement).naturalWidth), { message: path }).toBeGreaterThan(0);
+    await expect(region().getByTestId("president-message")).toBeVisible();
+  }
+  await checkPhonePage(page, "/excom");
+  await checkPhonePage(page, "/");
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  // the President is someone without photo consent: the message stays, the photo goes
+  await page.goto(officerPage);
+  await page.getByLabel("Who", { exact: true }).selectOption({ label: SEED_SHOWN.name });
+  await submit(page, page.getByRole("button", { name: "Save changes" }));
+  await expectNotice(page, "Saved");
+  for (const path of ["/", "/excom"]) {
+    await page.goto(path);
+    await expect(region().getByTestId("president-message"), path).toBeVisible();
+    await expect(region().getByRole("img")).toHaveCount(0);
+  }
+
+  // Clean up so later tests see the site as before: remove that officer, clear the message and consent.
+  await page.goto(officerPage);
+  await page.getByText("Delete this officer").click();
+  await submit(page, page.getByRole("button", { name: "Yes, delete this officer" }));
+  await page.goto("/admin/settings");
+  await page.getByRole("textbox", { name: /^President's message/ }).fill("");
   await page.getByRole("textbox", { name: /^President's name/ }).fill("");
   await page.getByRole("checkbox", { name: CONSENT }).uncheck();
   await submit(page, page.getByRole("button", { name: "Save settings" }));

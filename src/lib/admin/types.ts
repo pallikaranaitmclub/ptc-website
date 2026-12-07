@@ -64,7 +64,8 @@ export type Wish = {
 /** One agenda row as stored in meetings.agenda (jsonb): { time, item, who }. */
 export type AgendaRow = { time: string; item: string; who: string };
 
-export type MeetingGuest = { personId: string; roleLabel: string };
+/** A chief guest of a meeting. message: plain text, at most 1000 characters; public only with the person (consent_profile). */
+export type MeetingGuest = { personId: string; roleLabel: string; message: string | null };
 
 export type Meeting = {
   id: string;
@@ -162,9 +163,11 @@ export type AdminOfficer = {
   /** e.g. 2026-27 */
   termLabel: string;
   sortOrder: number;
+  /** Plain text, at most 400 characters; public only with the person (consent_profile). */
+  note: string | null;
 };
 
-export type OfficerInput = { personId: string; role: string; termLabel: string; sortOrder: number };
+export type OfficerInput = { personId: string; role: string; termLabel: string; sortOrder: number; note: string | null };
 
 /** One admin as public.admin_list_admins() returns it. */
 export type AdminRow = { userId: string; email: string | null; addedByEmail: string | null; createdAt: string };

@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { FakeState } from "../src/lib/forms/backend/fake";
+import { makePng } from "./image-fixtures";
 
 /**
  * Rows for the admin test server (port 3104, fake sign-in, clock fixed at
@@ -27,6 +28,13 @@ export const SEED_PERSON = { name: "Private Person Test", phone: "+91 90000 0003
 export const SEED_SHOWN = { id: id(41), name: "Shown Admin Test" };
 export const SEED_PAST_MEETING = { id: id(50), number: 103 };
 export const SEED_CLUB_IDS = { award: id(51), milestone: id(52), faq: id(53), testimonial: id(54), officer: id(55) };
+/**
+ * Leaders' messages, officer notes and the President's photo: a person who
+ * agreed to be shown and to their photo (a generated picture in public-media),
+ * not yet an officer; and a public person who is the Secretary, for the note.
+ */
+export const SEED_PHOTO_PERSON = { id: id(60), name: "President Photo Test", file: "people/president-photo-test.png" };
+export const SEED_NOTE_OFFICER = { personId: id(61), name: "Note Officer Test", officerId: id(62) };
 
 export function adminSeedState(): Partial<FakeState> {
   return {
@@ -105,6 +113,46 @@ export function adminSeedState(): Partial<FakeState> {
         consent_email: false,
         kind: "member",
       },
+      {
+        id: SEED_PHOTO_PERSON.id,
+        full_name: SEED_PHOTO_PERSON.name,
+        bio: null,
+        photo_path: `public-media/${SEED_PHOTO_PERSON.file}`,
+        phone: null,
+        email: null,
+        consent_profile: true,
+        consent_photo: true,
+        consent_phone: false,
+        consent_email: false,
+        kind: "member",
+      },
+      {
+        id: SEED_NOTE_OFFICER.personId,
+        full_name: SEED_NOTE_OFFICER.name,
+        bio: null,
+        photo_path: null,
+        phone: null,
+        email: null,
+        consent_profile: true,
+        consent_photo: false,
+        consent_phone: false,
+        consent_email: false,
+        kind: "member",
+      },
+    ],
+    storage_objects: [
+      (() => {
+        const png = makePng(240, 240, [[0, 65, 101], [242, 223, 116]]);
+        return {
+          bucket_id: "public-media" as const,
+          name: SEED_PHOTO_PERSON.file,
+          content_type: "image/png",
+          size: png.length,
+          data: png.toString("base64"),
+          cache_control: "max-age=300",
+          created_at: "2026-11-30T10:00:00.000Z",
+        };
+      })(),
     ],
     meetings: [
       {
@@ -129,7 +177,10 @@ export function adminSeedState(): Partial<FakeState> {
     ],
     faqs: [{ id: SEED_CLUB_IDS.faq, question: "Seed draft question?", answer: "Seed draft answer.", sort_order: 0, published: false }],
     testimonials: [{ id: SEED_CLUB_IDS.testimonial, person_id: SEED_SHOWN.id, quote: "Seed quote without consent.", consent: false, published: true, sort_order: 0 }],
-    officer_terms: [{ id: SEED_CLUB_IDS.officer, person_id: id(40), role: "Treasurer", term_label: "2026-27", starts_on: null, ends_on: null, sort_order: 5 }],
+    officer_terms: [
+      { id: SEED_CLUB_IDS.officer, person_id: id(40), role: "Treasurer", term_label: "2026-27", starts_on: null, ends_on: null, sort_order: 5 },
+      { id: SEED_NOTE_OFFICER.officerId, person_id: SEED_NOTE_OFFICER.personId, role: "Secretary", term_label: "2026-27", starts_on: null, ends_on: null, sort_order: 4 },
+    ],
   };
 }
 

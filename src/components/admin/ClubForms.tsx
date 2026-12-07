@@ -3,9 +3,10 @@
 import { useActionState, useEffect, useRef, type ReactNode } from "react";
 import { IDLE, type AdminActionState } from "@/lib/admin/action-state";
 import type { AdminAward, AdminFaq, AdminMilestone, AdminOfficer, AdminTestimonial } from "@/lib/admin/types";
-import { AWARD_CATEGORIES, AWARD_TITLES, MILESTONE_BODY_MAX, MILESTONE_KINDS, QUOTE_MAX } from "@/lib/admin/validate";
+import { AWARD_CATEGORIES, AWARD_TITLES, MILESTONE_BODY_MAX, MILESTONE_KINDS, OFFICER_NOTE_MAX, QUOTE_MAX, ROLE_LABEL_MAX } from "@/lib/admin/validate";
 import { OFFICER_ROLES } from "@/lib/content/officer-roles";
 import { buttonClasses } from "@/components/ui/Button";
+import { CountedTextArea } from "./CountedTextArea";
 import { Choice, Input, Notice, Select, Switch, TextArea, cardClass } from "./ui";
 import { useAdminForm } from "./useAdminForm";
 
@@ -267,8 +268,50 @@ export function OfficerForm({ officer, people, action, defaultTerm }: { officer:
               error={e.sort_order}
               hint="Leave empty to use the usual order of roles. The website always lists officers in the standard Toastmasters order first."
             />
+            <CountedTextArea
+              id="o-note"
+              name="note"
+              label="Note from this officer"
+              optional
+              max={OFFICER_NOTE_MAX}
+              defaultValue={officer?.note}
+              error={e.note}
+              hint={
+                <>
+                  3 or 4 lines on what this role taught you. Plain text. It shows on Our ExCom under their name and role, only while
+                  &quot;Show this person on the website&quot; is on for them in People.
+                </>
+              }
+            />
           </div>
         </>
+      )}
+    </FormFrame>
+  );
+}
+
+/**
+ * Add a new leader from a meeting's screen: a name and their role at the
+ * meeting. The server adds them as a guest of honour with every switch off
+ * and lists them as a chief guest; the page then reloads with them in the list.
+ */
+export function AddLeaderForm({ meetingId, action }: { meetingId: string; action: Action }) {
+  return (
+    <FormFrame label="Add a new leader" action={action} submit="Add this leader">
+      {(e) => (
+        <div className={`${cardClass} space-y-5`}>
+          <input type="hidden" name="meeting_id" value={meetingId} />
+          <Input id="l-name" name="full_name" label="Leader's full name" error={e.leader_name} autoComplete="off" />
+          <Input
+            id="l-role"
+            name="role_label"
+            label="Their role at this meeting"
+            optional
+            error={e.leader_role}
+            hint={`For example District Director, Program Quality Director, Club Mentor or Chief Guest. Up to ${ROLE_LABEL_MAX} characters.`}
+            autoComplete="off"
+          />
+        </div>
       )}
     </FormFrame>
   );

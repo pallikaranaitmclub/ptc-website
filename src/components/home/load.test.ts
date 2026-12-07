@@ -39,3 +39,10 @@ describe("loadHomeData", () => {
     expect(plain(data.scheduleArriveBy)).toBe("3:45 PM");
   });
 });
+
+describe("the President's photo on the home page (L4)", () => {
+  it("is none without officer terms from the database; the message then shows on its own", async () => {
+    const data = await loadHomeData();
+    expect(data.presidentPortrait).toBeNull();
+  });
+});

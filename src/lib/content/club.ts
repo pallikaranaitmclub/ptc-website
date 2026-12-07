@@ -13,6 +13,7 @@ import type { AwardDoorRow, ExcomDoorRow, FaqDoorRow, MeetingDetailDoorRow, Mile
 import { parseIsoUtc } from "@/lib/datetime";
 import { CONTENT_TAGS, PUBLIC_CACHE_LIFE } from "./cache";
 import { photoFromDoor, type GalleryPhoto } from "./gallery";
+import { leaderMessagesFrom } from "./celebration";
 import { getMeetings, meetingFromDoor } from "./index";
 import { OFFICER_ROLES } from "./officer-roles";
 import { readDoor } from "./read";
@@ -76,6 +77,7 @@ export function meetingDetailFromDoor(row: MeetingDetailDoorRow): MeetingDetail 
     venueOverride: row.venue_override,
     agenda: agendaFromDoor(row.agenda),
     recap: row.recap?.trim() ? row.recap : null,
+    leaderMessages: leaderMessagesFrom(row.chief_guests ?? []),
   };
 }
 
@@ -93,7 +95,7 @@ export async function getMeetingDetail(number: number): Promise<MeetingDetail | 
   const all = await readDoor("meetings", (r) => r.publicMeetings());
   if (all && all.length > 0) return null;
   const seed = seedMeetings.find((m) => m.number === number);
-  return seed ? { ...seed, title: `Meeting #${seed.number}`, venueOverride: null, agenda: [], recap: null } : null;
+  return seed ? { ...seed, title: `Meeting #${seed.number}`, venueOverride: null, agenda: [], recap: null, leaderMessages: [] } : null;
 }
 
 /** The meetings just before and after this one in time, among published meetings. */
@@ -262,7 +264,7 @@ export function excomTerms(rows: readonly ExcomDoorRow[]): OfficerTerm[] {
   const terms = new Map<string, Officer[]>();
   for (const r of rows) {
     const list = terms.get(r.term_label) ?? [];
-    list.push({ role: r.role, name: r.full_name, photoPath: r.photo_path, phone: r.phone, email: r.email, sortOrder: r.sort_order });
+    list.push({ role: r.role, name: r.full_name, photoPath: r.photo_path, phone: r.phone, email: r.email, sortOrder: r.sort_order, note: r.note?.trim() || null });
     terms.set(r.term_label, list);
   }
   return [...terms.entries()]
@@ -271,6 +273,19 @@ export function excomTerms(rows: readonly ExcomDoorRow[]): OfficerTerm[] {
       termLabel,
       officers: officers.sort((a, b) => roleRank(a.role) - roleRank(b.role) || a.sortOrder - b.sortOrder || a.role.localeCompare(b.role)),
     }));
+}
+
+/**
+ * The photo for "A message from our President": the photo of the person who
+ * holds President in the newest term public_excom returns, so it is there only
+ * when that person agreed to be shown and to their photo. Never an older
+ * term's President or another officer. null when there is none; the message
+ * then shows without a photo.
+ */
+export function presidentPortrait(terms: readonly OfficerTerm[], clubName: string): { photoPath: string; alt: string } | null {
+  const president = terms[0]?.officers.find((o) => roleRank(o.role) === 0);
+  if (!president?.photoPath?.startsWith("public-media/")) return null;
+  return { photoPath: president.photoPath, alt: `${president.name}, President of ${clubName}` };
 }
 
 /** Officer terms of people who agreed to be shown (public_excom). The seed has none, so no data shows the contact fallback. */

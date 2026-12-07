@@ -131,3 +131,50 @@ describe("gallery storage calls use the admin's session and keep files private f
     await expect(data.createUploadUrl("../people/x.webp")).rejects.toThrow();
   });
 });
+
+describe("leaders' messages and officer notes reach the tables through the admin's session (L3)", () => {
+  type Call = { table: string; op: string; payload?: unknown; columns?: string };
+  function stubDb(rows: unknown) {
+    const calls: Call[] = [];
+    const db = {
+      from: (table: string) => {
+        const q: Record<string, unknown> = {};
+        const chain = (op: string) => (payload?: unknown) => {
+          if (["insert", "update", "upsert", "delete"].includes(op)) calls.push({ table, op, payload });
+          if (op === "select") calls.push({ table, op, columns: payload as string });
+          return q;
+        };
+        for (const op of ["insert", "update", "upsert", "delete", "select", "eq", "not", "order", "limit", "single", "maybeSingle"]) q[op] = chain(op);
+        q.then = (resolve: (r: unknown) => unknown) => resolve({ data: rows, error: null });
+        return q;
+      },
+    };
+    return { calls, data: new SupabaseAdminData(db as unknown as SupabaseClient, "00000000-0000-4000-8000-00000000a001") };
+  }
+  const A = "00000000-0000-4000-8000-000000000001";
+
+  it("setMeetingGuests upserts each guest with their message", async () => {
+    const { calls, data } = stubDb([]);
+    await data.setMeetingGuests(A, [{ personId: A, roleLabel: "District Director", message: "Line one\nLine two" }]);
+    expect(calls.find((c) => c.op === "upsert")).toEqual({
+      table: "meeting_guests",
+      op: "upsert",
+      payload: [{ meeting_id: A, person_id: A, role_label: "District Director", sort_order: 0, message: "Line one\nLine two" }],
+    });
+  });
+
+  it("listMeetingGuests reads the message", async () => {
+    const { calls, data } = stubDb([{ person_id: A, role_label: "Chief Guest", sort_order: 0, message: "Hello" }]);
+    expect(await data.listMeetingGuests(A)).toEqual([{ personId: A, roleLabel: "Chief Guest", message: "Hello" }]);
+    expect(calls.find((c) => c.op === "select")?.columns).toContain("message");
+  });
+
+  it("saveOfficer writes the note and listOfficers reads it", async () => {
+    const { calls, data } = stubDb({ id: A });
+    await data.saveOfficer(null, { personId: A, role: "Secretary", termLabel: "2026-27", sortOrder: 4, note: "A note" });
+    expect(calls.find((c) => c.op === "insert")?.payload).toEqual({ person_id: A, role: "Secretary", term_label: "2026-27", sort_order: 4, note: "A note" });
+    const list = stubDb([{ id: A, person_id: A, role: "Secretary", term_label: "2026-27", sort_order: 4, note: "A note", people: { full_name: "Officer Test" } }]);
+    expect((await list.data.listOfficers())[0]).toMatchObject({ note: "A note", personName: "Officer Test" });
+    expect(list.calls.find((c) => c.op === "select")?.columns).toContain("note");
+  });
+});

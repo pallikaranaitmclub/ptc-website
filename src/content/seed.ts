@@ -115,6 +115,8 @@ export const celebration: Celebration = {
     agenda: "Agenda to be announced",
     chiefGuests: "Chief guests to be announced",
   },
+  // Messages come only from the database, from leaders who agreed to be shown. Never invented here.
+  leaderMessages: [],
 };
 
 // The club's journey until the database has milestones. Approved facts only:

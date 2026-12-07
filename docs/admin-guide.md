@@ -12,8 +12,8 @@ A short guide to the club website's admin pages. Screenshots will be added later
 2. Choose the date. Start and end times are in India time (4:00 PM to 6:00 PM is filled in).
 3. Add the theme if it is announced. Add agenda rows: time, segment and who leads it.
 4. For the 100th Milestone Meeting, choose **100th Milestone Meeting** as the kind of meeting.
-5. Tap **Publish**. The meeting shows on the website at once. **Save as draft** keeps it hidden.
-6. To change it later: **Meetings**, tap the meeting, change it, tap **Save changes**.
+5. Tap **Publish**: it shows on the website at once (**Save as draft** keeps it hidden). To change it later: **Meetings**, tap it, **Save changes**.
+6. Chief guests and leaders: choose each person, their role and **Their message** (up to 1000 characters). Not in People yet? Use **Add a new leader** at the bottom. Name, message and photo show only while **Show this person on the website** is on for them in People.
 7. Awards: on the meeting's page, under **Awards at this meeting**, choose the award, the winner and tap **Add this award**.
 8. Photos: on the meeting's page, under **Photos**, tap **Poster**, **Group photo**, **Winners** or **Moments**, then describe each photo, tick consent and turn on **Publish**. One poster per meeting: unpublish the old poster before publishing a new one.
 
@@ -31,7 +31,7 @@ A short guide to the club website's admin pages. Screenshots will be added later
 - **Journey**: milestones for Our journey (date, title, a short story, optional meeting number).
 - **FAQs**: questions for New to Toastmasters; **Move up** and **Move down** set the order.
 - **Testimonials**: a member's own words. Turn on **They said yes to this quote** only after they agree.
-- **ExCom**: officers for each term (like 2026-27). Phone, email and photo follow the People switches.
+- **ExCom**: officers for each term (like 2026-27). Phone, email and photo follow the People switches. **Note from this officer** (optional): 3 or 4 lines on what the role taught them.
 - **Gallery**: pick the meeting and the kind of photos, tap **Choose photos**. A photo stays private until you describe it, tick consent and turn on **Publish**.
 - **Newsletters**: add an issue with its PDF (up to 10 MB) and an optional cover. The PDF stays private until **Published** is on.
 - **Show on the website** off keeps an item as a draft. **Delete this ...** asks once more before deleting.
@@ -43,7 +43,7 @@ A short guide to the club website's admin pages. Screenshots will be added later
 3. Phone and email stay private unless their switch is on. Tap **Save changes**.
 
 ## Change contact details
-1. Open **Settings**. Change the meeting day and time, the venue, the contact person and phone, or the **President's message** (it shows only with the President's name and their consent switch on).
+1. Open **Settings**. Change the meeting day and time, the venue, the contact person and phone, or the **President's message** (it shows only with the President's name and their consent switch on; the photo comes from People: the President of the newest ExCom term, when **Show this person on the website** and **Show their photo** are on).
 2. Write phone numbers with the country code, for example +91 90000 00000.
 3. Tap **Save settings**. Every page, including the WhatsApp buttons, uses the new details at once.
 

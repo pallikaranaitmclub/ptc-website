@@ -71,6 +71,11 @@ function fullForm(): FormData {
     published: "on",
     direction: "up",
     role: "President",
+    role_label: "Chief Guest",
+    guest_person: id,
+    guest_role: "Chief Guest",
+    guest_message: "A leader's message.",
+    note: "A note from the officer.",
     term_label: "2026-27",
     sort_order: "0",
     group: "105",
@@ -96,7 +101,8 @@ describe("admin Server Actions refuse without an admin session", () => {
       [
         "addAdmin",
         "removeAdmin",
-        "saveMeeting",
+        "saveMeeting", // takes each chief guest's message (guest_message)
+        "addLeader", // a new leader (guest of honour) added from the meeting screen
         "savePerson",
         "saveSettings",
         "setGuestHandled",
@@ -113,7 +119,7 @@ describe("admin Server Actions refuse without an admin session", () => {
         "saveTestimonial",
         "deleteTestimonial",
         "moveTestimonial",
-        "saveOfficer",
+        "saveOfficer", // takes the officer's note
         "deleteOfficer",
         // Gallery and newsletters
         "prepareUpload",

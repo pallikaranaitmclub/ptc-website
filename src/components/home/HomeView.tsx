@@ -15,7 +15,7 @@ export function HomeView({ data }: { data: HomeData }) {
     <>
       <HeroBlue data={data} />
       <QuickLinks data={data} />
-      <PresidentMessage settings={data.settings} />
+      <PresidentMessage settings={data.settings} portrait={data.presidentPortrait} />
       <WhenWhere data={data} />
       <WhoWeAre data={data} />
       <JourneyTeaser data={data} />

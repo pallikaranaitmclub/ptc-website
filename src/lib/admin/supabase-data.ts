@@ -245,13 +245,21 @@ type TestimonialRow = {
   people: { full_name: string } | null;
 };
 
-type OfficerRow = { id: string; person_id: string; role: string; term_label: string; sort_order: number; people: { full_name: string } | null };
+type OfficerRow = {
+  id: string;
+  person_id: string;
+  role: string;
+  term_label: string;
+  sort_order: number;
+  note: string | null;
+  people: { full_name: string } | null;
+};
 
 const AWARD_COLUMNS = "id, person_id, meeting_id, category, title, awarded_on, published, people(full_name), meetings(number)";
 const MILESTONE_COLUMNS = "id, happened_on, title, body, kind, meeting_id, published, meetings(number)";
 const FAQ_COLUMNS = "id, question, answer, sort_order, published";
 const TESTIMONIAL_COLUMNS = "id, person_id, quote, consent, published, sort_order, people(full_name)";
-const OFFICER_COLUMNS = "id, person_id, role, term_label, sort_order, people(full_name)";
+const OFFICER_COLUMNS = "id, person_id, role, term_label, sort_order, note, people(full_name)";
 
 const toAward = (a: AwardRow): AdminAward => ({
   id: a.id,
@@ -295,6 +303,7 @@ const toOfficer = (o: OfficerRow): AdminOfficer => ({
   role: o.role,
   termLabel: o.term_label,
   sortOrder: o.sort_order,
+  note: o.note,
 });
 
 type ClubTable = "awards" | "milestones" | "faqs" | "testimonials" | "officer_terms";
@@ -541,9 +550,9 @@ export class SupabaseAdminData implements AdminData {
 
   async listMeetingGuests(meetingId: string): Promise<MeetingGuest[]> {
     const rows = check(
-      await this.db.from("meeting_guests").select("person_id, role_label, sort_order").eq("meeting_id", meetingId).order("sort_order"),
-    ) as { person_id: string; role_label: string }[];
-    return rows.map((r) => ({ personId: r.person_id, roleLabel: r.role_label }));
+      await this.db.from("meeting_guests").select("person_id, role_label, sort_order, message").eq("meeting_id", meetingId).order("sort_order"),
+    ) as { person_id: string; role_label: string; message: string | null }[];
+    return rows.map((r) => ({ personId: r.person_id, roleLabel: r.role_label, message: r.message }));
   }
 
   async setMeetingGuests(meetingId: string, guests: MeetingGuest[]): Promise<void> {
@@ -551,7 +560,7 @@ export class SupabaseAdminData implements AdminData {
     if (guests.length > 0) {
       check(
         await this.db.from("meeting_guests").upsert(
-          guests.map((g, i) => ({ meeting_id: meetingId, person_id: g.personId, role_label: g.roleLabel, sort_order: i })),
+          guests.map((g, i) => ({ meeting_id: meetingId, person_id: g.personId, role_label: g.roleLabel, sort_order: i, message: g.message })),
           { onConflict: "meeting_id,person_id" },
         ),
       );
@@ -765,7 +774,7 @@ export class SupabaseAdminData implements AdminData {
   }
 
   saveOfficer(id: string | null, o: OfficerInput): Promise<string> {
-    return this.write("officer_terms", id, { person_id: o.personId, role: o.role, term_label: o.termLabel, sort_order: o.sortOrder });
+    return this.write("officer_terms", id, { person_id: o.personId, role: o.role, term_label: o.termLabel, sort_order: o.sortOrder, note: o.note });
   }
 
   deleteOfficer(id: string): Promise<void> {

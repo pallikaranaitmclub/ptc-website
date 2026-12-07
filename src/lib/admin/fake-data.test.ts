@@ -78,7 +78,7 @@ describe("A4 guestbook approval", () => {
 
 describe("A6 consent masking", () => {
   it("the phone reaches the read door only with Show phone on", async () => {
-    const { admin, doors } = setup();
+    const { admin, doors, store } = setup();
     const id = await admin.saveMeeting(null, {
       number: 105,
       title: "Meeting #105",
@@ -91,15 +91,20 @@ describe("A6 consent masking", () => {
       recap: null,
       venueOverride: null,
     });
-    await admin.setMeetingGuests(id, [{ personId: P1, roleLabel: "Chief Guest" }]);
+    await admin.setMeetingGuests(id, [{ personId: P1, roleLabel: "Chief Guest", message: "A message from the guest.\nSecond line." }]);
+    expect(await admin.listMeetingGuests(id)).toEqual([{ personId: P1, roleLabel: "Chief Guest", message: "A message from the guest.\nSecond line." }]);
+    expect(store.state.audit_log.at(-1)).toMatchObject({ table_name: "meeting_guests", changed_columns: expect.arrayContaining(["message"]) });
+    expect(JSON.stringify(store.state.audit_log)).not.toContain("A message from the guest");
     const guestOf = async () => (await doors.publicCelebration())?.chief_guests[0];
     expect((await guestOf())?.phone).toBeNull();
     const p = (await admin.getPerson(P1))!;
     await admin.savePerson(P1, { ...p, consentPhone: true });
     expect((await guestOf())?.phone).toBe("+91 90000 00042");
     expect((await guestOf())?.email).toBeNull();
+    expect((await guestOf())?.message).toBe("A message from the guest.\nSecond line.");
     await admin.savePerson(P1, { ...p, consentProfile: false, consentPhone: true });
     expect(await guestOf()).toBeUndefined();
+    expect(JSON.stringify(await doors.publicMeeting(105))).not.toContain("A message from the guest");
   });
 });
 
@@ -202,7 +207,7 @@ describe("Wave 2 club tables mirror RLS", () => {
     expect(await refusal(member.saveAward(null, { personId: P1, meetingId: null, category: "contest", title: "T", awardedOn: "2026-12-01", published: true }))).toBe("not_allowed");
     expect(await refusal(member.saveMilestone(null, { happenedOn: "2026-12-01", title: "T", body: null, kind: "other", meetingId: null, published: true }))).toBe("not_allowed");
     expect(await refusal(member.saveTestimonial(null, { personId: P1, quote: "Q", consent: true, published: true }))).toBe("not_allowed");
-    expect(await refusal(member.saveOfficer(null, { personId: P1, role: "President", termLabel: "2026-27", sortOrder: 0 }))).toBe("not_allowed");
+    expect(await refusal(member.saveOfficer(null, { personId: P1, role: "President", termLabel: "2026-27", sortOrder: 0, note: "A note" }))).toBe("not_allowed");
     expect(await refusal(member.deleteFaq((await admin.listFaqs())[0].id))).toBe("not_allowed");
   });
 
@@ -213,5 +218,23 @@ describe("Wave 2 club tables mirror RLS", () => {
     const rows = store.state.audit_log.filter((a) => a.table_name === "awards");
     expect(rows.map((r) => r.action)).toEqual(["insert", "delete"]);
     expect(JSON.stringify(rows)).not.toContain("Winner");
+  });
+});
+
+describe("officer notes (L3)", () => {
+  it("saves, reads and clears an officer's note; the note follows the person's consent in the read door", async () => {
+    const { admin, doors, store } = setup();
+    const id = await admin.saveOfficer(null, { personId: P1, role: "Secretary", termLabel: "2026-27", sortOrder: 4, note: "Line one\nLine two" });
+    expect((await admin.getOfficer(id))?.note).toBe("Line one\nLine two");
+    expect((await admin.listOfficers())[0].note).toBe("Line one\nLine two");
+    expect((await doors.publicExcom())[0].note).toBe("Line one\nLine two");
+    expect(JSON.stringify(store.state.audit_log)).not.toContain("Line one");
+    await admin.saveOfficer(id, { personId: P1, role: "Secretary", termLabel: "2026-27", sortOrder: 4, note: null });
+    expect((await admin.getOfficer(id))?.note).toBeNull();
+    expect((await doors.publicExcom())[0].note).toBeNull();
+    const p = (await admin.getPerson(P1))!;
+    await admin.saveOfficer(id, { personId: P1, role: "Secretary", termLabel: "2026-27", sortOrder: 4, note: "Back" });
+    await admin.savePerson(P1, { ...p, consentProfile: false });
+    expect(await doors.publicExcom()).toEqual([]);
   });
 });

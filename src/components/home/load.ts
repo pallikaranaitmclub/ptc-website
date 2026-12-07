@@ -1,4 +1,5 @@
 import { getCelebration, getHomeTestimonials, getNextMeeting, getSiteSettings } from "@/lib/content";
+import { getExcom, presidentPortrait } from "@/lib/content/club";
 import { arriveByForMeeting, arriveByForSchedule } from "@/lib/celebration/wording";
 import type { Meeting, MeetingPoster, SiteSettings } from "@/lib/content/types";
 import { formatCalendarDate, formatInIndia } from "@/lib/datetime";
@@ -29,15 +30,18 @@ export function toMeetingView(meeting: Meeting, settings: SiteSettings): Meeting
 
 /** Everything the home page shows, read through the content getters. */
 export async function loadHomeData() {
-  const [settings, nextMeeting, testimonials, celebration] = await Promise.all([
+  const [settings, nextMeeting, testimonials, celebration, excom] = await Promise.all([
     getSiteSettings(),
     getNextMeeting(),
     getHomeTestimonials(),
     getCelebration(),
+    getExcom(),
   ]);
   const { schedule, venue, contact, club } = settings;
   return {
     settings,
+    /** The President's photo for "A message from our President" (newest term, with their consent); null shows the message alone. */
+    presidentPortrait: presidentPortrait(excom, club.name),
     testimonials,
     nextMeeting: nextMeeting ? toMeetingView(nextMeeting, settings) : null,
     /** For the card when no meeting is posted: the arrive-by time against the weekly start. */

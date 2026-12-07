@@ -107,6 +107,20 @@ export type ChiefGuest = {
   email?: string | null;
 };
 
+/**
+ * A leader's message for a meeting (meeting_guests.message), already masked by
+ * the read door: only people who agreed to be shown, the photo only with photo
+ * consent. Plain text; the message keeps its line breaks.
+ */
+export type LeaderMessage = {
+  name: string;
+  /** Their role at the meeting, e.g. District Director. */
+  role: string;
+  message: string;
+  /** "<bucket>/<file>" in public-media, only with photo consent. */
+  photoPath: string | null;
+};
+
 export type Celebration = {
   title: string;
   /** The meeting row the RSVPs belong to (submit_rsvp takes its number). */
@@ -126,6 +140,8 @@ export type Celebration = {
   theme: { isPlaceholder: boolean; value: string | null };
   agenda: { isPlaceholder: boolean; items: AgendaItem[] };
   chiefGuests: { isPlaceholder: boolean; items: ChiefGuest[] };
+  /** "Messages from our leaders": chief guests who sent a message. Empty means the section is not shown. */
+  leaderMessages: LeaderMessage[];
   /** Agenda and chief guests are not announced yet. Short lines for the home page. */
   details: {
     isPlaceholder: boolean;
@@ -163,6 +179,8 @@ export type MeetingDetail = Meeting & {
   agenda: MeetingAgendaRow[];
   /** Plain text with line breaks; never HTML. */
   recap: string | null;
+  /** Messages from this meeting's chief guests who agreed to be shown. */
+  leaderMessages: LeaderMessage[];
 };
 
 export type AwardCategory = "meeting_award" | "contest" | "pathways";
@@ -210,6 +228,8 @@ export type Officer = {
   phone: string | null;
   email: string | null;
   sortOrder: number;
+  /** A few lines from the officer about the role, plain text with line breaks; null when none. */
+  note: string | null;
 };
 
 export type OfficerTerm = { termLabel: string; officers: Officer[] };
