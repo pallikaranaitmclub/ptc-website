@@ -8,6 +8,7 @@ import { WishList } from "@/components/guestbook/WishList";
 import { buttonClasses, ButtonLink, ChatIcon } from "@/components/ui/Button";
 import { Container, Eyebrow, Section } from "@/components/ui/Section";
 import type { CelebrationPhase, Countdown as CountdownValue } from "@/lib/celebration/state";
+import { announcementLine } from "@/lib/celebration/wording";
 import type { Celebration, Wish } from "@/lib/content/types";
 import { Countdown } from "./Countdown";
 import { CalendarIcon, ClockIcon, PersonIcon, PinIcon } from "./icons";
@@ -177,7 +178,7 @@ function BeforeSections({ data, rsvp }: Props) {
     `The club was chartered in ${data.charteredMonth}. This meeting celebrates how far it has come.`,
     "Members and guests are all welcome. One RSVP can save up to 10 places, including you.",
     data.venueAndTime,
-    "The theme, agenda and chief guests will be announced on this page.",
+    announcementLine(c),
   ];
   const rsvpFrame: FormFrame = {
     headingId: "rsvp-title",

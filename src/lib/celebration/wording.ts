@@ -80,3 +80,19 @@ export function venueAndTimeLine(o: {
   const note = arriveByNote(o.arriveBy, o.startsAt);
   return note ? `${line} ${note}` : line;
 }
+
+/**
+ * The "What to expect" line about the programme: names only what is still to
+ * be announced, and points down the page once theme, agenda and chief guests
+ * are all set.
+ */
+export function announcementLine(c: Pick<Celebration, "theme" | "agenda" | "chiefGuests">): string {
+  const pending = [
+    (c.theme.isPlaceholder || !c.theme.value?.trim()) && "theme",
+    c.agenda.isPlaceholder && "agenda",
+    c.chiefGuests.isPlaceholder && "chief guests",
+  ].filter((x): x is string => Boolean(x));
+  if (pending.length === 0) return "The theme, agenda and chief guests are below.";
+  const list = pending.length === 1 ? pending[0] : `${pending.slice(0, -1).join(", ")} and ${pending[pending.length - 1]}`;
+  return `The ${list} will be announced on this page.`;
+}

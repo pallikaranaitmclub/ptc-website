@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { celebration as seed, siteSettings } from "@/content/seed";
-import { arriveByForMeeting, arriveByForSchedule, arriveByNote, celebrationTimeLabels, venueAndTimeLine } from "./wording";
+import { announcementLine, arriveByForMeeting, arriveByForSchedule, arriveByNote, celebrationTimeLabels, venueAndTimeLine } from "./wording";
 
 // The page keeps "3:45 PM" on one line with a no-break space; compare as plain text.
 const plain = (s: string | null) => s?.replace(/ /g, " ") ?? null;
@@ -101,5 +101,24 @@ describe("arriveByForSchedule (no meeting posted yet): compared with the weekly 
   it("is kept when either time cannot be read", () => {
     expect(arriveByForSchedule("15 minutes early", "4:00 PM")).toBe("15 minutes early");
     expect(plain(arriveByForSchedule("3:45 PM", "after lunch"))).toBe("3:45 PM");
+  });
+});
+
+describe("announcementLine", () => {
+  const set = { theme: { isPlaceholder: false, value: "100* Not Out" }, agenda: { isPlaceholder: false, items: [] }, chiefGuests: { isPlaceholder: false, items: [] } };
+
+  it("points down the page once everything is announced", () => {
+    expect(announcementLine(set)).toBe("The theme, agenda and chief guests are below.");
+  });
+
+  it("names only what is still to come", () => {
+    expect(announcementLine({ ...set, chiefGuests: { isPlaceholder: true, items: [] } })).toBe("The chief guests will be announced on this page.");
+    expect(announcementLine({ ...set, theme: { isPlaceholder: false, value: " " }, agenda: { isPlaceholder: true, items: [] } })).toBe(
+      "The theme and agenda will be announced on this page.",
+    );
+  });
+
+  it("keeps the original line when nothing is announced", () => {
+    expect(announcementLine(seed)).toBe("The theme, agenda and chief guests will be announced on this page.");
   });
 });
