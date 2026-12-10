@@ -46,6 +46,9 @@ Drafted 1 Dec 2026 from the approved spec. Awaiting Suresh's yes.
 - Only the official logo files, unaltered: no recolour, no stretch,
   no overlap, at least 72px wide, clear space kept.
 - No club-made logo. No tagline other than "Where Leaders Are Made".
+  One exception, decided by Suresh on 10 Dec 2026: the favicon is a
+  generic symbol (a speech bubble with rising bars) in brand colours,
+  never the logo or a club name mark (src/app/icon.svg).
 - Colours and fonts come from DESIGN.md. No other gradients.
 - The logo is never generated or changed with AI. AI images carry
   a label.
