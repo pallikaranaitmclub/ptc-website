@@ -56,3 +56,10 @@ contact TM Guru R (VPM) +91 91599 81834 with consent, page name "100th Milestone
 - postgres role can create triggers on storage.objects.
 - Migration role sees every storage.objects row (storage migration refuses otherwise).
 - pg_cron can be enabled.
+
+## 24h post-launch check (8 Dec 2026, 07:55 UTC): clean
+- All 14 public pages, sitemap.xml and robots.txt return 200 in a real browser on the domain. Plain curl from the sandbox gets Vercel's bot "Security Checkpoint" (403); browsers pass.
+- Production deploy 591a718 READY. Vercel runtime logs API only streams live logs (nothing in a 15s window); no historical error view without Observability.
+- Supabase security advisors: 0 errors; warnings are the intended SECURITY DEFINER doors plus leaked-password protection (plan feature).
+- pg_cron ptc-retention: 2 runs, both succeeded. Forms in last 24h: 2 RSVPs; no failed alerts.
+- Since go-live: PR #2 (leaders' messages, officer notes, President photo, migration 20261207090000 applied live) and PR #3 (RSVP alert email) merged. WhatsApp channel setting fixed (UmI7B, capital I).

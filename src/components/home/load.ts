@@ -1,5 +1,5 @@
 import { getCelebration, getHomeTestimonials, getNextMeeting, getSiteSettings } from "@/lib/content";
-import { getExcom, presidentPortrait } from "@/lib/content/club";
+import { getExcom, presidentPortrait, testimonialRoles } from "@/lib/content/club";
 import { arriveByForMeeting, arriveByForSchedule } from "@/lib/celebration/wording";
 import type { Meeting, MeetingPoster, SiteSettings } from "@/lib/content/types";
 import { formatCalendarDate, formatInIndia } from "@/lib/datetime";
@@ -42,7 +42,7 @@ export async function loadHomeData() {
     settings,
     /** The President's photo for "A message from our President" (newest term, with their consent); null shows the message alone. */
     presidentPortrait: presidentPortrait(excom, club.name, settings.president?.name),
-    testimonials,
+    testimonials: testimonialRoles(testimonials, excom),
     nextMeeting: nextMeeting ? toMeetingView(nextMeeting, settings) : null,
     /** For the card when no meeting is posted: the arrive-by time against the weekly start. */
     scheduleArriveBy: arriveByForSchedule(schedule.arriveBy, schedule.startTime),

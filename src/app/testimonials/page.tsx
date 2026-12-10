@@ -4,9 +4,11 @@ import Link from "next/link";
 import { PageHero } from "@/components/club/PageHero";
 import { VisitInvite } from "@/components/club/VisitInvite";
 import { emptyClass, h2Class, linkClass } from "@/components/club/styles";
+import { TestimonialCaption } from "@/components/club/TestimonialCaption";
 import { Section } from "@/components/ui/Section";
 import { getHomeTestimonials, getSiteSettings } from "@/lib/content";
 import { CONTENT_TAGS, PUBLIC_CACHE_LIFE } from "@/lib/content/cache";
+import { getExcom, testimonialRoles } from "@/lib/content/club";
 import type { Testimonials } from "@/lib/content/types";
 import { pageMetadata } from "@/lib/page-metadata";
 
@@ -19,8 +21,9 @@ export const metadata: Metadata = pageMetadata({ title, description, path: "/tes
 async function loadTestimonials(): Promise<Testimonials> {
   "use cache";
   cacheLife(PUBLIC_CACHE_LIFE);
-  cacheTag(CONTENT_TAGS.testimonials, CONTENT_TAGS.people);
-  return getHomeTestimonials();
+  cacheTag(CONTENT_TAGS.testimonials, CONTENT_TAGS.people, CONTENT_TAGS.excom);
+  const [testimonials, excom] = await Promise.all([getHomeTestimonials(), getExcom()]);
+  return testimonialRoles(testimonials, excom);
 }
 
 export default async function TestimonialsPage() {
@@ -54,7 +57,7 @@ export default async function TestimonialsPage() {
                   <blockquote className="flex-1">
                     <p className="whitespace-pre-line">&ldquo;{item.quote}&rdquo;</p>
                   </blockquote>
-                  <figcaption className="mt-6 border-t border-cool-gray pt-4 font-heading font-semibold text-loyal-blue">{item.name}</figcaption>
+                  <TestimonialCaption item={item} />
                 </figure>
               </li>
             ))}
