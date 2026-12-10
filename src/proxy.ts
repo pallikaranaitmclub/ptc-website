@@ -7,6 +7,7 @@ import { meetingGate, parseMeetingNumber } from "@/lib/content/meeting-gate";
 import { publicReader } from "@/lib/forms/reader";
 import { TABLE_TOPICS } from "@/content/table-topics";
 import { topicNumberFrom } from "@/lib/table-topics/practice";
+import { BEFORE_CHARTER_PATH } from "@/lib/content/album-paths";
 
 /** Published meeting numbers, as /meetings lists them (the seed's while the database has none). */
 const isPublishedMeeting = meetingGate(async () => {
@@ -23,6 +24,7 @@ const isPublishedMeeting = meetingGate(async () => {
 async function meetingProxy(request: NextRequest): Promise<NextResponse> {
   // Never decoded: a meeting number is plain digits, so anything else (including
   // "%" or encoded digits) is not found, with no error and no database call.
+  if (request.nextUrl.pathname === BEFORE_CHARTER_PATH) return NextResponse.next();
   const segment = request.nextUrl.pathname.split("/")[2] ?? "";
   const number = parseMeetingNumber(segment);
   const published = number === null ? false : await isPublishedMeeting(number);

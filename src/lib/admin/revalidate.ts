@@ -1,6 +1,7 @@
 import "server-only";
 import { revalidatePath, updateTag } from "next/cache";
 import { CONTENT_TAGS, type ContentTag } from "@/lib/content/cache";
+import { BEFORE_CHARTER_PATH } from "@/lib/content/album-paths";
 
 /**
  * After an admin save: expire the cached public reads with these tags
@@ -24,7 +25,7 @@ const PAGES_BY_TAG: Record<ContentTag, string[]> = {
   // The President's photo in "A message from our President" comes from the newest term (home and /excom).
   [CONTENT_TAGS.excom]: ["/", "/excom"],
   // A meeting's poster shows on the home card and the /meetings cards too.
-  [CONTENT_TAGS.photos]: ["/", "/meetings", "/gallery", ALBUMS, RECAPS],
+  [CONTENT_TAGS.photos]: ["/", "/meetings", "/gallery", ALBUMS, RECAPS, BEFORE_CHARTER_PATH],
   [CONTENT_TAGS.newsletters]: ["/", "/newsletter"],
 };
 

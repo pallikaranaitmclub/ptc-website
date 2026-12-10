@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { hasSidewaysScroll, seriousAxe } from "./admin-helpers";
-import { ALBUM_NUMBER, GALLERY_PHOTOS, HIDDEN_PHOTO, ISSUES, UNPUBLISHED_PHOTO } from "./club-seed";
+import { ALBUM_NUMBER, CHARTER_PHOTOS, GALLERY_PHOTOS, HIDDEN_PHOTO, ISSUES, UNPUBLISHED_PHOTO } from "./club-seed";
 
 /**
  * G1, G2, G3 and GA7 on the main test server (port 3100): seeded generated
@@ -41,6 +41,27 @@ test("G1 /gallery lists the album with its cover, date, theme and photo count", 
   expect(await allImagesHaveAlt(page)).toEqual([]);
   expect(await page.title()).toMatch(/Photo gallery \| Pallikaranai Toastmasters Club/);
   expect(await page.locator('link[rel="canonical"]').getAttribute("href")).toMatch(/\/gallery$/);
+});
+
+test("Before we chartered: the gallery links to the album of photos with no meeting", async ({ page }) => {
+  await page.goto("/gallery");
+  const card = page.getByTestId("before-charter-card");
+  await expect(card).toHaveAttribute("href", "/gallery/before-we-chartered");
+  await expect(card).toContainText(`${CHARTER_PHOTOS.length} photos`);
+  await card.click();
+  await expect(page).toHaveURL(/\/gallery\/before-we-chartered$/);
+  // the gallery page stays in the DOM, hidden, after a client navigation
+  await expect(page.locator("h1:visible")).toHaveText("Before we chartered");
+  await page.reload();
+  await expect(page.locator("h1")).toHaveCount(1);
+  await expect(page.getByTestId("photo-thumb")).toHaveCount(CHARTER_PHOTOS.length);
+  for (const p of CHARTER_PHOTOS) await expect(page.locator(`main img[alt="${p.alt}"]`).first()).toBeVisible();
+  // meeting photos stay in their own albums
+  expect(await page.content()).not.toContain(GALLERY_PHOTOS[0].alt);
+  expect(await allImagesHaveAlt(page)).toEqual([]);
+  expect(await hasSidewaysScroll(page)).toBe(false);
+  expect(await seriousAxe(page)).toEqual([]);
+  expect(await page.locator('link[rel="canonical"]').getAttribute("href")).toMatch(/\/gallery\/before-we-chartered$/);
 });
 
 test("G1 an album shows only consented, published photos with captions and alt text", async ({ page }) => {
