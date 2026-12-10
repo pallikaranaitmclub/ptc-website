@@ -505,6 +505,22 @@ test("A8 add an admin by email and remove one; the last admin cannot be removed"
   await expect(page.getByTestId("admin-row")).toHaveCount(1);
 });
 
+test("the top loading bar shows while a slow admin page opens", async ({ page }) => {
+  await signIn(page, FAKE_ADMIN);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/admin");
+  await page.route(/[?&]_rsc=/, async (route) => {
+    await new Promise((r) => setTimeout(r, 1500));
+    await route.continue();
+  });
+  const bar = page.getByRole("progressbar", { name: "Loading the page" });
+  await page.getByRole("navigation").getByRole("link", { name: "Messages" }).first().click();
+  await expect(bar).toBeVisible();
+  await expect(page).toHaveURL(/\/admin\/messages$/);
+  await expect(bar).toHaveCount(0);
+  await page.unroute(/[?&]_rsc=/);
+});
+
 test("A9 guests, RSVPs and messages show the right rows and the handled toggles persist", async ({ page }) => {
   await signIn(page, FAKE_ADMIN);
   await page.goto("/admin/guests");
@@ -535,6 +551,21 @@ test("A9 guests, RSVPs and messages show the right rows and the handled toggles 
 
 test.describe("on a phone", () => {
   test.use({ hasTouch: true });
+
+test("A9b a guest registration can be deleted with a second, clear tap", async ({ page }) => {
+  await signIn(page, FAKE_ADMIN);
+  await page.goto("/admin/guests");
+  const rows = page.getByTestId("guest-row");
+  await expect(rows).toHaveCount(SEED_GUESTS.length);
+  const row = rows.filter({ hasText: SEED_GUESTS[0].name });
+  await row.locator("summary", { hasText: "Delete this registration" }).click();
+  await row.getByRole("button", { name: "Yes, delete this registration" }).click();
+  await expect(page.getByTestId("guest-row")).toHaveCount(SEED_GUESTS.length - 1);
+  await expect(page.getByTestId("guest-row").filter({ hasText: SEED_GUESTS[0].name })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId("guest-row")).toHaveCount(SEED_GUESTS.length - 1);
+  expect(store().guest_registrations.some((g) => g.full_name === SEED_GUESTS[0].name)).toBe(false);
+});
 
 test("A10 add a meeting and publish it on a 375px phone with taps and typing only, in under 2 minutes", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });

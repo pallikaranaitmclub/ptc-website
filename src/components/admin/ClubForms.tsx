@@ -326,14 +326,24 @@ export function AddLeaderForm({ meetingId, action }: { meetingId: string; action
 }
 
 /** Delete with a second, clear tap. A details element, so it needs no JavaScript to open. */
-export function DeleteButton({ id, action, what }: { id: string; action: Action; what: string }) {
+export function DeleteButton({
+  id,
+  action,
+  what,
+  note = "This removes it from the website and from the admin pages. It cannot be undone.",
+}: {
+  id: string;
+  action: Action;
+  what: string;
+  note?: string;
+}) {
   const [state, run, pending] = useActionState(action, IDLE);
   return (
     <details className="rounded-card border border-cool-gray bg-white p-4 sm:p-6">
       <summary className="inline-flex min-h-11 cursor-pointer items-center font-semibold text-true-maroon underline underline-offset-4">Delete this {what}</summary>
       <form action={run} className="mt-4 space-y-3">
         <input type="hidden" name="id" value={id} />
-        <p>This removes it from the website and from the admin pages. It cannot be undone.</p>
+        <p>{note}</p>
         <button type="submit" disabled={pending} className={buttonClasses("secondary", "border-true-maroon text-true-maroon")}>
           {pending ? "Deleting..." : `Yes, delete this ${what}`}
         </button>

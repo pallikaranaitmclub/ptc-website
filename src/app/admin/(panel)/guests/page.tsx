@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
+import { DeleteButton } from "@/components/admin/ClubForms";
 import { HandledToggle } from "@/components/admin/Toggles";
 import { EmptyState, PageHeading, PhoneLinks, cardClass } from "@/components/admin/ui";
 import { formatCalendarDate, formatInIndia } from "@/lib/datetime";
 import type { Rsvp } from "@/lib/admin/types";
-import { setGuestHandled } from "../../_actions/inbox";
+import { deleteGuest, setGuestHandled } from "../../_actions/inbox";
 import { adminPageData } from "../../_lib";
 
 export const metadata: Metadata = { title: "Guests and RSVPs" };
@@ -76,6 +77,12 @@ export default async function GuestsPage() {
                 </dl>
                 <PhoneLinks phone={g.phone} message={`Hi ${g.fullName}, this is Pallikaranai Toastmasters Club. Thank you for registering to visit us.`} />
                 <HandledToggle id={g.id} handled={g.handled} action={setGuestHandled} doneLabel="Mark as followed up" name={g.fullName} />
+                <DeleteButton
+                  id={g.id}
+                  action={deleteGuest}
+                  what="registration"
+                  note={`This removes ${g.fullName}'s registration from the admin pages for good. It cannot be undone.`}
+                />
               </li>
             ))}
           </ul>

@@ -120,6 +120,15 @@ export class FakeAdminData implements AdminData {
     this.save();
   }
 
+  async deleteGuest(id: string): Promise<void> {
+    this.mustBeAdmin();
+    const i = this.s.guest_registrations.findIndex((g) => g.id === id);
+    if (i < 0) throw new AdminError("not_found");
+    this.s.guest_registrations.splice(i, 1);
+    this.audit("guest_registrations", id, "delete", []);
+    this.save();
+  }
+
   async listRsvps(): Promise<Rsvp[]> {
     return this.rows(this.s.rsvps)
       .map((r) => {

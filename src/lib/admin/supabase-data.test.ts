@@ -169,6 +169,13 @@ describe("leaders' messages and officer notes reach the tables through the admin
     expect(calls.find((c) => c.op === "select")?.columns).toContain("message");
   });
 
+  it("deleteGuest deletes the row through the admin's session, and a missing row is not_found", async () => {
+    const hit = stubDb([{ id: A }]);
+    await hit.data.deleteGuest(A);
+    expect(hit.calls.find((c) => c.op === "delete")?.table).toBe("guest_registrations");
+    await expect(stubDb([]).data.deleteGuest(A)).rejects.toMatchObject({ code: "not_found" });
+  });
+
   it("saveOfficer writes the note and listOfficers reads it", async () => {
     const { calls, data } = stubDb({ id: A });
     await data.saveOfficer(null, { personId: A, role: "Secretary", termLabel: "2026-27", sortOrder: 4, note: "A note" });

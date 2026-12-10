@@ -106,6 +106,7 @@ describe("admin Server Actions refuse without an admin session", () => {
         "savePerson",
         "saveSettings",
         "setGuestHandled",
+        "deleteGuest",
         "setMessageHandled",
         "setWishStatus",
         // Wave 2: awards, journey, FAQs, testimonials and ExCom
