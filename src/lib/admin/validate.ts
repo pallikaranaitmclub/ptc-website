@@ -32,6 +32,8 @@ const chars = (s: string) => [...s].length;
 export const LEADER_MESSAGE_MAX = 1000;
 export const OFFICER_NOTE_MAX = 400;
 export const ROLE_LABEL_MAX = 100;
+/** The line under a member's name on their quote (testimonials.byline). */
+export const BYLINE_MAX = 80;
 
 /** Plain text from a text box: Windows line ends made plain, spaces at the ends removed; empty means none. */
 function multiline(v: FormDataEntryValue | null | undefined): string {
@@ -345,8 +347,11 @@ export function parseTestimonialForm(fd: FormData): Parsed<TestimonialInput> {
   const quote = str(fd, "quote");
   if (quote === "") errors.quote = "Write their words.";
   else if (chars(quote) > QUOTE_MAX) errors.quote = `Keep the quote to ${QUOTE_MAX} characters or fewer.`;
+  const byline = multiline(fd.get("byline"));
+  if (/[\r\n]/.test(byline)) errors.byline = "Keep it to one line.";
+  else if (chars(byline) > BYLINE_MAX) errors.byline = `Keep the line to ${BYLINE_MAX} characters or fewer.`;
   if (Object.keys(errors).length > 0) return { ok: false, fieldErrors: errors };
-  return { ok: true, value: { personId, quote, consent: on(fd, "consent"), published: on(fd, "published") } };
+  return { ok: true, value: { personId, quote, byline: byline || null, consent: on(fd, "consent"), published: on(fd, "published") } };
 }
 
 export type OfficerForm = { personId: string; role: string; termLabel: string; sortOrder: number; note: string | null };

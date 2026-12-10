@@ -136,6 +136,8 @@ export type TestimonialDoorRow = {
   photo_path: string | null;
   quote: string;
   sort_order: number;
+  /** One line shown under the name, e.g. "Founding member"; null when none or blank. */
+  byline: string | null;
 };
 
 /** One row of public_meeting(p_number): one published meeting with its agenda, recap and public chief guests. */

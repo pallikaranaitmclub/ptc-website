@@ -84,6 +84,8 @@ export type Testimonial = {
   photoPath?: string | null;
   /** The officer role the person holds in the newest term, e.g. "Immediate Past President"; null when none. */
   role?: string | null;
+  /** The club's own line under the name, e.g. "Founding member"; null when none. */
+  byline?: string | null;
 };
 
 export type Testimonials = {

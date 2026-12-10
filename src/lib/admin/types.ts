@@ -147,12 +147,14 @@ export type AdminTestimonial = {
   personId: string;
   personName: string | null;
   quote: string;
+  /** One line under the name, e.g. "Founding member"; null when none. */
+  byline: string | null;
   consent: boolean;
   published: boolean;
   sortOrder: number;
 };
 
-export type TestimonialInput = { personId: string; quote: string; consent: boolean; published: boolean };
+export type TestimonialInput = { personId: string; quote: string; byline: string | null; consent: boolean; published: boolean };
 
 /** public.officer_terms with the person's name. */
 export type AdminOfficer = {

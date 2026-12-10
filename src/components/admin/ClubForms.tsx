@@ -3,7 +3,7 @@
 import { useActionState, useEffect, useRef, type ReactNode } from "react";
 import { IDLE, type AdminActionState } from "@/lib/admin/action-state";
 import type { AdminAward, AdminFaq, AdminMilestone, AdminOfficer, AdminTestimonial } from "@/lib/admin/types";
-import { AWARD_CATEGORIES, AWARD_TITLES, MILESTONE_BODY_MAX, MILESTONE_KINDS, OFFICER_NOTE_MAX, QUOTE_MAX, ROLE_LABEL_MAX } from "@/lib/admin/validate";
+import { AWARD_CATEGORIES, AWARD_TITLES, MILESTONE_BODY_MAX, MILESTONE_KINDS, OFFICER_NOTE_MAX, QUOTE_MAX, ROLE_LABEL_MAX, BYLINE_MAX } from "@/lib/admin/validate";
 import { OFFICER_ROLES } from "@/lib/content/officer-roles";
 import { buttonClasses } from "@/components/ui/Button";
 import { CountedTextArea } from "./CountedTextArea";
@@ -216,6 +216,14 @@ export function TestimonialForm({ testimonial, people, action }: { testimonial: 
               hint='From the People list. The quote shows only if "Show this person on the website" is on for them.'
             />
             <TextArea id="t-quote" name="quote" label="Their words" defaultValue={testimonial?.quote} error={e.quote} rows={5} hint={`Up to ${QUOTE_MAX} characters, exactly as they said it.`} />
+            <Input
+              id="t-byline"
+              name="byline"
+              label="Line under their name (optional)"
+              defaultValue={testimonial?.byline ?? ""}
+              error={e.byline}
+              hint={`For example "Founding member" or "Charter President". One line, up to ${BYLINE_MAX} characters. Their current ExCom role is added before it on its own.`}
+            />
             <Switch
               id="t-consent"
               name="consent"

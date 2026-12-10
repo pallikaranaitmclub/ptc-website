@@ -27,6 +27,7 @@ import {
   parsePage,
   presidentPortrait,
   roleRank,
+  testimonialLine,
   testimonialRoles,
 } from "./club";
 import { getHomeTestimonials } from "./index";
@@ -285,6 +286,16 @@ describe("testimonialRoles: an officer's role under their quote", () => {
   });
 });
 
+describe("testimonialLine: the line under the name", () => {
+  it("is the ExCom role, then the club's own line, joined by a dot; nothing when neither", () => {
+    expect(testimonialLine({ role: "Treasurer", byline: "Founding member" })).toBe("Treasurer · Founding member");
+    expect(testimonialLine({ role: "Treasurer", byline: null })).toBe("Treasurer");
+    expect(testimonialLine({ role: null, byline: "Founding member" })).toBe("Founding member");
+    expect(testimonialLine({})).toBeNull();
+    expect(testimonialLine({ role: " ", byline: "" })).toBeNull();
+  });
+});
+
 // W2: consent, through the fake doors -------------------------------------------
 
 const PUB = id(1);
@@ -383,7 +394,7 @@ describe("W2 consent through the read doors", () => {
 
   it("testimonials: a hidden person's quote never appears", async () => {
     const t = await getHomeTestimonials();
-    expect(t).toEqual({ isPlaceholder: false, items: [{ name: "Shown Person Test", quote: "Shown quote", photoPath: null }] });
+    expect(t).toEqual({ isPlaceholder: false, items: [{ name: "Shown Person Test", quote: "Shown quote", photoPath: null, byline: null }] });
   });
 
   it("recap: a published meeting has its agenda (who as typed) and recap; a draft or unknown number is not found", async () => {
