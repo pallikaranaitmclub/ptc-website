@@ -41,6 +41,8 @@ drop function public.public_photos(integer);
 drop function public.public_meetings();
 drop function public.public_meeting(integer);
 drop function public.public_excom();
+-- public_testimonials changed its shape later (20261210090000_testimonial_byline.sql)
+drop function public.public_testimonials();
 set local role ptc_migrator;
 \ir ../migrations/20261202090200_read_doors.sql
 \ir ../migrations/20261203090000_photo_kinds.sql

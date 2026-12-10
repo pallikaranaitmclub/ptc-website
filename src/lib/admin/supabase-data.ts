@@ -239,6 +239,7 @@ type TestimonialRow = {
   id: string;
   person_id: string;
   quote: string;
+  byline: string | null;
   consent: boolean;
   published: boolean;
   sort_order: number;
@@ -258,7 +259,7 @@ type OfficerRow = {
 const AWARD_COLUMNS = "id, person_id, meeting_id, category, title, awarded_on, published, people(full_name), meetings(number)";
 const MILESTONE_COLUMNS = "id, happened_on, title, body, kind, meeting_id, published, meetings(number)";
 const FAQ_COLUMNS = "id, question, answer, sort_order, published";
-const TESTIMONIAL_COLUMNS = "id, person_id, quote, consent, published, sort_order, people(full_name)";
+const TESTIMONIAL_COLUMNS = "id, person_id, quote, byline, consent, published, sort_order, people(full_name)";
 const OFFICER_COLUMNS = "id, person_id, role, term_label, sort_order, note, people(full_name)";
 
 const toAward = (a: AwardRow): AdminAward => ({
@@ -291,6 +292,7 @@ const toTestimonial = (t: TestimonialRow): AdminTestimonial => ({
   personId: t.person_id,
   personName: t.people?.full_name ?? null,
   quote: t.quote,
+  byline: t.byline ?? null,
   consent: t.consent,
   published: t.published,
   sortOrder: t.sort_order,
@@ -742,7 +744,7 @@ export class SupabaseAdminData implements AdminData {
   }
 
   async saveTestimonial(id: string | null, t: TestimonialInput): Promise<string> {
-    const values: Record<string, unknown> = { person_id: t.personId, quote: t.quote, consent: t.consent, published: t.published };
+    const values: Record<string, unknown> = { person_id: t.personId, quote: t.quote, byline: t.byline, consent: t.consent, published: t.published };
     if (id === null) values.sort_order = await this.nextOrder("testimonials");
     return this.write("testimonials", id, values);
   }

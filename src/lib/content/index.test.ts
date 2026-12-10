@@ -98,15 +98,15 @@ describe("database read path", () => {
   it("testimonialsFromDoor uses the database quotes, or null to keep the seed", async () => {
     const { testimonialsFromDoor } = await import(".");
     expect(testimonialsFromDoor([])).toBeNull();
-    expect(testimonialsFromDoor([{ id: "t", person_id: "p", full_name: "Quote Test", photo_path: null, quote: "Hello", sort_order: 0 }])).toEqual({
+    expect(testimonialsFromDoor([{ id: "t", person_id: "p", full_name: "Quote Test", photo_path: null, quote: "Hello", sort_order: 0, byline: "Founding member" }])).toEqual({
       isPlaceholder: false,
-      items: [{ name: "Quote Test", quote: "Hello", photoPath: null }],
+      items: [{ name: "Quote Test", quote: "Hello", photoPath: null, byline: "Founding member" }],
     });
   });
 
   it("testimonialsFromDoor keeps only a public-media photo", async () => {
     const { testimonialsFromDoor } = await import(".");
-    const row = { id: "t", person_id: "p", full_name: "Quote Test", quote: "Hello", sort_order: 0 };
+    const row = { id: "t", person_id: "p", full_name: "Quote Test", quote: "Hello", sort_order: 0, byline: null };
     expect(testimonialsFromDoor([{ ...row, photo_path: "public-media/people/q.jpg" }])?.items[0]?.photoPath).toBe("public-media/people/q.jpg");
     expect(testimonialsFromDoor([{ ...row, photo_path: "private-media/people/q.jpg" }])?.items[0]?.photoPath).toBeNull();
   });

@@ -32,6 +32,8 @@ drop function public.public_meetings();
 drop function public.public_meeting(integer);
 -- public_excom changed its shape later (20261207090000_leader_messages.sql)
 drop function public.public_excom();
+-- public_testimonials changed its shape later (20261210090000_testimonial_byline.sql)
+drop function public.public_testimonials();
 set local role ptc_migrator;
 \ir ../migrations/20261202090200_read_doors.sql
 reset role;

@@ -17,7 +17,7 @@ import { leaderMessagesFrom } from "./celebration";
 import { getMeetings, meetingFromDoor } from "./index";
 import { OFFICER_ROLES } from "./officer-roles";
 import { readDoor } from "./read";
-import type { Award, AwardCategory, Faq, Meeting, MeetingAgendaRow, MeetingDetail, Milestone, Officer, OfficerTerm, Testimonials } from "./types";
+import type { Award, AwardCategory, Faq, Meeting, MeetingAgendaRow, MeetingDetail, Milestone, Officer, OfficerTerm, Testimonial, Testimonials } from "./types";
 
 // Meetings -------------------------------------------------------------------
 
@@ -312,6 +312,12 @@ export function testimonialRoles(testimonials: Testimonials, terms: readonly Off
       role: officers.find((o) => norm(o.name) === norm(item.name))?.role.trim() ?? null,
     })),
   };
+}
+
+/** The line under a quote's name: the ExCom role, then the club's own line, joined by a dot; null when neither. */
+export function testimonialLine(item: Pick<Testimonial, "role" | "byline">): string | null {
+  const parts = [item.role, item.byline].map((p) => p?.trim()).filter((p): p is string => !!p);
+  return parts.length > 0 ? parts.join(" · ") : null;
 }
 
 /** Officer terms of people who agreed to be shown (public_excom). The seed has none, so no data shows the contact fallback. */

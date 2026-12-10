@@ -206,7 +206,7 @@ describe("Wave 2 club tables mirror RLS", () => {
     expect(await refusal(member.saveFaq(null, { question: "Q?", answer: "A.", published: true }))).toBe("not_allowed");
     expect(await refusal(member.saveAward(null, { personId: P1, meetingId: null, category: "contest", title: "T", awardedOn: "2026-12-01", published: true }))).toBe("not_allowed");
     expect(await refusal(member.saveMilestone(null, { happenedOn: "2026-12-01", title: "T", body: null, kind: "other", meetingId: null, published: true }))).toBe("not_allowed");
-    expect(await refusal(member.saveTestimonial(null, { personId: P1, quote: "Q", consent: true, published: true }))).toBe("not_allowed");
+    expect(await refusal(member.saveTestimonial(null, { personId: P1, quote: "Q", byline: null, consent: true, published: true }))).toBe("not_allowed");
     expect(await refusal(member.saveOfficer(null, { personId: P1, role: "President", termLabel: "2026-27", sortOrder: 0, note: "A note" }))).toBe("not_allowed");
     expect(await refusal(member.deleteFaq((await admin.listFaqs())[0].id))).toBe("not_allowed");
   });

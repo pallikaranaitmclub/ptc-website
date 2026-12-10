@@ -136,6 +136,7 @@ export type FakeTestimonialRow = {
   consent: boolean;
   published: boolean;
   sort_order: number;
+  byline?: string | null;
 };
 
 export type FakeAwardRow = {
@@ -569,6 +570,7 @@ export class FakeFormsBackend implements DoorsBackend {
         photo_path: p.consent_photo && p.photo_path?.startsWith("public-media/") ? p.photo_path : null,
         quote: t.quote,
         sort_order: t.sort_order,
+        byline: notBlank(t.byline)?.trim() ?? null,
       }));
   }
 

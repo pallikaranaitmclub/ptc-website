@@ -50,6 +50,7 @@ export function testimonialsFromDoor(rows: readonly TestimonialDoorRow[]): Testi
       name: r.full_name,
       quote: r.quote,
       photoPath: r.photo_path?.startsWith("public-media/") ? r.photo_path : null,
+      byline: r.byline?.trim() || null,
     })),
   };
 }

@@ -193,11 +193,12 @@ const SEED: Pick<
     { id: uuid("c8", 4), person_id: P.c, role: "Vice President Membership", term_label: "2026-27", starts_on: null, ends_on: null, sort_order: 2, note: "\n\t " },
   ],
   testimonials: [
-    { id: uuid("c9", 1), person_id: P.c, quote: "Third quote", consent: true, published: true, sort_order: 3 },
-    { id: uuid("c9", 2), person_id: P.a, quote: "First quote", consent: true, published: true, sort_order: 1 },
-    { id: uuid("c9", 3), person_id: P.b, quote: "Hidden person", consent: true, published: true, sort_order: 0 },
-    { id: uuid("c9", 4), person_id: P.c, quote: "No consent", consent: false, published: true, sort_order: 2 },
-    { id: uuid("c9", 5), person_id: P.a, quote: "Not published", consent: true, published: false, sort_order: 4 },
+    // Bylines: shown only with a shown quote, trimmed; a blank byline is null.
+    { id: uuid("c9", 1), person_id: P.c, quote: "Third quote", consent: true, published: true, sort_order: 3, byline: " \t " },
+    { id: uuid("c9", 2), person_id: P.a, quote: "First quote", consent: true, published: true, sort_order: 1, byline: "  Founding member " },
+    { id: uuid("c9", 3), person_id: P.b, quote: "Hidden person", consent: true, published: true, sort_order: 0, byline: "Hidden byline" },
+    { id: uuid("c9", 4), person_id: P.c, quote: "No consent", consent: false, published: true, sort_order: 2, byline: "No consent byline" },
+    { id: uuid("c9", 5), person_id: P.a, quote: "Not published", consent: true, published: false, sort_order: 4, byline: null },
   ],
 };
 
@@ -326,8 +327,8 @@ const EXCOM = okJson([
 ]);
 
 const TESTIMONIALS = okJson([
-  { id: uuid("c9", 2), person_id: P.a, full_name: "Contract Guest A", photo_path: "public-media/people/contract-a.jpg", quote: "First quote", sort_order: 1 },
-  { id: uuid("c9", 1), person_id: P.c, full_name: "Contract Guest C", photo_path: null, quote: "Third quote", sort_order: 3 },
+  { id: uuid("c9", 2), person_id: P.a, full_name: "Contract Guest A", photo_path: "public-media/people/contract-a.jpg", quote: "First quote", sort_order: 1, byline: "Founding member" },
+  { id: uuid("c9", 1), person_id: P.c, full_name: "Contract Guest C", photo_path: null, quote: "Third quote", sort_order: 3, byline: null },
 ]);
 
 const photoRow = (p: (typeof SEED.photos)[number], meeting_number: number | null) => ({

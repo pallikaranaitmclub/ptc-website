@@ -134,6 +134,15 @@ describe("W3 saves reach the public read doors and refresh the right pages", () 
     expect((await doors.publicTestimonials()).map((r) => r.quote)).toEqual(["Test words."]);
     expect(revalidatePath).toHaveBeenCalledWith("/testimonials");
     expect(revalidatePath).toHaveBeenCalledWith("/");
+    await redirectOf(club.saveTestimonial(IDLE, form({ id: t.id, person_id: PERSON, quote: "Test words.", byline: "  Founding member ", consent: "on", published: "on" })));
+    expect((await doors.publicTestimonials()).map((r) => r.byline)).toEqual(["Founding member"]);
+    expect((await data.getTestimonial(t.id))?.byline).toBe("Founding member");
+    await redirectOf(club.saveTestimonial(IDLE, form({ id: t.id, person_id: PERSON, quote: "Test words.", byline: "   ", consent: "on", published: "on" })));
+    expect((await data.getTestimonial(t.id))?.byline).toBeNull();
+    const longLine = await club.saveTestimonial(IDLE, form({ person_id: PERSON, quote: "Q", byline: "b".repeat(81), consent: "on" }));
+    expect(longLine.fieldErrors.byline).toBe("Keep the line to 80 characters or fewer.");
+    const twoLines = await club.saveTestimonial(IDLE, form({ person_id: PERSON, quote: "Q", byline: "One\nTwo", consent: "on" }));
+    expect(twoLines.fieldErrors.byline).toBe("Keep it to one line.");
     const long = await club.saveTestimonial(IDLE, form({ person_id: PERSON, quote: "x".repeat(401), consent: "on" }));
     expect(long.fieldErrors.quote).toMatch(/400/);
   });

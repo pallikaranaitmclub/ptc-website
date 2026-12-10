@@ -490,6 +490,7 @@ export class FakeAdminData implements AdminData {
       personId: t.person_id,
       personName: this.personName(t.person_id),
       quote: t.quote,
+      byline: t.byline ?? null,
       consent: t.consent,
       published: t.published,
       sortOrder: t.sort_order,
@@ -514,6 +515,7 @@ export class FakeAdminData implements AdminData {
     return this.upsert("testimonials", id, {
       person_id: input.personId,
       quote: input.quote,
+      byline: input.byline,
       consent: input.consent,
       published: input.published,
       sort_order: existing?.sort_order ?? this.nextOrder(this.s.testimonials),

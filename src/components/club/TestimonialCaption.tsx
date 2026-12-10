@@ -1,10 +1,12 @@
 import Image from "next/image";
+import { testimonialLine } from "@/lib/content/club";
 import { mediaUrl } from "@/lib/content/media";
 import type { Testimonial } from "@/lib/content/types";
 
-/** Who said it: their photo (only with photo consent), name and, for an officer, their role. */
+/** Who said it: their photo (only with photo consent), name, and a line with their ExCom role and the club's own words. */
 export function TestimonialCaption({ item }: { item: Testimonial }) {
   const photo = mediaUrl(item.photoPath ?? null);
+  const line = testimonialLine(item);
   return (
     <figcaption className="mt-6 flex items-center gap-4 border-t border-cool-gray pt-4">
       {photo && (
@@ -12,7 +14,7 @@ export function TestimonialCaption({ item }: { item: Testimonial }) {
       )}
       <span>
         <span className="block font-heading font-semibold text-loyal-blue">{item.name}</span>
-        {item.role && <span className="block text-small text-true-maroon">{item.role}</span>}
+        {line && <span className="block text-small text-true-maroon">{line}</span>}
       </span>
     </figcaption>
   );
