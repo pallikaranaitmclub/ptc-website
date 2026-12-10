@@ -3,15 +3,14 @@ import { cacheLife, cacheTag } from "next/cache";
 import { HomeView } from "@/components/home/HomeView";
 import { CONTENT_TAGS, PUBLIC_CACHE_LIFE } from "@/lib/content/cache";
 import { loadHomeData } from "@/components/home/load";
-import { jsonLdScript, organizationJsonLd } from "@/lib/jsonld";
-import { siteUrl } from "@/lib/site";
+import { OrganizationLd } from "@/components/club/OrganizationLd";
 
 // The whole page must come from the static prerender (checked at build time).
 export const ensureStatic = "navigation";
 
-const title = "Toastmasters Pallikaranai: a public speaking club in Chennai";
+const title = "Public Speaking Club in Chennai | Pallikaranai Toastmasters Club";
 const description =
-  "Pallikaranai Toastmasters Club is a friendly public speaking club in Chennai. Join Toastmasters Pallikaranai as a guest any Sunday, 4:00 PM to 6:00 PM.";
+  "A friendly public speaking club in Chennai for speaking and leadership skills, in Pallikaranai near Velachery and OMR. Guests welcome every Sunday, 4 to 6 PM.";
 
 export const metadata: Metadata = {
   title: { absolute: title },
@@ -29,10 +28,7 @@ export default async function HomePage() {
   const data = await loadHomeData();
   return (
     <>
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: jsonLdScript(organizationJsonLd(data.settings, `${siteUrl()}/`)) }}
-      />
+      <OrganizationLd settings={data.settings} withWebsite />
       <HomeView data={data} />
     </>
   );

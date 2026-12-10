@@ -18,7 +18,7 @@ export function HeroBlue({ data }: { data: HomeData }) {
               {settings.club.name}
             </h1>
             <p className="mt-6 max-w-2xl text-body md:text-h3-lg md:leading-normal">
-              A friendly public speaking club in Pallikaranai, Chennai. Come to a Sunday meeting as our guest.
+              A friendly public speaking and leadership club in Pallikaranai, Chennai, near Velachery, Medavakkam and OMR. Come to a Sunday meeting as our guest.
             </p>
             <div className="mt-8">
               <CtaButtons whatsappUrl={data.whatsappUrl} onBlue />

@@ -53,7 +53,7 @@ describe("Event JSON-LD (H10)", () => {
           addressCountry: "IN",
         },
       },
-      organizer: { "@type": "Organization", name: "Pallikaranai Toastmasters Club", url: "https://example.org/" },
+      organizer: { "@type": "Organization", "@id": "https://example.org/#organization", name: "Pallikaranai Toastmasters Club", url: "https://example.org/" },
     });
     expect(ld.description).toContain("Sunday, 13 December 2026, 3:45 PM to 6:00 PM India time");
     expect(JSON.stringify(ld)).not.toMatch(/performer|offers/);
