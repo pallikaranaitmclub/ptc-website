@@ -111,6 +111,17 @@ describe("R3 meeting and album numbers in the address are never decoded", () => 
   );
 });
 
+describe("/gallery/before-we-chartered is a real album, not a meeting number", () => {
+  it("goes on to the page; near misses still get the 404 rewrite", async () => {
+    const rewrite = (res: Response) => res.headers.get("x-middleware-rewrite") ?? "";
+    const ok = await proxy(new NextRequest("http://localhost:3000/gallery/before-we-chartered"));
+    expect(rewrite(ok)).toBe("");
+    for (const path of ["/gallery/before-we-chartered/x", "/gallery/Before-we-chartered", "/meetings/before-we-chartered"]) {
+      expect(rewrite(await proxy(new NextRequest(`http://localhost:3000${path}`)))).toContain("/_not-found-meeting");
+    }
+  });
+});
+
 describe("/table-topics/<n>: only the practice topics 1 to 50 exist", () => {
   const rewrite = (res: Response) => res.headers.get("x-middleware-rewrite") ?? "";
 

@@ -53,6 +53,11 @@ export const GALLERY_PHOTOS = Array.from({ length: 8 }, (_, i) => ({
 /** Must never appear: no consent (private file), and a consented photo that is not published. */
 export const HIDDEN_PHOTO = { id: id(320), name: `photos/${ALBUM_NUMBER}/e2e00020-private.png`, alt: "Hidden test photo without consent" };
 export const UNPUBLISHED_PHOTO = { id: id(321), name: `photos/${ALBUM_NUMBER}/e2e00021-unpub.png`, alt: "Unpublished test photo" };
+/** Photos of no meeting: the "Before we chartered" album. */
+export const CHARTER_PHOTOS = [
+  { id: id(322), name: "photos/before-charter/e2e00022-seed.png", alt: "Test open house flyer" },
+  { id: id(323), name: "photos/before-charter/e2e00023-seed.png", alt: "Test open house group photo" },
+];
 export const ISSUES = {
   published: { id: id(330), number: 2, title: "Test Pulse issue two", pdf: "newsletters/2/e2e00030.pdf", cover: "newsletters/2/e2e00030-cover.png" },
   draft: { id: id(331), number: 3, title: "Draft Pulse issue three", pdf: "newsletters/3/e2e00031.pdf" },
@@ -86,6 +91,17 @@ export function gallerySeedState(): Pick<FakeState, "photos" | "newsletters" | "
         created_at: "2025-11-10T10:00:00.000Z",
       })),
       { id: HIDDEN_PHOTO.id, meeting_id: meetingIdOf, storage_path: `private-media/${HIDDEN_PHOTO.name}`, caption: null, alt_text: HIDDEN_PHOTO.alt, consent_confirmed: false, published: true, sort_order: 20 },
+      ...CHARTER_PHOTOS.map((p, i) => ({
+        id: p.id,
+        meeting_id: null,
+        storage_path: `public-media/${p.name}`,
+        caption: null,
+        alt_text: p.alt,
+        consent_confirmed: true,
+        published: true,
+        sort_order: i,
+        created_at: "2025-11-10T10:00:00.000Z",
+      })),
       { id: UNPUBLISHED_PHOTO.id, meeting_id: meetingIdOf, storage_path: `private-media/${UNPUBLISHED_PHOTO.name}`, caption: null, alt_text: UNPUBLISHED_PHOTO.alt, consent_confirmed: true, published: false, sort_order: 21 },
     ],
     newsletters: [
@@ -94,6 +110,7 @@ export function gallerySeedState(): Pick<FakeState, "photos" | "newsletters" | "
     ],
     storage_objects: [
       ...GALLERY_PHOTOS.map((p, i) => stored("public-media", p.name, png(i), "image/png")),
+      ...CHARTER_PHOTOS.map((p, i) => stored("public-media", p.name, png(i + 1), "image/png")),
       stored("private-media", HIDDEN_PHOTO.name, png(1), "image/png"),
       stored("private-media", UNPUBLISHED_PHOTO.name, png(2), "image/png"),
       stored("public-media", ISSUES.published.pdf, makePdf("Test Pulse issue two"), "application/pdf"),

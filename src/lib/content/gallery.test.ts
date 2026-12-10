@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PhotoDoorRow, PhotoKind } from "@/lib/forms/backend/types";
-import { PHOTO_GROUPS, albumsFrom, groupByKind, issueFromDoor, mediaUrl, monthYear, photoFromDoor, recapPhotos } from "./gallery";
+import { PHOTO_GROUPS, albumsFrom, beforeCharterFrom, groupByKind, issueFromDoor, mediaUrl, monthYear, photoFromDoor, recapPhotos } from "./gallery";
 import type { Meeting } from "./types";
 
 const SUPA = "https://example-project.supabase.co";
@@ -47,6 +47,17 @@ describe("albumsFrom (G1)", () => {
   it("every photo has alt text", () => {
     expect(photoFromDoor(row("1", 104, "public-media/p/1.webp", null), true)?.alt).toBe("Photo from Meeting #104 of Pallikaranai Toastmasters Club");
     expect(photoFromDoor(row("1", null, "public-media/p/1.webp", "  "), true)?.alt).toBe("Photo from a Pallikaranai Toastmasters Club meeting");
+  });
+});
+
+describe("beforeCharterFrom", () => {
+  it("keeps only public photos of no meeting, in door order", () => {
+    const photos = beforeCharterFrom(
+      [row("a", null, "public-media/photos/before-charter/a.webp"), row("b", 104, "public-media/p/b.webp"), row("c", null, "private-media/p/c.webp"), row("d", null, "public-media/photos/before-charter/d.webp", null)],
+      true,
+    );
+    expect(photos.map((p) => p.id)).toEqual(["a", "d"]);
+    expect(photos[1].alt.trim()).not.toBe("");
   });
 });
 

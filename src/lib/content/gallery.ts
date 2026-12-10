@@ -102,6 +102,19 @@ export function albumsFrom(rows: readonly PhotoDoorRow[], meetings: readonly Mee
     });
 }
 
+/** Photos of no meeting (the 2024 open houses before the charter), in their sort order. */
+export function beforeCharterFrom(rows: readonly PhotoDoorRow[], fake?: boolean): GalleryPhoto[] {
+  return rows.filter((r) => r.meeting_number === null).flatMap((r) => photoFromDoor(r, fake) ?? []);
+}
+
+export async function getBeforeCharterPhotos(): Promise<GalleryPhoto[]> {
+  "use cache";
+  cacheLife(PUBLIC_CACHE_LIFE);
+  cacheTag(CONTENT_TAGS.photos);
+  const rows = (await readDoor("photos", (r) => r.publicPhotos(null))) ?? [];
+  return beforeCharterFrom(rows);
+}
+
 export async function getGalleryAlbums(): Promise<GalleryAlbum[]> {
   "use cache";
   cacheLife(PUBLIC_CACHE_LIFE);

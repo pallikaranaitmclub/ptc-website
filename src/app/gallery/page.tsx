@@ -9,7 +9,8 @@ import { ButtonLink } from "@/components/ui/Button";
 import { Section } from "@/components/ui/Section";
 import { getSiteSettings } from "@/lib/content";
 import { CONTENT_TAGS, PUBLIC_CACHE_LIFE } from "@/lib/content/cache";
-import { getGalleryAlbums, type GalleryAlbum } from "@/lib/content/gallery";
+import { BEFORE_CHARTER_PATH } from "@/lib/content/album-paths";
+import { getBeforeCharterPhotos, getGalleryAlbums, type GalleryAlbum } from "@/lib/content/gallery";
 import { formatInIndia } from "@/lib/datetime";
 import { pageMetadata } from "@/lib/page-metadata";
 
@@ -29,7 +30,8 @@ async function loadAlbums(): Promise<GalleryAlbum[]> {
 const frameClass = "relative aspect-[4/3] overflow-hidden rounded-t-card bg-fair-gray";
 
 export default async function GalleryPage() {
-  const [albums, settings] = await Promise.all([loadAlbums(), getSiteSettings()]);
+  const [albums, beforeCharter, settings] = await Promise.all([loadAlbums(), getBeforeCharterPhotos(), getSiteSettings()]);
+  const charterCover = beforeCharter[0];
   return (
     <>
       <PageHero id="gallery-title" eyebrow="Club life" title="Photo gallery">
@@ -83,6 +85,41 @@ export default async function GalleryPage() {
           </ul>
         )}
       </Section>
+
+      {charterCover && (
+        <Section labelledBy="before-charter-title">
+          <h2 id="before-charter-title" className={h2Class}>
+            Before we chartered
+          </h2>
+          <ul className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            <li>
+              <Link
+                href={BEFORE_CHARTER_PATH}
+                className="group block h-full rounded-card border border-cool-gray bg-white hover:border-loyal-blue"
+                data-testid="before-charter-card"
+              >
+                <div className={frameClass}>
+                  <Image
+                    src={charterCover.src}
+                    alt={charterCover.alt}
+                    fill
+                    sizes="(min-width: 1024px) 352px, (min-width: 640px) 50vw, calc(100vw - 32px)"
+                    loading="lazy"
+                    className="object-cover"
+                  />
+                </div>
+                <div className="p-5">
+                  <p className="font-heading text-h3 font-semibold text-loyal-blue group-hover:underline">Open houses, 2024</p>
+                  <p className="mt-1 text-ink-soft">How the club began</p>
+                  <p className="mt-2 text-small font-semibold text-true-maroon">
+                    {beforeCharter.length === 1 ? "1 photo" : `${beforeCharter.length} photos`}
+                  </p>
+                </div>
+              </Link>
+            </li>
+          </ul>
+        </Section>
+      )}
 
       <VisitInvite settings={settings} />
     </>
