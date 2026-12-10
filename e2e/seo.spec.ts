@@ -77,12 +77,14 @@ test("llms.txt summarises the club for answer engines", async ({ request }) => {
   expect(text).toContain("http://localhost:3000/visit");
 });
 
-test("the favicon is a plain loyal-blue square, never the logo", async ({ page, request }) => {
+test("the favicon is a brand-colour symbol, never the logo", async ({ page, request }) => {
   await page.goto("/");
   const href = await page.locator('link[rel="icon"][type="image/svg+xml"]').getAttribute("href");
   expect(href).toBeTruthy();
   const svg = await (await request.get(href!)).text();
   expect(svg).toContain('fill="#004165"');
-  expect(svg).not.toMatch(/<image|<path|<text/);
+  expect(svg).toContain('fill="#F2DF74"');
+  // drawn shapes only: no embedded picture (the logo) and no lettering
+  expect(svg).not.toMatch(/<image|<text|base64/);
   expect((await request.get("/favicon.ico")).status()).toBe(200);
 });
