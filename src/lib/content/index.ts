@@ -44,7 +44,14 @@ export function meetingFromDoor(row: MeetingDoorRow, fake?: boolean): Meeting {
 
 export function testimonialsFromDoor(rows: readonly TestimonialDoorRow[]): Testimonials | null {
   if (rows.length === 0) return null;
-  return { isPlaceholder: false, items: rows.map((r) => ({ name: r.full_name, quote: r.quote })) };
+  return {
+    isPlaceholder: false,
+    items: rows.map((r) => ({
+      name: r.full_name,
+      quote: r.quote,
+      photoPath: r.photo_path?.startsWith("public-media/") ? r.photo_path : null,
+    })),
+  };
 }
 
 

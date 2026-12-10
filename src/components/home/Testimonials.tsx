@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { TestimonialCaption } from "@/components/club/TestimonialCaption";
 import { Section } from "@/components/ui/Section";
 import type { HomeData } from "./load";
 
@@ -21,9 +22,7 @@ export function Testimonials({ data }: { data: HomeData }) {
               <blockquote className="flex-1">
                 <p>&ldquo;{item.quote}&rdquo;</p>
               </blockquote>
-              <figcaption className="mt-6 border-t border-cool-gray pt-4 font-heading font-semibold text-loyal-blue">
-                {item.name}
-              </figcaption>
+              <TestimonialCaption item={item} />
             </figure>
           </li>
         ))}

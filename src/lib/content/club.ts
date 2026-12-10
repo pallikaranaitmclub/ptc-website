@@ -17,7 +17,7 @@ import { leaderMessagesFrom } from "./celebration";
 import { getMeetings, meetingFromDoor } from "./index";
 import { OFFICER_ROLES } from "./officer-roles";
 import { readDoor } from "./read";
-import type { Award, AwardCategory, Faq, Meeting, MeetingAgendaRow, MeetingDetail, Milestone, Officer, OfficerTerm } from "./types";
+import type { Award, AwardCategory, Faq, Meeting, MeetingAgendaRow, MeetingDetail, Milestone, Officer, OfficerTerm, Testimonials } from "./types";
 
 // Meetings -------------------------------------------------------------------
 
@@ -294,6 +294,24 @@ export function presidentPortrait(
   if (!president?.photoPath?.startsWith("public-media/")) return null;
   if (!presidentName || norm(presidentName) === "" || norm(president.name) !== norm(presidentName)) return null;
   return { photoPath: president.photoPath, alt: `${president.name}, President of ${clubName}` };
+}
+
+/**
+ * Adds, under each member quote, the officer role the person holds in the
+ * newest term public_excom returns (matched by name, as presidentPortrait
+ * does). Older terms never count. Placeholders are returned unchanged.
+ */
+export function testimonialRoles(testimonials: Testimonials, terms: readonly OfficerTerm[]): Testimonials {
+  if (testimonials.isPlaceholder) return testimonials;
+  const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
+  const officers = terms[0]?.officers ?? [];
+  return {
+    ...testimonials,
+    items: testimonials.items.map((item) => ({
+      ...item,
+      role: officers.find((o) => norm(o.name) === norm(item.name))?.role.trim() ?? null,
+    })),
+  };
 }
 
 /** Officer terms of people who agreed to be shown (public_excom). The seed has none, so no data shows the contact fallback. */

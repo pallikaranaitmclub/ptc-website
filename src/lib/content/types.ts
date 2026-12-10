@@ -80,6 +80,10 @@ export type PresidentMessage = { message: string; name: string };
 export type Testimonial = {
   name: string;
   quote: string;
+  /** "<bucket>/<file>" in public-media, only with photo consent; absent on placeholders. */
+  photoPath?: string | null;
+  /** The officer role the person holds in the newest term, e.g. "Immediate Past President"; null when none. */
+  role?: string | null;
 };
 
 export type Testimonials = {

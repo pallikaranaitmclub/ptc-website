@@ -27,6 +27,7 @@ import {
   parsePage,
   presidentPortrait,
   roleRank,
+  testimonialRoles,
 } from "./club";
 import { getHomeTestimonials } from "./index";
 
@@ -253,6 +254,37 @@ describe("presidentPortrait: the President's photo from the newest term (L4)", (
   });
 });
 
+describe("testimonialRoles: an officer's role under their quote", () => {
+  const officer = (over: Partial<Officer>): Officer => ({
+    role: "Immediate Past President",
+    name: "Quote Officer Test",
+    photoPath: null,
+    phone: null,
+    email: null,
+    sortOrder: 0,
+    note: null,
+    ...over,
+  });
+  const quotes = (names: string[]) => ({ isPlaceholder: false, items: names.map((name) => ({ name, quote: "Hello", photoPath: null })) });
+
+  it("adds the role the person holds in the newest term, matching the name loosely", () => {
+    const terms = [{ termLabel: "2026-27", officers: [officer({})] }];
+    const out = testimonialRoles(quotes(["  quote officer TEST ", "Member Test"]), terms);
+    expect(out.items.map((i) => i.role)).toEqual(["Immediate Past President", null]);
+  });
+
+  it("never uses an older term's role, and leaves placeholders alone", () => {
+    const terms = [
+      { termLabel: "2026-27", officers: [officer({ name: "Someone Else Test", role: "President" })] },
+      { termLabel: "2025-26", officers: [officer({ role: "President" })] },
+    ];
+    expect(testimonialRoles(quotes(["Quote Officer Test"]), terms).items[0]?.role).toBeNull();
+    expect(testimonialRoles(quotes(["Quote Officer Test"]), []).items[0]?.role).toBeNull();
+    const placeholder = { isPlaceholder: true, items: [{ name: "Quote Officer Test", quote: "Hi" }] };
+    expect(testimonialRoles(placeholder, [{ termLabel: "2026-27", officers: [officer({})] }])).toBe(placeholder);
+  });
+});
+
 // W2: consent, through the fake doors -------------------------------------------
 
 const PUB = id(1);
@@ -351,7 +383,7 @@ describe("W2 consent through the read doors", () => {
 
   it("testimonials: a hidden person's quote never appears", async () => {
     const t = await getHomeTestimonials();
-    expect(t).toEqual({ isPlaceholder: false, items: [{ name: "Shown Person Test", quote: "Shown quote" }] });
+    expect(t).toEqual({ isPlaceholder: false, items: [{ name: "Shown Person Test", quote: "Shown quote", photoPath: null }] });
   });
 
   it("recap: a published meeting has its agenda (who as typed) and recap; a draft or unknown number is not found", async () => {
