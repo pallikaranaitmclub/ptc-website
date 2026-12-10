@@ -3,6 +3,9 @@ import { TestimonialCaption } from "@/components/club/TestimonialCaption";
 import { Section } from "@/components/ui/Section";
 import type { HomeData } from "./load";
 
+/** The home page shows the first few quotes; /testimonials has them all. */
+const HOME_QUOTES = 3;
+
 export function Testimonials({ data }: { data: HomeData }) {
   const { testimonials } = data;
   return (
@@ -16,7 +19,7 @@ export function Testimonials({ data }: { data: HomeData }) {
         </p>
       )}
       <ul className="mt-10 grid gap-6 md:grid-cols-3">
-        {testimonials.items.map((item) => (
+        {testimonials.items.slice(0, HOME_QUOTES).map((item) => (
           <li key={item.name} className="flex flex-col rounded-card border border-cool-gray bg-white p-6">
             <figure className="flex flex-1 flex-col">
               <blockquote className="flex-1">
