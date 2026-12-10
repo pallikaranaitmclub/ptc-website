@@ -57,6 +57,14 @@ contact TM Guru R (VPM) +91 91599 81834 with consent, page name "100th Milestone
 - Migration role sees every storage.objects row (storage migration refuses otherwise).
 - pg_cron can be enabled.
 
+## 72h post-launch check (10 Dec 2026, 07:55 UTC): clean
+- 19 public pages, sitemap.xml, robots.txt and llms.txt return 200 in a real browser.
+- Production deploys READY (latest 085a603, PR #8). Alert sender switched to noreply@pallikaranaitoastmasters.org (Resend domain verified); test guest alert delivered and marked sent.
+- Supabase advisors: 0 errors (same intended SECURITY DEFINER warnings, leaked-password protection, unused indexes).
+- Alerts: no new failures. One old 'failed' guest alert from 2 Dec (before mail was set up).
+- pg_cron ptc-retention: 3 runs in 72h, all succeeded.
+- Not checked: Supabase log queries (Management API logs endpoint changed; old query format refused). Vercel has no historical runtime error view without Observability.
+
 ## 24h post-launch check (8 Dec 2026, 07:55 UTC): clean
 - All 14 public pages, sitemap.xml and robots.txt return 200 in a real browser on the domain. Plain curl from the sandbox gets Vercel's bot "Security Checkpoint" (403); browsers pass.
 - Production deploy 591a718 READY. Vercel runtime logs API only streams live logs (nothing in a 15s window); no historical error view without Observability.
