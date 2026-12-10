@@ -5,6 +5,7 @@ import { cacheLife } from "next/cache";
 import { FormNotAvailable } from "@/components/forms/FormNotAvailable";
 import { FormPanel, type FormFrame } from "@/components/forms/FormPanel";
 import { VisitForm } from "@/components/forms/VisitForm";
+import { OrganizationLd } from "@/components/club/OrganizationLd";
 import { Container, Section } from "@/components/ui/Section";
 import { getSiteSettings } from "@/lib/content";
 import { upcomingSundays } from "@/lib/forms/visit-dates";
@@ -15,7 +16,7 @@ import { registerGuest } from "./actions";
 // The page is prerendered; only the form submission runs per request.
 export const ensureStatic = "navigation";
 
-const title = "Visit Toastmasters Pallikaranai as a guest";
+const title = "Visit a Toastmasters club in Chennai as a guest | Pallikaranai Toastmasters";
 const description =
   "Come to Toastmasters Pallikaranai, a friendly public speaking club in Chennai, as a guest any Sunday, 4:00 PM to 6:00 PM. Tell us which Sunday you would like to come.";
 
@@ -58,6 +59,7 @@ export default async function VisitPage() {
 
   return (
     <>
+      <OrganizationLd settings={settings} />
       <section aria-labelledby="visit-title" className="bg-loyal-blue py-14 text-white md:py-24">
         <Container>
           <p className="font-heading text-small font-semibold tracking-wide text-happy-yellow uppercase">

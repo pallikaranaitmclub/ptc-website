@@ -34,8 +34,8 @@ export const metadata: Metadata = {
     type: "website",
   },
   twitter: { card: "summary_large_image" },
-  // No favicon yet: the brand rules keep the logo at 72px or wider. See README.
-  icons: { icon: "data:," },
+  // The favicon (src/app/icon.svg, favicon.ico, apple-icon.png) is a plain loyal-blue square:
+  // the logo must stay 72px or wider and the club may not make its own mark (CONSTITUTION.md 4).
 };
 
 export const viewport: Viewport = {

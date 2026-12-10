@@ -19,7 +19,7 @@ import { serverNow } from "@/lib/test-clock";
 // works without JavaScript, as /guestbook does); the meetings are cached for a minute.
 export const instant = false;
 
-const title = "Meetings";
+const title = "Toastmasters meetings in Chennai";
 const description =
   "Upcoming and past meetings of Pallikaranai Toastmasters Club in Chennai. We meet every Sunday, 4:00 PM to 6:00 PM, and guests are welcome.";
 

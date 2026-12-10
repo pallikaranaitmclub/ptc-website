@@ -5,6 +5,7 @@ import { FormNotAvailable } from "@/components/forms/FormNotAvailable";
 import { FormPanel, type FormFrame } from "@/components/forms/FormPanel";
 import { MapCard } from "@/components/home/MapCard";
 import { buttonClasses, ChatIcon } from "@/components/ui/Button";
+import { OrganizationLd } from "@/components/club/OrganizationLd";
 import { Container, Section } from "@/components/ui/Section";
 import { getSiteSettings } from "@/lib/content";
 import { directionsUrl, fullAddress, mapEmbedUrl, telUrl, whatsappUrl } from "@/lib/links";
@@ -12,14 +13,15 @@ import { sendContactMessage } from "./actions";
 
 export const ensureStatic = "navigation";
 
-const title = "Contact us";
+const title = "Contact us in Chennai";
 const description =
   "Contact Pallikaranai Toastmasters Club in Chennai: find our Sunday venue in Pallikaranai, call or WhatsApp TM Guru R, or send the club a message.";
 
 export const metadata: Metadata = pageMetadata({ title, description, path: "/contact" });
 
 export default async function ContactPage() {
-  const { schedule, venue, contact } = await getSiteSettings();
+  const settings = await getSiteSettings();
+  const { schedule, venue, contact } = settings;
   const wa = whatsappUrl(contact.whatsappDigits, contact.whatsappMessage);
   const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? "";
   const frame: FormFrame = { headingId: "message-title", heading: "Send us a message" };
@@ -31,6 +33,7 @@ export default async function ContactPage() {
 
   return (
     <>
+      <OrganizationLd settings={settings} />
       <section aria-labelledby="contact-title" className="bg-loyal-blue py-14 text-white md:py-24">
         <Container>
           <h1 id="contact-title" className="text-h1 font-bold md:text-h1-lg">

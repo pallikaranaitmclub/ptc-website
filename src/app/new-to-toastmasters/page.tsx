@@ -12,7 +12,7 @@ import type { Faq } from "@/lib/content/types";
 import { faqPageJsonLd, jsonLdScript } from "@/lib/jsonld";
 import { pageMetadata } from "@/lib/page-metadata";
 
-const title = "New to Toastmasters?";
+const title = "New to Toastmasters? Public speaking in Chennai";
 // Toastmasters International's own pages, opened in the same tab.
 const PATHWAYS_URL = "https://www.toastmasters.org/education/pathways";
 const VIDEO_LIBRARY_URL = "https://www.toastmasters.org/resources/video-library";

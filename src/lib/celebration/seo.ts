@@ -54,7 +54,8 @@ export function celebrationEventJsonLd(c: Celebration, settings: SiteSettings, o
     url: `${origin}${c.path}`,
     image: [`${origin}${CELEBRATION_IMAGE_PATH}`],
     location: place,
-    organizer: { "@type": "Organization", name: club.name, url: `${origin}/` },
+    // The same @id as the club's Organization (src/lib/jsonld.ts ORGANIZATION_ID).
+    organizer: { "@type": "Organization", "@id": `${origin}/#organization`, name: club.name, url: `${origin}/` },
   };
 }
 

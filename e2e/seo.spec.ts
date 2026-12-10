@@ -5,7 +5,7 @@ const SITE = "http://localhost:3000";
 // AC8: search and sharing metadata.
 test("home has title, description, canonical, Open Graph and JSON-LD", async ({ page }) => {
   await page.goto("/");
-  await expect(page).toHaveTitle(/Toastmasters Pallikaranai/);
+  await expect(page).toHaveTitle(/^Public Speaking Club in Chennai \| Pallikaranai Toastmasters Club$/);
   const meta = (sel: string) => page.locator(sel).first().getAttribute("content");
   expect(await meta('meta[name="description"]')).toMatch(/public speaking club (in )?Chennai/i);
   expect(await page.locator('link[rel="canonical"]').getAttribute("href")).toMatch(/^http:\/\/localhost:3000\/?$/);
@@ -25,6 +25,19 @@ test("home has title, description, canonical, Open Graph and JSON-LD", async ({ 
   expect(org.address.streetAddress).toContain("9-29, 5th Cross Street");
   expect(org.address.postalCode).toBe("600100");
   expect(JSON.stringify(org)).toContain("Sunday");
+  expect(org["@id"]).toBe("http://localhost:3000/#organization");
+  expect(org.address.addressRegion).toBe("Tamil Nadu");
+  const site = ld.map((s) => JSON.parse(s)).find((d) => d["@type"] === "WebSite");
+  expect(site?.publisher).toEqual({ "@id": "http://localhost:3000/#organization" });
+});
+
+test("visit and contact name Chennai and carry the club's Organization", async ({ page }) => {
+  for (const path of ["/visit", "/contact"]) {
+    await page.goto(path);
+    await expect(page).toHaveTitle(/Chennai/);
+    const ld = await page.locator('script[type="application/ld+json"]').allTextContents();
+    expect(ld.map((s) => JSON.parse(s)).some((d) => d["@id"] === "http://localhost:3000/#organization"), path).toBe(true);
+  }
 });
 
 test("share image is a 1200x630 PNG", async ({ page, request }) => {
@@ -52,4 +65,24 @@ test("robots.txt exists and points to the sitemap", async ({ request }) => {
   const res = await request.get("/robots.txt");
   expect(res.status()).toBe(200);
   expect(await res.text()).toContain(`Sitemap: ${SITE}/sitemap.xml`);
+});
+
+test("llms.txt summarises the club for answer engines", async ({ request }) => {
+  const res = await request.get("/llms.txt");
+  expect(res.status()).toBe(200);
+  expect(res.headers()["content-type"]).toContain("text/plain");
+  const text = await res.text();
+  expect(text.startsWith("# Pallikaranai Toastmasters Club")).toBe(true);
+  expect(text).toContain("public speaking and leadership club in Pallikaranai, Chennai");
+  expect(text).toContain("http://localhost:3000/visit");
+});
+
+test("the favicon is a plain loyal-blue square, never the logo", async ({ page, request }) => {
+  await page.goto("/");
+  const href = await page.locator('link[rel="icon"][type="image/svg+xml"]').getAttribute("href");
+  expect(href).toBeTruthy();
+  const svg = await (await request.get(href!)).text();
+  expect(svg).toContain('fill="#004165"');
+  expect(svg).not.toMatch(/<image|<path|<text/);
+  expect((await request.get("/favicon.ico")).status()).toBe(200);
 });
