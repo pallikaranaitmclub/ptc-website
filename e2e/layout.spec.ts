@@ -170,10 +170,10 @@ test("a slow page change shows the top loading bar, then hides it", async ({ pag
   await expect(bar).toHaveCount(0);
 });
 
-test("a jump within the page never shows the loading bar", async ({ page }) => {
+test("a link to the page already open never shows the loading bar", async ({ page }) => {
   await page.goto("/");
-  await page.locator('a[href="#main"]').focus();
-  await page.keyboard.press("Enter");
+  // The first banner link is the logo, which points at "/".
+  await page.getByRole("banner").getByRole("link").first().click();
   await page.waitForTimeout(400);
   await expect(page.getByRole("progressbar", { name: "Loading the page" })).toHaveCount(0);
 });

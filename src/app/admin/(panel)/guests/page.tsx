@@ -81,6 +81,7 @@ export default async function GuestsPage() {
                   id={g.id}
                   action={deleteGuest}
                   what="registration"
+                  name={g.fullName}
                   note={`This removes ${g.fullName}'s registration from the admin pages for good. It cannot be undone.`}
                 />
               </li>
