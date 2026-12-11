@@ -44,15 +44,19 @@ test("AC8 meeting screen: every role from T360 with the raw T360 name, not linke
   await expect(panel.getByRole("heading", { level: 2, name: "Roles from T360" })).toBeVisible();
   const rows = panel.getByTestId("t360-role-row");
   await expect(rows).toHaveText([
+    // Key roles, Speakers, TAG and support, then Other roles (the admin seed has no evaluator)
     `Toastmaster of the Day Booked: ${SEED_T360.linked.t360Name} (linked to ${SEED_T360.linked.name})`,
-    `Prepared Speaker 1 Booked: ${SEED_T360.unlinkedT360Name} (not linked)`,
     "General Evaluator Open",
+    `Prepared Speaker 1 Booked: ${SEED_T360.unlinkedT360Name} (not linked)`,
     "Timer Open",
     // an open extra: hidden on the public board, listed for admins
     "Table Topics Speaker 3 Open",
   ].map((t) => new RegExp(t.replace(/[()]/g, "\\$&").replace(/ /g, "\\s*"))));
-  await expect(panel.getByRole("heading", { level: 3 })).toHaveText(["Key roles", "Speakers", "Evaluators", "TAG and support", "Other roles"]);
-  await expect(panel.getByRole("link", { name: "Open this meeting in T360" })).toHaveAttribute("href", SEED_T360.agendaUrl);
+  await expect(panel.getByRole("heading", { level: 3 })).toHaveText(["Key roles", "Speakers", "TAG and support", "Other roles"]);
+  // opens in a new tab, and its name says so
+  const t360Link = panel.getByRole("link", { name: /^Open this meeting in T360/ });
+  await expect(t360Link).toHaveAttribute("href", SEED_T360.agendaUrl);
+  await expect(t360Link).toHaveAccessibleName("Open this meeting in T360 (opens in a new tab)");
   await expect(panel.getByTestId("t360-sync")).toContainText("Last T360 update: Tuesday, 1 December 2026, 8:01 PM");
 
   // a meeting with no T360 meeting on its date says so
