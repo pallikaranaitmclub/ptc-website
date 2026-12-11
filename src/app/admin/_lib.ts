@@ -1,7 +1,7 @@
 import "server-only";
 import { redirect } from "next/navigation";
 import { getAdminContext } from "@/lib/admin/auth";
-import type { AdminData, AdminPhoto } from "@/lib/admin/types";
+import type { AdminData, AdminMeetingRole, AdminPhoto, T360Meeting, T360SyncSummary } from "@/lib/admin/types";
 import { MEDIA_LIMITS } from "@/lib/media/files";
 import { splitPath } from "@/lib/media/paths";
 
@@ -29,4 +29,21 @@ export function photoPreviews(data: AdminData, photos: AdminPhoto[]): Promise<(s
       return f ? data.signedFileUrl(f.bucket, f.name, MEDIA_LIMITS.previewSeconds) : null;
     }),
   );
+}
+
+/**
+ * The role board reads for an admin screen. A failure here never breaks the
+ * screen around it: each part is null when it could not be read.
+ */
+export async function readT360(data: AdminData): Promise<{ meetings: T360Meeting[] | null; summary: T360SyncSummary | null }> {
+  const [meetings, summary] = await Promise.all([
+    data.listT360Meetings().catch(() => null),
+    data.t360SyncSummary().catch(() => null),
+  ]);
+  return { meetings, summary };
+}
+
+/** The roles of these T360 meetings, or null when they could not be read. */
+export function readT360Roles(data: AdminData, t360MeetingIds: string[]): Promise<AdminMeetingRole[] | null> {
+  return data.listMeetingRoles(t360MeetingIds).catch(() => null);
 }

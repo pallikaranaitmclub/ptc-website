@@ -159,6 +159,10 @@ export function isEmail(value: string): boolean {
 
 const PHONE = /^\+?[0-9][0-9 ()-]{4,19}$/;
 
+/** people.t360_name (role board): at most 100 characters, no control characters (C0, DEL, C1). */
+export const T360_NAME_MAX = 100;
+const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/;
+
 export function parsePersonForm(fd: FormData): Parsed<PersonInput> {
   const errors: FieldErrors = {};
   const fullName = str(fd, "full_name");
@@ -172,6 +176,9 @@ export function parsePersonForm(fd: FormData): Parsed<PersonInput> {
   if (phone && (chars(phone) > 20 || !PHONE.test(phone))) errors.phone = "Enter a phone number with digits only, for example +91 90000 00000.";
   const email = str(fd, "email");
   if (email && (chars(email) > 254 || !EMAIL.test(email))) errors.email = "Enter an email address like name@example.com.";
+  const t360Name = str(fd, "t360_name");
+  if (chars(t360Name) > T360_NAME_MAX) errors.t360_name = "Keep the name in T360 to 100 characters or fewer.";
+  else if (CONTROL_CHARS.test(t360Name)) errors.t360_name = "Write the name in T360 on one line, without special characters.";
   if (Object.keys(errors).length > 0) return { ok: false, fieldErrors: errors };
   const on = (name: string) => fd.get(name) === "on";
   return {
@@ -186,6 +193,7 @@ export function parsePersonForm(fd: FormData): Parsed<PersonInput> {
       consentPhoto: on("consent_photo"),
       consentPhone: on("consent_phone"),
       consentEmail: on("consent_email"),
+      t360Name: t360Name || null,
     },
   };
 }

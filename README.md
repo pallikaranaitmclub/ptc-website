@@ -150,6 +150,9 @@ skipped and says so.
 - `src/lib/roles/`: the role board's rules (which T360 roles show, in which group, the WhatsApp roles call, the T360
   link check); `src/components/club/RoleBoard.tsx` shows it on an upcoming meeting's page. The fake backend's role
   rows are in `src/lib/forms/backend/fake-roles.ts`.
+- Role board (admin side): `src/lib/admin/role-board.ts` (matching by India date, open roles line, sync schedule and
+  late warning), `src/components/admin/T360.tsx`, and the T360 sync job: `scripts/t360-sync.mjs` with its routine and
+  secret setup in `ops/t360-sync.md`.
 - `src/lib/datetime.ts`: the only date formatter. Data is stored in UTC and shown in India time.
 - `src/components/home/`: home page sections, shared by both hero designs.
 - `src/app/preview/home-b/`: design option B for the home page. Delete it once a design is chosen.

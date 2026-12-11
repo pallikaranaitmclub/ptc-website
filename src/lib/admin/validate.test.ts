@@ -112,6 +112,30 @@ describe("parsePersonForm (A6)", () => {
   });
 });
 
+describe("parsePersonForm: Name in T360 (AC9)", () => {
+  const base = { full_name: "Test Person", kind: "member" };
+
+  it("is optional: empty or spaces only is no name", () => {
+    expect(parsePersonForm(form(base))).toMatchObject({ ok: true, value: { t360Name: null } });
+    expect(parsePersonForm(form({ ...base, t360_name: "   " }))).toMatchObject({ ok: true, value: { t360Name: null } });
+  });
+
+  it("is trimmed and kept as typed otherwise (matching ignores case and extra spaces in the database)", () => {
+    expect(parsePersonForm(form({ ...base, t360_name: "  Invented  T360 Name  " }))).toMatchObject({ ok: true, value: { t360Name: "Invented  T360 Name" } });
+  });
+
+  it("takes 100 characters, refuses 101", () => {
+    expect(parsePersonForm(form({ ...base, t360_name: "é".repeat(100) })).ok).toBe(true);
+    const r = parsePersonForm(form({ ...base, t360_name: "n".repeat(101) }));
+    expect(!r.ok && r.fieldErrors).toEqual({ t360_name: "Keep the name in T360 to 100 characters or fewer." });
+  });
+
+  it.each(["Two\nLines", "Tab\there", "Bell\u0007", "Del\u007f", "C1\u0085"])("refuses control characters: %j", (name) => {
+    const r = parsePersonForm(form({ ...base, t360_name: name }));
+    expect(!r.ok && r.fieldErrors.t360_name).toBe("Write the name in T360 on one line, without special characters.");
+  });
+});
+
 describe("parseSettingsForm (A7)", () => {
   const filled = () => {
     const values: Record<string, string> = {};
