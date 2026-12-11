@@ -24,6 +24,7 @@ import {
   type GuestbookRow,
   type GuestRegistrationArgs,
   type MarkAlertArgs,
+  type MeetingRoleDoorRow,
   type RsvpArgs,
 } from "./types";
 
@@ -237,6 +238,41 @@ export type FakeAuditRow = {
   at: string;
 };
 
+/** public.t360_meetings: one T360 meeting, by its India date (20261211090000_role_board.sql). */
+export type FakeT360MeetingRow = {
+  t360_meeting_id: string;
+  /** YYYY-MM-DD, the India date T360 gives. */
+  meeting_date: string;
+  t360_number: number | null;
+  /** HH:MM:SS or null. */
+  start_time: string | null;
+  end_time: string | null;
+  agenda_url: string | null;
+};
+
+/** public.meeting_roles: one role of a T360 meeting. t360_name is admin-only and never leaves the read door. */
+export type FakeMeetingRoleRow = {
+  id: string;
+  t360_role_id: string;
+  t360_meeting_id: string;
+  role_name: string;
+  classification: string | null;
+  status: "open" | "booked";
+  /** The name as T360 has it; null when open. */
+  t360_name: string | null;
+  person_id: string | null;
+};
+
+/** The T360 sync log: one row per run, good or refused. */
+export type FakeT360SyncRunRow = {
+  id: number;
+  ran_at: string;
+  outcome: "ok" | "refused" | "unauthorized";
+  meetings: number;
+  roles: number;
+  error_code: string | null;
+};
+
 export type FakeState = {
   guest_registrations: FakeGuestRow[];
   contact_messages: FakeContactRow[];
@@ -259,6 +295,9 @@ export type FakeState = {
   storage_objects: FakeStorageObject[];
   storage_tokens: FakeStorageToken[];
   audit_log: FakeAuditRow[];
+  t360_meetings: FakeT360MeetingRow[];
+  meeting_roles: FakeMeetingRoleRow[];
+  t360_sync_runs: FakeT360SyncRunRow[];
 };
 
 export function emptyFakeState(): FakeState {
@@ -284,6 +323,9 @@ export function emptyFakeState(): FakeState {
     storage_objects: [],
     storage_tokens: [],
     audit_log: [],
+    t360_meetings: [],
+    meeting_roles: [],
+    t360_sync_runs: [],
   };
 }
 
@@ -731,6 +773,36 @@ export class FakeFormsBackend implements DoorsBackend {
       .filter((n) => n.published)
       .sort((a, b) => b.issue_number - a.issue_number)
       .map((n) => ({ id: n.id, issue_number: n.issue_number, title: n.title, published_on: n.published_on, pdf_path: pub(n.pdf_path), cover_path: pub(n.cover_path) }));
+  }
+
+  /**
+   * As public_meeting_roles(p_number): the roles of the one T360 meeting on the
+   * India date of the published meeting with that number, only when exactly one
+   * published meeting and exactly one T360 meeting fall on that date. The site
+   * name only for a booked role whose person agreed to be shown; never the T360
+   * name. last_synced_at is the newest good sync run.
+   */
+  async publicMeetingRoles(number: number): Promise<MeetingRoleDoorRow[]> {
+    const { meetings, t360_meetings, meeting_roles, t360_sync_runs } = this.store.state;
+    const meeting = meetings.find((m) => m.status === "published" && m.number === number);
+    if (!meeting) return [];
+    const day = indiaDate(new Date(meeting.starts_at));
+    if (meetings.filter((m) => m.status === "published" && indiaDate(new Date(m.starts_at)) === day).length !== 1) return [];
+    const matches = t360_meetings.filter((t) => t.meeting_date === day);
+    if (matches.length !== 1) return [];
+    const [t360] = matches;
+    const synced = t360_sync_runs.filter((r) => r.outcome === "ok").map((r) => new Date(r.ran_at).toISOString()).sort().at(-1) ?? null;
+    return meeting_roles
+      .filter((r) => r.t360_meeting_id === t360.t360_meeting_id)
+      .sort((a, b) => byText(a.role_name, b.role_name) || byText(a.t360_role_id, b.t360_role_id))
+      .map((r) => ({
+        role_name: r.role_name,
+        classification: r.classification,
+        status: r.status,
+        display_name: r.status === "booked" && r.person_id !== null ? (this.publicPerson(r.person_id)?.full_name ?? null) : null,
+        agenda_url: t360.agenda_url,
+        last_synced_at: synced,
+      }));
   }
 
   async publicCelebration(): Promise<CelebrationJson | null> {

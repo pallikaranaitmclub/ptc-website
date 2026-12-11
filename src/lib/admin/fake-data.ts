@@ -1,4 +1,4 @@
-import type { FakeMeetingRow, FakeNewsletterRow, FakePersonRow, FakePhotoRow, FakeStore } from "@/lib/forms/backend/fake";
+import type { FakeMeetingRow, FakeNewsletterRow, FakePersonRow, FakePhotoRow, FakeState, FakeStore } from "@/lib/forms/backend/fake";
 import { PHOTO_KINDS } from "@/lib/forms/backend/types";
 import { MEDIA_LIMITS } from "@/lib/media/files";
 import { fakeSignedReadUrl, fakeUploadUrl, findObject, publicFileAllowed, publicFileExists } from "@/lib/media/fake-storage";
@@ -38,8 +38,21 @@ import {
   type PersonInput,
   type Rsvp,
   type Setting,
+  type AdminMeetingRole,
+  type T360Meeting,
+  type T360SyncSummary,
   type Wish,
 } from "./types";
+
+/** The role board tables in the fake store (row types in fake.ts), for seed files. */
+export type RoleBoardFakeTables = Pick<FakeState, "t360_meetings" | "meeting_roles" | "t360_sync_runs">;
+/** A person row with people.t360_name (missing in older fake stores means null). */
+type FakePersonWithT360 = FakePersonRow & { t360_name?: string | null };
+
+/** As the unique index on people: lower, trimmed, inner whitespace collapsed. */
+const t360Key = (name: string) => name.trim().replace(/\s+/g, " ").toLowerCase();
+// people_t360_name checks: at most 100 characters, no control characters, no bidi or zero-width format characters
+const T360_NAME_CONTROL = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/;
 
 /**
  * The admin data on the fake store, for tests and local runs only (refused in
@@ -274,11 +287,19 @@ export class FakeAdminData implements AdminData {
     const existing = id === null ? null : this.s.people.find((p) => p.id === id);
     if (id !== null && !existing) throw new AdminError("not_found");
     const photoPath = existing?.photo_path ?? null;
+    const t360Name = input.t360Name === undefined ? ((existing as FakePersonWithT360 | null)?.t360_name ?? null) : input.t360Name;
+    if (t360Name !== null) {
+      if ([...t360Name].length > 100 || T360_NAME_CONTROL.test(t360Name)) throw new AdminError("invalid", "t360_name");
+      const key = t360Key(t360Name);
+      if (this.s.people.some((p: FakePersonWithT360) => p.id !== id && p.t360_name != null && t360Key(p.t360_name) === key)) {
+        throw new AdminError("duplicate", "t360_name");
+      }
+    }
     // people_public_photo_needs_consent and the storage rule (PT409)
     if (photoPath?.startsWith("public-media/") && !(input.consentPhoto && input.consentProfile) && existing?.consent_photo) {
       throw new AdminError("public_file");
     }
-    const row: FakePersonRow = {
+    const row: FakePersonWithT360 = {
       id: id ?? this.newId(),
       full_name: input.fullName,
       bio: input.bio,
@@ -290,12 +311,55 @@ export class FakeAdminData implements AdminData {
       consent_phone: input.consentPhone,
       consent_email: input.consentEmail,
       kind: input.kind,
+      t360_name: t360Name,
     };
     if (existing) Object.assign(existing, row);
     else this.s.people.push(row);
     this.audit("people", row.id, existing ? "update" : "insert", Object.keys(row));
     this.save();
     return row.id;
+  }
+
+  async listT360Meetings(): Promise<T360Meeting[]> {
+    return this.rows(this.s.t360_meetings)
+      .map((m) => ({
+        t360MeetingId: m.t360_meeting_id,
+        meetingDate: m.meeting_date,
+        number: m.t360_number,
+        startTime: m.start_time,
+        endTime: m.end_time,
+        agendaUrl: m.agenda_url,
+      }))
+      .sort((a, b) => a.meetingDate.localeCompare(b.meetingDate));
+  }
+
+  async listMeetingRoles(t360MeetingIds: readonly string[]): Promise<AdminMeetingRole[]> {
+    return this.rows(this.s.meeting_roles)
+      .filter((r) => t360MeetingIds.includes(r.t360_meeting_id))
+      .map((r) => ({
+        id: r.id,
+        t360RoleId: r.t360_role_id,
+        t360MeetingId: r.t360_meeting_id,
+        roleName: r.role_name,
+        classification: r.classification,
+        status: r.status,
+        t360Name: r.t360_name,
+        personId: r.person_id,
+        personName: r.person_id === null ? null : this.personName(r.person_id),
+      }));
+  }
+
+  async t360SyncSummary(): Promise<T360SyncSummary> {
+    const runs = [...this.rows(this.s.t360_sync_runs)].sort((a, b) => Date.parse(b.ran_at) - Date.parse(a.ran_at));
+    const ok = runs.find((r) => r.outcome === "ok");
+    // wrong-secret calls can come from anyone with the public key: never the last run
+    const last = runs.find((r) => r.outcome !== "unauthorized");
+    const hourAgo = this.now().getTime() - 3600_000;
+    return {
+      lastOkAt: ok ? new Date(ok.ran_at).toISOString() : null,
+      lastRun: last && last.outcome !== "unauthorized" ? { ranAt: new Date(last.ran_at).toISOString(), outcome: last.outcome, errorCode: last.error_code } : null,
+      wrongSecretLastHour: runs.filter((r) => r.outcome === "unauthorized" && Date.parse(r.ran_at) > hourAgo).length,
+    };
   }
 
   async listSettings(): Promise<Setting[]> {
@@ -897,7 +961,7 @@ function toMeeting(m: FakeMeetingRow): Meeting {
   };
 }
 
-function toPerson(p: FakePersonRow): Person {
+function toPerson(p: FakePersonWithT360): Person {
   return {
     id: p.id,
     fullName: p.full_name,
@@ -910,5 +974,6 @@ function toPerson(p: FakePersonRow): Person {
     consentPhoto: p.consent_photo,
     consentPhone: p.consent_phone,
     consentEmail: p.consent_email,
+    t360Name: p.t360_name ?? null,
   };
 }

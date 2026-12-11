@@ -36,6 +36,15 @@ export function whatsappShareUrl(text: string): string {
 }
 
 /**
+ * A WhatsApp share link on api.whatsapp.com, with no recipient. The role board
+ * uses it because wa.me links broke emojis in shared messages for the club.
+ * https://faq.whatsapp.com/5913398998672934
+ */
+export function whatsappSendUrl(text: string): string {
+  return `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
+}
+
+/**
  * The public address of a file in the public-media bucket, from a path the
  * read doors return ("public-media/<file>", only with consent). null without a
  * Supabase URL or for any other path.

@@ -97,9 +97,50 @@ export type Person = {
   consentPhoto: boolean;
   consentPhone: boolean;
   consentEmail: boolean;
+  /** people.t360_name: the person's name in T360, admin-only; the next sync links their T360 bookings to them. */
+  t360Name: string | null;
 };
 
-export type PersonInput = Omit<Person, "id" | "photoPath">;
+/** t360Name left out (undefined) keeps the stored value, so callers that do not show the field never clear it. */
+export type PersonInput = Omit<Person, "id" | "photoPath" | "t360Name"> & { t360Name?: string | null };
+
+/** public.t360_meetings: a meeting as the sync copied it from T360. */
+export type T360Meeting = {
+  t360MeetingId: string;
+  /** YYYY-MM-DD, the India date T360 gives. */
+  meetingDate: string;
+  number: number | null;
+  /** HH:MM:SS India time, as T360 gives it. */
+  startTime: string | null;
+  endTime: string | null;
+  agendaUrl: string | null;
+};
+
+/** public.meeting_roles with the linked person's site name. t360Name is the raw T360 name (admin-only). */
+export type AdminMeetingRole = {
+  id: string;
+  t360RoleId: string;
+  t360MeetingId: string;
+  roleName: string;
+  classification: string | null;
+  status: "open" | "booked";
+  t360Name: string | null;
+  personId: string | null;
+  personName: string | null;
+};
+
+/** The newest rows of public.t360_sync_runs (counts and codes only, never names). */
+export type T360SyncSummary = {
+  /** ISO UTC of the newest run with outcome ok, or null. */
+  lastOkAt: string | null;
+  /**
+   * The newest real run (ok or refused), or null when the sync has never run.
+   * Never a wrong-secret call: anyone with the public key can make one.
+   */
+  lastRun: { ranAt: string; outcome: "ok" | "refused"; errorCode: string | null } | null;
+  /** Wrong-secret calls (outcome unauthorized) logged in the last hour; the log keeps at most 30 an hour. */
+  wrongSecretLastHour: number;
+};
 
 export type Setting = { key: string; value: unknown; isPublic: boolean };
 
@@ -250,6 +291,14 @@ export interface AdminData {
   listPeople(): Promise<Person[]>;
   getPerson(id: string): Promise<Person | null>;
   savePerson(id: string | null, input: PersonInput): Promise<string>;
+
+  // Role board (read only here; the sync job writes these through t360_apply_snapshot) ------------
+  /** public.t360_meetings, by date. */
+  listT360Meetings(): Promise<T360Meeting[]>;
+  /** public.meeting_roles of these T360 meetings, with the linked person's name. */
+  listMeetingRoles(t360MeetingIds: readonly string[]): Promise<AdminMeetingRole[]>;
+  /** The newest successful run, the newest real run and the wrong-secret calls of the last hour in public.t360_sync_runs. */
+  t360SyncSummary(): Promise<T360SyncSummary>;
 
   listSettings(): Promise<Setting[]>;
   saveSettings(rows: Setting[]): Promise<void>;

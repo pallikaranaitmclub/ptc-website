@@ -185,3 +185,130 @@ describe("leaders' messages and officer notes reach the tables through the admin
     expect(list.calls.find((c) => c.op === "select")?.columns).toContain("note");
   });
 });
+
+describe("role board reads and the Name in T360 through the admin's session (AC8, AC9)", () => {
+  type Call = { table: string; op: string; args: unknown[] };
+  /** Records every query step; each table answers with its own rows. */
+  function stubDb(rowsFor: (table: string, calls: Call[]) => unknown) {
+    const calls: Call[] = [];
+    const db = {
+      from: (table: string) => {
+        const q: Record<string, unknown> = {};
+        const mine: Call[] = [];
+        for (const op of ["insert", "update", "upsert", "delete", "select", "eq", "neq", "gt", "in", "not", "order", "limit", "single", "maybeSingle"]) {
+          q[op] = (...args: unknown[]) => {
+            const call = { table, op, args };
+            calls.push(call);
+            mine.push(call);
+            return q;
+          };
+        }
+        // select(..., { head: true, count: "exact" }) answers with a count and no rows
+        const head = () => mine.some((c) => c.op === "select" && (c.args[1] as { head?: boolean } | undefined)?.head === true);
+        q.then = (resolve: (r: unknown) => unknown) =>
+          resolve(head() ? { data: null, count: rowsFor(table, mine), error: null } : { data: rowsFor(table, mine), error: null });
+        return q;
+      },
+    };
+    return { calls, data: new SupabaseAdminData(db as unknown as SupabaseClient, "00000000-0000-4000-8000-00000000a001") };
+  }
+  const A = "00000000-0000-4000-8000-000000000001";
+  const T = "aaaaaaaa-0000-4000-8000-000000000001";
+  const person = { fullName: "Test Person", kind: "member" as const, bio: null, phone: null, email: null, consentProfile: false, consentPhoto: false, consentPhone: false, consentEmail: false };
+
+  it("savePerson writes t360_name when the form gives it, and leaves it alone when a caller does not", async () => {
+    const withName = stubDb(() => [{ id: A }]);
+    await withName.data.savePerson(A, { ...person, t360Name: "Invented T360 Name" });
+    expect(withName.calls.find((c) => c.op === "update")?.args[0]).toMatchObject({ t360_name: "Invented T360 Name" });
+    const cleared = stubDb(() => [{ id: A }]);
+    await cleared.data.savePerson(A, { ...person, t360Name: null });
+    expect(cleared.calls.find((c) => c.op === "update")?.args[0]).toMatchObject({ t360_name: null });
+    const without = stubDb(() => ({ id: A }));
+    await without.data.savePerson(null, person);
+    expect(without.calls.find((c) => c.op === "insert")?.args[0]).not.toHaveProperty("t360_name");
+  });
+
+  it("getPerson reads t360_name", async () => {
+    const { calls, data } = stubDb(() => ({
+      id: A,
+      full_name: "Test Person",
+      kind: "member",
+      bio: null,
+      phone: null,
+      email: null,
+      photo_path: null,
+      consent_profile: false,
+      consent_photo: false,
+      consent_phone: false,
+      consent_email: false,
+      t360_name: "Invented T360 Name",
+    }));
+    expect(await data.getPerson(A)).toMatchObject({ t360Name: "Invented T360 Name" });
+    expect(String(calls.find((c) => c.op === "select")?.args[0])).toContain("t360_name");
+  });
+
+  it("a taken Name in T360 (the unique index on people.t360_name) is explained in plain words", () => {
+    const e = toAdminError({ code: "23505", message: 'duplicate key value violates unique constraint "people_t360_name_unique"' });
+    expect(e).toMatchObject({ code: "duplicate", detail: "t360_name" });
+    expect(adminErrorMessage(e)).toBe("Another person already has this name in T360. Each name in T360 can belong to one person only.");
+  });
+
+  it("listT360Meetings reads t360_meetings by date", async () => {
+    const { calls, data } = stubDb(() => [
+      { t360_meeting_id: T, meeting_date: "2026-12-20", t360_number: 105, start_time: "16:00:00", end_time: "18:00:00", agenda_url: null },
+    ]);
+    expect(await data.listT360Meetings()).toEqual([{ t360MeetingId: T, meetingDate: "2026-12-20", number: 105, startTime: "16:00:00", endTime: "18:00:00", agendaUrl: null }]);
+    expect(calls.map((c) => [c.table, c.op])).toContainEqual(["t360_meetings", "order"]);
+    expect(calls.find((c) => c.op === "order")?.args[0]).toBe("meeting_date");
+  });
+
+  it("listMeetingRoles reads the roles of the given meetings with the linked person's name, and asks nothing for no meetings", async () => {
+    const { calls, data } = stubDb(() => [
+      {
+        id: A,
+        t360_role_id: T,
+        t360_meeting_id: T,
+        role_name: "Timer",
+        classification: "Tag roles",
+        status: "booked",
+        t360_name: "Raw Name Test",
+        person_id: A,
+        people: { full_name: "Site Name Test" },
+      },
+    ]);
+    expect(await data.listMeetingRoles([T])).toEqual([
+      { id: A, t360RoleId: T, t360MeetingId: T, roleName: "Timer", classification: "Tag roles", status: "booked", t360Name: "Raw Name Test", personId: A, personName: "Site Name Test" },
+    ]);
+    expect(calls.find((c) => c.op === "in")).toEqual({ table: "meeting_roles", op: "in", args: ["t360_meeting_id", [T]] });
+    const none = stubDb(() => {
+      throw new Error("no query for no meetings");
+    });
+    expect(await none.data.listMeetingRoles([])).toEqual([]);
+    expect(none.calls).toEqual([]);
+  });
+
+  it("t360SyncSummary reads the newest ok run, the newest real run (never a wrong-secret call) and the wrong-secret calls of the last hour", async () => {
+    const { calls, data } = stubDb((_t, mine) => {
+      if (mine.some((c) => c.op === "gt")) return 4;
+      if (mine.some((c) => c.op === "eq")) return [{ ran_at: "2026-12-11T02:31:00+00:00" }];
+      return [{ ran_at: "2026-12-11T05:31:00+00:00", outcome: "refused", error_code: "bad_agenda_url" }];
+    });
+    const before = Date.now();
+    expect(await data.t360SyncSummary()).toEqual({
+      lastOkAt: "2026-12-11T02:31:00.000Z",
+      lastRun: { ranAt: "2026-12-11T05:31:00.000Z", outcome: "refused", errorCode: "bad_agenda_url" },
+      wrongSecretLastHour: 4,
+    });
+    expect(calls.filter((c) => c.op === "eq")).toEqual([
+      { table: "t360_sync_runs", op: "eq", args: ["outcome", "ok"] },
+      { table: "t360_sync_runs", op: "eq", args: ["outcome", "unauthorized"] },
+    ]);
+    expect(calls.filter((c) => c.op === "neq")).toEqual([{ table: "t360_sync_runs", op: "neq", args: ["outcome", "unauthorized"] }]);
+    const since = calls.find((c) => c.op === "gt");
+    expect(since?.args[0]).toBe("ran_at");
+    expect(Math.abs(Date.parse(String(since?.args[1])) - (before - 3600_000))).toBeLessThan(5_000);
+    expect(calls.find((c) => c.op === "select" && (c.args[1] as { head?: boolean } | undefined)?.head)?.args[1]).toEqual({ count: "exact", head: true });
+    const never = stubDb((_t, mine) => (mine.some((c) => c.op === "gt") ? 0 : []));
+    expect(await never.data.t360SyncSummary()).toEqual({ lastOkAt: null, lastRun: null, wrongSecretLastHour: 0 });
+  });
+});

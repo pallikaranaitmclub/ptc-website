@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { FakeState } from "../src/lib/forms/backend/fake";
+import type { FakePersonRow, FakeState } from "../src/lib/forms/backend/fake";
+import type { RoleBoardFakeTables } from "../src/lib/admin/fake-data";
 import { makePng } from "./image-fixtures";
 
 /**
@@ -36,8 +37,76 @@ export const SEED_CLUB_IDS = { award: id(51), milestone: id(52), faq: id(53), te
 export const SEED_PHOTO_PERSON = { id: id(60), name: "President Photo Test", file: "people/president-photo-test.png" };
 export const SEED_NOTE_OFFICER = { personId: id(61), name: "Note Officer Test", officerId: id(62) };
 
-export function adminSeedState(): Partial<FakeState> {
+/**
+ * Role board (spec "PTC role board", AC8, AC9, AC11): T360's copy of Meeting
+ * #104 (Sun 6 Dec, in the content seed) with one booked role linked to a
+ * person by their Name in T360, one booked role not linked, two open main
+ * roles and an open extra; a T360 meeting on Sun 3 Jan 2027 with no site
+ * meeting; and sync runs whose last success was the evening before the fixed
+ * clock (so the 8:00 AM run is more than an hour late). A second person has
+ * no Name in T360 yet, for the person form test. Invented names only.
+ */
+export const SEED_T360 = {
+  meetingId: "7360e2e0-0000-4000-8000-000000000104",
+  siteMeetingId: "00000000-0000-4000-8000-000000000104",
+  orphanId: "7360e2e0-0000-4000-8000-000000000999",
+  orphanDate: "2027-01-03",
+  agendaUrl: "https://app.t360.in/weblogin/pallikaranai-toastmasters-club/agenda/104/7360e2e0-0000-4000-8000-000000000104",
+  linked: { personId: id(70), name: "Role Board Person Test", t360Name: "Rb Linked T360 Test" },
+  unlinkedT360Name: "Rb Unlinked T360 Test",
+  namePerson: { id: id(71), name: "T360 Name Person Test" },
+  lastOkAt: "2026-12-01T14:31:00.000Z",
+} as const;
+
+const rolePerson = (personId: string, fullName: string, t360Name: string | null): FakePersonRow & { t360_name: string | null } => ({
+  id: personId,
+  full_name: fullName,
+  bio: null,
+  photo_path: null,
+  phone: null,
+  email: null,
+  consent_profile: true,
+  consent_photo: false,
+  consent_phone: false,
+  consent_email: false,
+  kind: "member",
+  t360_name: t360Name,
+});
+
+function roleBoardSeed(): RoleBoardFakeTables {
+  const role = (n: number, role_name: string, status: "open" | "booked", t360_name: string | null = null, person_id: string | null = null, meeting: string = SEED_T360.meetingId) => ({
+    id: `7360e2e1-0000-4000-8000-${String(n).padStart(12, "0")}`,
+    t360_role_id: `7360e2e2-0000-4000-8000-${String(n).padStart(12, "0")}`,
+    t360_meeting_id: meeting,
+    role_name,
+    classification: null,
+    status,
+    t360_name,
+    person_id,
+  });
   return {
+    t360_meetings: [
+      { t360_meeting_id: SEED_T360.meetingId, meeting_date: "2026-12-06", t360_number: 104, start_time: "16:00:00", end_time: "18:00:00", agenda_url: SEED_T360.agendaUrl },
+      { t360_meeting_id: SEED_T360.orphanId, meeting_date: SEED_T360.orphanDate, t360_number: null, start_time: null, end_time: null, agenda_url: null },
+    ],
+    meeting_roles: [
+      role(1, "Toastmaster of the Day", "booked", SEED_T360.linked.t360Name, SEED_T360.linked.personId),
+      role(2, "Prepared Speaker 1", "booked", SEED_T360.unlinkedT360Name),
+      role(3, "General Evaluator", "open"),
+      role(4, "Timer", "open"),
+      role(5, "Table Topics Speaker 3", "open"),
+      role(6, "Timer", "open", null, null, SEED_T360.orphanId),
+    ],
+    t360_sync_runs: [
+      { id: 1, ran_at: SEED_T360.lastOkAt, outcome: "ok", meetings: 2, roles: 6, error_code: null },
+      { id: 2, ran_at: "2026-12-02T02:31:00.000Z", outcome: "refused", meetings: 0, roles: 0, error_code: "bad_agenda_url" },
+    ],
+  };
+}
+
+export function adminSeedState(): Partial<FakeState> & RoleBoardFakeTables {
+  return {
+    ...roleBoardSeed(),
     guest_registrations: SEED_GUESTS.map((g, i) => ({
       id: id(1 + i),
       full_name: g.name,
@@ -139,6 +208,8 @@ export function adminSeedState(): Partial<FakeState> {
         consent_email: false,
         kind: "member",
       },
+      rolePerson(SEED_T360.linked.personId, SEED_T360.linked.name, SEED_T360.linked.t360Name),
+      rolePerson(SEED_T360.namePerson.id, SEED_T360.namePerson.name, null),
     ],
     storage_objects: [
       (() => {

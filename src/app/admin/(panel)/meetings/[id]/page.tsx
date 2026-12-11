@@ -5,12 +5,15 @@ import { AddLeaderForm, AwardForm } from "@/components/admin/ClubForms";
 import { PhotoUploader } from "@/components/admin/GalleryForms";
 import { MeetingForm } from "@/components/admin/MeetingForm";
 import { PhotoList } from "@/components/admin/PhotoList";
+import { T360RolesPanel } from "@/components/admin/T360";
 import { Notice, PageHeading, cardClass, linkClass } from "@/components/admin/ui";
+import { matchT360 } from "@/lib/admin/role-board";
 import { utcToIndia } from "@/lib/admin/times";
+import { serverNow } from "@/lib/test-clock";
 import { isUuid } from "@/lib/admin/validate";
 import { saveAward } from "../../../_actions/club";
 import { addLeader, saveMeeting } from "../../../_actions/meetings";
-import { adminPageData, one, photoPreviews } from "../../../_lib";
+import { adminPageData, one, photoPreviews, readT360, readT360Roles } from "../../../_lib";
 
 export const metadata: Metadata = { title: "Edit meeting" };
 
@@ -19,14 +22,18 @@ export default async function EditMeetingPage({ params, searchParams }: PageProp
   if (!admin) return null;
   const { id } = await params;
   if (!isUuid(id)) notFound();
-  const [meeting, guests, people, allAwards, photos] = await Promise.all([
+  const [meeting, guests, people, allAwards, photos, t360] = await Promise.all([
     admin.data.getMeeting(id),
     admin.data.listMeetingGuests(id),
     admin.data.listPeople(),
     admin.data.listAwards(),
     admin.data.listPhotos(id),
+    readT360(admin.data),
   ]);
   if (!meeting) notFound();
+  // Roles from T360: the T360 meeting on this meeting's India date (AC8)
+  const t360Match = t360.meetings ? matchT360(meeting.startsAt, t360.meetings) : null;
+  const t360Roles = t360Match?.kind === "one" ? await readT360Roles(admin.data, [t360Match.meeting.t360MeetingId]) : [];
   const previews = await photoPreviews(admin.data, photos);
   const shown = photos.filter((p) => p.published && p.storagePath.startsWith("public-media/")).length;
   const query = await searchParams;
@@ -90,6 +97,8 @@ export default async function EditMeetingPage({ params, searchParams }: PageProp
           guests,
         }}
       />
+
+      <T360RolesPanel match={t360Roles === null ? null : t360Match} roles={t360Roles ?? []} summary={t360.summary} now={serverNow()} />
 
       <section id="add-leader" aria-labelledby="add-leader-title" className="space-y-4 border-t border-cool-gray pt-8">
         <h2 id="add-leader-title" className="text-h2 font-semibold text-loyal-blue">

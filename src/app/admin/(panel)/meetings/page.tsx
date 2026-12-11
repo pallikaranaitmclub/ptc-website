@@ -1,17 +1,19 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ButtonLinkTo, EmptyState, PageHeading, cardClass, linkClass } from "@/components/admin/ui";
+import { T360SyncStatus } from "@/components/admin/T360";
+import { ButtonLinkTo, EmptyState, Notice, PageHeading, cardClass, linkClass } from "@/components/admin/ui";
 import { upcomingThenPast } from "@/lib/admin/dashboard";
+import { matchT360, openRolesLine, t360WithoutSiteMeeting, t360WithoutSiteMeetingLine } from "@/lib/admin/role-board";
 import type { Meeting } from "@/lib/admin/types";
 import { formatInIndia } from "@/lib/datetime";
 import { serverNow } from "@/lib/test-clock";
-import { adminPageData } from "../../_lib";
+import { adminPageData, readT360, readT360Roles } from "../../_lib";
 
 export const metadata: Metadata = { title: "Meetings" };
 
 const KIND: Record<Meeting["kind"], string> = { regular: "", milestone: "100th Milestone Meeting", contest: "Contest" };
 
-function MeetingList({ list, label }: { list: Meeting[]; label: string }) {
+function MeetingList({ list, label, rolesLines }: { list: Meeting[]; label: string; rolesLines?: Map<string, string> }) {
   return (
     <ul className="space-y-3" aria-label={label}>
       {list.map((m) => (
@@ -25,6 +27,11 @@ function MeetingList({ list, label }: { list: Meeting[]; label: string }) {
               {formatInIndia(m.startsAt, "date")}, {formatInIndia(m.startsAt, "time")}
               {KIND[m.kind] && ` · ${KIND[m.kind]}`}
             </p>
+            {rolesLines?.get(m.id) && (
+              <p className="text-small font-semibold text-ink" data-testid="meeting-open-roles">
+                {rolesLines.get(m.id)}
+              </p>
+            )}
           </div>
           <p className={`font-semibold ${m.status === "published" ? "text-loyal-blue" : "text-true-maroon"}`}>
             {m.status === "published" ? "Published" : "Draft, not on the website"}
@@ -38,11 +45,41 @@ function MeetingList({ list, label }: { list: Meeting[]; label: string }) {
 export default async function MeetingsPage() {
   const admin = await adminPageData();
   if (!admin) return null;
-  const meetings = await admin.data.listMeetings();
-  const { upcoming, past } = upcomingThenPast(meetings, serverNow().getTime());
+  const now = serverNow();
+  const [meetings, t360] = await Promise.all([admin.data.listMeetings(), readT360(admin.data)]);
+  const { upcoming, past } = upcomingThenPast(meetings, now.getTime());
+  // "Open roles: X of Y" for each upcoming meeting with a T360 meeting on its India date (AC8)
+  const matches = upcoming.map((m) => ({ id: m.id, match: t360.meetings ? matchT360(m.startsAt, t360.meetings) : null }));
+  const t360Ids = [...new Set(matches.flatMap(({ match }) => (match?.kind === "one" ? [match.meeting.t360MeetingId] : [])))];
+  const roles = t360Ids.length > 0 ? await readT360Roles(admin.data, t360Ids) : [];
+  const rolesLines = new Map<string, string>();
+  for (const { id, match } of matches) {
+    if (match?.kind === "several") rolesLines.set(id, `T360 has ${match.count} meetings on this date`);
+    if (match?.kind !== "one") continue;
+    const t360Id = match.meeting.t360MeetingId;
+    rolesLines.set(id, roles === null ? "Open roles could not be read right now" : openRolesLine(roles.filter((r) => r.t360MeetingId === t360Id)));
+  }
+  const orphans = t360.meetings ? t360WithoutSiteMeeting(t360.meetings, meetings, now) : [];
   return (
     <div className="space-y-8">
       <PageHeading title="Meetings" intro="Upcoming meetings first, then past ones. Tap a meeting to change it." action={<ButtonLinkTo href="/admin/meetings/new">Add a meeting</ButtonLinkTo>} />
+      <T360SyncStatus summary={t360.summary} now={now} />
+      {orphans.length > 0 && (
+        <div data-testid="t360-orphans">
+          <Notice tone="info">
+            {orphans.map((o) => (
+              <span key={o.t360MeetingId} className="block">
+                {t360WithoutSiteMeetingLine(o)}
+              </span>
+            ))}
+            <span className="block font-normal">
+              {orphans.some((o) => o.siteDraft)
+                ? "Add a meeting on that date here, or publish the draft, to show its roles on the website."
+                : "Add a meeting on that date here to show its roles on the website."}
+            </span>
+          </Notice>
+        </div>
+      )}
       <section aria-labelledby="upcoming-title" className="space-y-3">
         <h2 id="upcoming-title" className="text-h3 font-semibold text-loyal-blue md:text-h3-lg">
           Upcoming
@@ -50,7 +87,7 @@ export default async function MeetingsPage() {
         {upcoming.length === 0 ? (
           <EmptyState action={<ButtonLinkTo href="/admin/meetings/new">Add a meeting</ButtonLinkTo>}>No upcoming meetings.</EmptyState>
         ) : (
-          <MeetingList list={upcoming} label="Upcoming meetings" />
+          <MeetingList list={upcoming} label="Upcoming meetings" rolesLines={rolesLines} />
         )}
       </section>
       <section aria-labelledby="past-title" className="space-y-3">

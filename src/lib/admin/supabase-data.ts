@@ -36,6 +36,9 @@ import {
   type PersonInput,
   type Rsvp,
   type Setting,
+  type T360Meeting,
+  type T360SyncSummary,
+  type AdminMeetingRole,
   type Wish,
 } from "./types";
 
@@ -59,6 +62,7 @@ export function toAdminError(error: PgError): AdminError {
   if (!code && /^(TimeoutError|AbortError|TypeError)\b/.test(message)) return new AdminError("unavailable");
   if (code === "42501" || code === "PGRST301" || code === "PGRST302") return new AdminError("not_allowed");
   if (code === "23505" && /photos_one_published_poster/.test(message)) return new AdminError("duplicate", "poster");
+  if (code === "23505" && /t360_name/.test(`${message} ${error?.details ?? ""}`)) return new AdminError("duplicate", "t360_name");
   if (code === "23505") return new AdminError("duplicate", /number/.test(`${message} ${error?.details ?? ""}`) ? "number" : null);
   if (code === "23503") return new AdminError("not_found", "reference");
   if (code === "PT409") return new AdminError("public_file");
@@ -96,6 +100,8 @@ function check<T>(result: { data: T; error: PgError }): T {
 }
 
 const LIST_LIMIT = 500;
+/** The write door allows 10 meetings of at most 80 roles each. */
+const ROLE_LIST_LIMIT = 800;
 
 type GuestRow = {
   id: string;
@@ -168,7 +174,32 @@ type PersonRow = {
   consent_photo: boolean;
   consent_phone: boolean;
   consent_email: boolean;
+  t360_name: string | null;
 };
+
+type T360MeetingRow = {
+  t360_meeting_id: string;
+  meeting_date: string;
+  t360_number: number | null;
+  start_time: string | null;
+  end_time: string | null;
+  agenda_url: string | null;
+};
+
+type MeetingRoleRow = {
+  id: string;
+  t360_role_id: string;
+  t360_meeting_id: string;
+  role_name: string;
+  classification: string | null;
+  status: AdminMeetingRole["status"];
+  t360_name: string | null;
+  person_id: string | null;
+  people: { full_name: string } | null;
+};
+
+const T360_MEETING_COLUMNS = "t360_meeting_id, meeting_date, t360_number, start_time, end_time, agenda_url";
+const MEETING_ROLE_COLUMNS = "id, t360_role_id, t360_meeting_id, role_name, classification, status, t360_name, person_id, people(full_name)";
 
 const iso = (v: string) => new Date(Date.parse(v)).toISOString();
 
@@ -208,6 +239,7 @@ const toPerson = (p: PersonRow): Person => ({
   consentPhoto: p.consent_photo,
   consentPhone: p.consent_phone,
   consentEmail: p.consent_email,
+  t360Name: p.t360_name ?? null,
 });
 
 type AwardRow = {
@@ -385,7 +417,7 @@ function newsletterValues(n: NewsletterPatch): Record<string, unknown> {
 }
 
 const MEETING_COLUMNS = "id, number, title, theme, starts_at, ends_at, status, kind, agenda, recap, venue_override";
-const PERSON_COLUMNS = "id, full_name, kind, bio, phone, email, photo_path, consent_profile, consent_photo, consent_phone, consent_email";
+const PERSON_COLUMNS = "id, full_name, kind, bio, phone, email, photo_path, consent_profile, consent_photo, consent_phone, consent_email, t360_name";
 
 export class SupabaseAdminData implements AdminData {
   constructor(
@@ -598,6 +630,8 @@ export class SupabaseAdminData implements AdminData {
       consent_photo: p.consentPhoto,
       consent_phone: p.consentPhone,
       consent_email: p.consentEmail,
+      // left out when the caller does not show the field, so it is never cleared by accident
+      ...(p.t360Name !== undefined && { t360_name: p.t360Name }),
     };
     if (id === null) {
       const row = check(await this.db.from("people").insert(values).select("id").single()) as { id: string };
@@ -606,6 +640,52 @@ export class SupabaseAdminData implements AdminData {
     const rows = check(await this.db.from("people").update(values).eq("id", id).select("id")) as { id: string }[];
     if (rows.length === 0) throw new AdminError("not_found");
     return id;
+  }
+
+  async listT360Meetings(): Promise<T360Meeting[]> {
+    const rows = check(await this.db.from("t360_meetings").select(T360_MEETING_COLUMNS).order("meeting_date").limit(LIST_LIMIT)) as T360MeetingRow[];
+    return rows.map((m) => ({
+      t360MeetingId: m.t360_meeting_id,
+      meetingDate: m.meeting_date,
+      number: m.t360_number,
+      startTime: m.start_time,
+      endTime: m.end_time,
+      agendaUrl: m.agenda_url,
+    }));
+  }
+
+  async listMeetingRoles(t360MeetingIds: readonly string[]): Promise<AdminMeetingRole[]> {
+    if (t360MeetingIds.length === 0) return [];
+    const rows = check(await this.db.from("meeting_roles").select(MEETING_ROLE_COLUMNS).in("t360_meeting_id", [...t360MeetingIds]).limit(ROLE_LIST_LIMIT)) as unknown as MeetingRoleRow[];
+    return rows.map((r) => ({
+      id: r.id,
+      t360RoleId: r.t360_role_id,
+      t360MeetingId: r.t360_meeting_id,
+      roleName: r.role_name,
+      classification: r.classification,
+      status: r.status,
+      t360Name: r.t360_name,
+      personId: r.person_id,
+      personName: r.people?.full_name ?? null,
+    }));
+  }
+
+  async t360SyncSummary(): Promise<T360SyncSummary> {
+    const hourAgo = new Date(Date.now() - 3600_000).toISOString();
+    const [ok, last, wrong] = await Promise.all([
+      this.db.from("t360_sync_runs").select("ran_at").eq("outcome", "ok").order("ran_at", { ascending: false }).limit(1),
+      // wrong-secret calls can come from anyone with the public key: never the last run
+      this.db.from("t360_sync_runs").select("ran_at, outcome, error_code").neq("outcome", "unauthorized").order("ran_at", { ascending: false }).limit(1),
+      this.db.from("t360_sync_runs").select("id", { count: "exact", head: true }).eq("outcome", "unauthorized").gt("ran_at", hourAgo),
+    ]);
+    const okRow = (check(ok) as { ran_at: string }[])[0];
+    const lastRow = (check(last) as { ran_at: string; outcome: "ok" | "refused"; error_code: string | null }[])[0];
+    check(wrong);
+    return {
+      lastOkAt: okRow ? iso(okRow.ran_at) : null,
+      lastRun: lastRow ? { ranAt: iso(lastRow.ran_at), outcome: lastRow.outcome, errorCode: lastRow.error_code } : null,
+      wrongSecretLastHour: wrong.count ?? 0,
+    };
   }
 
   async listSettings(): Promise<Setting[]> {

@@ -42,7 +42,7 @@ begin
   perform tests.as_owner();
   select count(*) into n
     from pg_class c join pg_namespace s on s.oid = c.relnamespace
-   where s.nspname = 'public' and c.relkind = 'r' and c.relname <> 'audit_log'
+   where s.nspname = 'public' and c.relkind = 'r' and c.relname not in ('audit_log', 't360_sync_runs')
      and not exists (select 1 from pg_trigger t where t.tgrelid = c.oid and t.tgname = 'audit_row_change');
   perform tests.ok(n = 0, 'DB7 every admin-managed table has the audit trigger', n || ' tables missing it');
 end $$;
