@@ -26,14 +26,22 @@ import { pathToFileURL } from "node:url";
 /** Limits of the write door (contract, "Write door"); the door checks them again. */
 export const LIMITS = Object.freeze({ meetings: 10, rolesPerMeeting: 80, role: 80, classification: 80, assignedTo: 100 });
 
+/**
+ * The club's T360 agenda page. A copy, since this script is plain Node with no
+ * imports from src: it must match T360_AGENDA_URL in src/lib/roles/board.ts and
+ * the agenda_url check in supabase/migrations/20261211090000_role_board.sql.
+ */
 export const AGENDA_URL_PATTERN =
   /^https:\/\/app\.t360\.in\/weblogin\/pallikaranai-toastmasters-club\/agenda\/[0-9]{1,6}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
-// C0, DEL and C1 control characters (line breaks and tabs included)
-const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+// C0, DEL and C1 control characters (line breaks and tabs included), and the
+// Unicode format characters that can hide or reorder text: zero-width and
+// direction marks, bidi embeddings and overrides, bidi isolates. The door
+// refuses the same set.
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/;
 const ERROR_CODE = /^[a-z0-9_]{1,40}$/;
 const USAGE = "usage: node scripts/t360-sync.mjs [--dry-run] <folder>";
 
@@ -102,8 +110,10 @@ function optionalText(v) {
 }
 
 /**
- * The contract's snapshot from the raw results. Any status but "booked" is
- * open, and an open role carries no name.
+ * The contract's snapshot from the raw results. T360's status passes through
+ * unchanged, so validateSnapshot (and the door) refuse any status but "open"
+ * or "booked" with bad_status; nothing is ever mapped. Only a booked role
+ * carries a name.
  * @param {unknown} upcomingResult the get_upcoming_meetings result
  * @param {(meetingId: any) => unknown} rolesFor the get_meeting_roles result of one meeting
  * @returns {Snapshot}
@@ -126,13 +136,12 @@ export function buildSnapshot(upcomingResult, rolesFor) {
         agenda_url: optionalText(m.agenda_link),
         roles: result.roles.map((/** @type {unknown} */ r) => {
           if (!isObject(r)) refuse("bad_shape");
-          const booked = r.status === "booked";
           return {
             t360_role_id: r.role_id,
             role: r.role,
             classification: optionalText(r.classification),
-            status: booked ? "booked" : "open",
-            assigned_to: booked ? optionalText(r.assigned_to) : null,
+            status: r.status,
+            assigned_to: r.status === "booked" ? optionalText(r.assigned_to) : null,
           };
         }),
       };
@@ -289,6 +298,8 @@ export async function main(argv, env, io = {}) {
       method: "POST",
       headers: { apikey: s.key, Authorization: `Bearer ${s.key}`, "Content-Type": "application/json" },
       body: JSON.stringify({ p_secret: s.secret, p_snapshot: snapshot }),
+      // never follow a redirect: the body carries the secret
+      redirect: "error",
       signal: AbortSignal.timeout(30_000),
     });
   } catch {

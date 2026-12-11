@@ -41,7 +41,7 @@ function rolesResult(meetingId: string, offset = 0) {
     roles: [
       { role_id: rid(offset + 1), role: "Ah Counter", classification: "Tag roles", status: "open", assigned_to: null, is_open: true },
       { role_id: rid(offset + 2), role: "Toastmaster of the Day", classification: "Key Speakers", status: "booked", assigned_to: "Invented Member One", theme: "Invented" },
-      { role_id: rid(offset + 3), role: "Timer", classification: "Tag roles", status: "requested", assigned_to: "Invented Member Two" },
+      { role_id: rid(offset + 3), role: "Timer", classification: "Tag roles", status: "open", assigned_to: "Invented Member Two" },
     ],
   };
 }
@@ -73,7 +73,7 @@ describe("buildSnapshot: the contract's shape from raw T360 results", () => {
           roles: [
             { t360_role_id: rid(1), role: "Ah Counter", classification: "Tag roles", status: "open", assigned_to: null },
             { t360_role_id: rid(2), role: "Toastmaster of the Day", classification: "Key Speakers", status: "booked", assigned_to: "Invented Member One" },
-            // any status but "booked" is open, and an open role carries no name
+            // an open role carries no name, even when T360 sends one
             { t360_role_id: rid(3), role: "Timer", classification: "Tag roles", status: "open", assigned_to: null },
           ],
         },
@@ -95,6 +95,12 @@ describe("buildSnapshot: the contract's shape from raw T360 results", () => {
   ])("number %j becomes %j", (raw, number) => {
     const m = meeting(M1, "2026-12-06", null, { number: raw, agenda_link: null });
     expect(buildSnapshot(upcomingResult([m]), rolesFor).meetings[0].number).toBe(number);
+  });
+
+  it.each(["requested", "Booked", "OPEN", "", null, undefined])("passes T360's status %j through unchanged, never mapping it", (status) => {
+    const snap = buildSnapshot(upcomingResult([meeting(M1, "2026-12-06", "104")]), () => ({ roles: [{ role_id: rid(1), role: "Timer", status, assigned_to: "Invented Member Two" }] }));
+    expect(snap.meetings[0].roles[0]).toMatchObject({ status, assigned_to: null });
+    expect(refusal(() => validateSnapshot(snap))).toBe("bad_status");
   });
 
   it("takes the meetings list when there is no upcoming list, and a missing agenda link, time or classification is null", () => {
@@ -145,6 +151,11 @@ describe("validateSnapshot: the contract's limits, all or nothing (AC10)", () =>
     ["control_chars", (s) => ((s.meetings[0].roles[1].assigned_to = "Invented\nMember"), s)],
     ["control_chars", (s) => ((s.meetings[0].roles[0].role = "Timer\u0007"), s)],
     ["control_chars", (s) => ((s.meetings[0].roles[0].classification = "Tag\u0085roles"), s)],
+    // Unicode format characters: a bidi override can make a name read as another
+    ["control_chars", (s) => ((s.meetings[0].roles[0].role = "Timer \u202eremit"), s)],
+    ["control_chars", (s) => ((s.meetings[0].roles[1].assigned_to = "Invented\u202eMember"), s)],
+    ["control_chars", (s) => ((s.meetings[0].roles[1].assigned_to = "Invented\u200bMember"), s)],
+    ["control_chars", (s) => ((s.meetings[0].roles[0].classification = "Tag\u2066roles\u2069"), s)],
     ["bad_status", (s) => ((s.meetings[0].roles[0].status = "pending"), s)],
     ["bad_assigned_to", (s) => ((s.meetings[0].roles[0].assigned_to = "Open But Named"), s)],
     ["bad_agenda_url", (s) => ((s.meetings[0].agenda_url = "https://evil.example/weblogin/pallikaranai-toastmasters-club/agenda/104/" + M1), s)],
@@ -259,6 +270,8 @@ describe("main: dry run and posting to the write door", () => {
     expect(url).toBe("https://project-test.supabase.co/rest/v1/rpc/t360_apply_snapshot");
     expect(init.method).toBe("POST");
     expect(init.headers).toMatchObject({ apikey: "anon-key-test", Authorization: "Bearer anon-key-test", "Content-Type": "application/json" });
+    // a redirect is an error, never followed with the secret in the body
+    expect(init.redirect).toBe("error");
     const body = JSON.parse(String(init.body));
     expect(body).toEqual({ p_secret: SECRET, p_snapshot: buildSnapshot(upcomingResult(), rolesFor) });
     expect(t.out).toEqual(["ok meetings=2 roles=6 deleted=1 linked=1"]);
@@ -293,6 +306,17 @@ describe("main: dry run and posting to the write door", () => {
     expect(await main([d], env, t.io)).toBe(1);
     expect(t.fetch).not.toHaveBeenCalled();
     expect(t.out).toEqual(["refused bad_role"]);
+  });
+
+  it.each(["requested", "Booked"])("refuses locally with bad_status, sending nothing, when T360 says %j", async (status) => {
+    const d = goodFolder();
+    const bad = rolesResult(M1);
+    bad.roles[2].status = status;
+    writeFileSync(join(d, `roles-${M1}.json`), JSON.stringify(bad));
+    const t = io(json(200, { ok: true }));
+    expect(await main([d], env, t.io)).toBe(1);
+    expect(t.fetch).not.toHaveBeenCalled();
+    expect(t.out).toEqual(["refused bad_status"]);
   });
 
   it.each([
