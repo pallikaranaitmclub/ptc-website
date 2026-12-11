@@ -217,6 +217,23 @@ export type NewsletterDoorRow = {
   cover_path: string | null;
 };
 
+/**
+ * One row of public_meeting_roles(p_number): the T360 roles of a published
+ * meeting, only when exactly one published meeting and exactly one T360
+ * meeting fall on its India date. display_name is the linked person's site
+ * name, only for a booked role whose person agreed to be shown; the raw T360
+ * name is never returned. agenda_url and last_synced_at (the newest good sync
+ * run, timestamptz) are the same on every row.
+ */
+export type MeetingRoleDoorRow = {
+  role_name: string;
+  classification: string | null;
+  status: "open" | "booked";
+  display_name: string | null;
+  agenda_url: string | null;
+  last_synced_at: string | null;
+};
+
 /** Every door the site calls: the form doors above plus the celebration and guestbook doors. */
 export interface DoorsBackend extends FormsBackend {
   /** Returns the new RSVP id. Throws DoorError, including PT400 rsvp_closed. */
@@ -238,6 +255,8 @@ export interface DoorsBackend extends FormsBackend {
   /** All public photos, or those of one published meeting. */
   publicPhotos(meetingNumber: number | null): Promise<PhotoDoorRow[]>;
   publicNewsletters(): Promise<NewsletterDoorRow[]>;
+  /** The role board's rows for a published meeting; empty when the meeting or its T360 match is missing or not one to one. */
+  publicMeetingRoles(number: number): Promise<MeetingRoleDoorRow[]>;
 }
 
 /** PT403 gate, PT400 input, PT429 rate limit; UNKNOWN for anything else (network, PostgREST). */

@@ -140,12 +140,16 @@ skipped and says so.
   `public_meetings`, `public_testimonials`, `public_guestbook`, `public_celebration`; and in `club.ts` `public_meeting`,
   `public_awards`, `public_milestones`, `public_faqs`, `public_excom`, `public_photos`) through the forms backend and falls
   back to the seed only when there is no backend, the read fails, or the database has nothing yet. `getCelebration()`
-  is read per request by the RSVP action, so the RSVP always sends the meeting number the database holds. The site
+  is read per request by the RSVP action, so the RSVP always sends the meeting number the database holds.
+  `roles.ts` reads `public_meeting_roles` for the role board and shows no board (never the seed) when it cannot read. The site
   settings keys are listed in `src/lib/content/settings.ts` and `docs/database.md`.
 - `src/lib/forms/`: the public form pipeline, checks, Turnstile, alert email, and the two backends (`backend/supabase.ts`, `backend/fake.ts`).
 - `src/app/visit`, `src/app/contact`, `src/app/privacy`: the guest form, contact form and privacy page.
 - `src/app/meetings`, `journey`, `new-to-toastmasters`, `wall-of-fame`, `testimonials`, `excom`: the club pages. An unknown or
   draft `/meetings/<n>` gets a real 404 from `src/proxy.ts` (`src/lib/content/meeting-gate.ts`).
+- `src/lib/roles/`: the role board's rules (which T360 roles show, in which group, the WhatsApp roles call, the T360
+  link check); `src/components/club/RoleBoard.tsx` shows it on an upcoming meeting's page. The fake backend's role
+  rows are in `src/lib/forms/backend/fake-roles.ts`.
 - `src/lib/datetime.ts`: the only date formatter. Data is stored in UTC and shown in India time.
 - `src/components/home/`: home page sections, shared by both hero designs.
 - `src/app/preview/home-b/`: design option B for the home page. Delete it once a design is chosen.

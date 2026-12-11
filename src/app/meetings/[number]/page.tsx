@@ -5,6 +5,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { LeaderMessages } from "@/components/club/LeaderMessages";
 import { PageHero } from "@/components/club/PageHero";
+import { RoleBoard } from "@/components/club/RoleBoard";
 import { VisitInvite } from "@/components/club/VisitInvite";
 import { cardClass, h2Class, linkClass } from "@/components/club/styles";
 import { ButtonLink, buttonClasses } from "@/components/ui/Button";
@@ -13,17 +14,21 @@ import { getCelebration, getMeetings, getSiteSettings } from "@/lib/content";
 import { CONTENT_TAGS, PUBLIC_CACHE_LIFE } from "@/lib/content/cache";
 import { getAwards, getMeetingDetail, getMeetingNumbers, getMeetingPhotos, meetingBadge, neighbours } from "@/lib/content/club";
 import { recapPhotos, type NumberedPhoto, type RecapPhotos } from "@/lib/content/gallery";
+import { getMeetingRoles } from "@/lib/content/roles";
 import type { Award, Meeting, MeetingDetail, SiteSettings } from "@/lib/content/types";
 import { formatInIndia, parseIsoUtc } from "@/lib/datetime";
 import { jsonLdScript, meetingEventJsonLd } from "@/lib/jsonld";
 import { fullAddress, whatsappShareUrl } from "@/lib/links";
 import { pageMetadata } from "@/lib/page-metadata";
+import { roleBoard, rolesShareUrl, syncedText, type RoleBoardView } from "@/lib/roles/board";
 import { siteUrl } from "@/lib/site";
 import { serverNow } from "@/lib/test-clock";
 
 /**
  * One meeting: the details for an upcoming one (with Event JSON-LD), the
  * recap for a past one. Unknown and draft numbers are not found (404).
+ * An upcoming meeting matched to a T360 meeting shows the role board
+ * (public_meeting_roles, src/components/club/RoleBoard.tsx).
  * Photos (public_photos: consented and published only): the poster beside
  * the details, group photos as the recap's lead, a Winners strip, then a
  * few moments, each opening in the album viewer (/gallery/<n>#photo-<i>).
@@ -58,6 +63,7 @@ type RecapData = {
   upcoming: boolean;
   isCelebration: boolean;
   eventLd: string | null;
+  roles: { board: RoleBoardView; synced: string; shareUrl: string } | null;
 };
 
 /** Everything the page shows for one meeting, cached for at most a minute. null when it is not a published meeting. */
@@ -67,15 +73,19 @@ async function loadRecap(number: number): Promise<RecapData | null> {
   cacheTag(CONTENT_TAGS.meetings, CONTENT_TAGS.awards, CONTENT_TAGS.people, CONTENT_TAGS.photos, CONTENT_TAGS.settings);
   const meeting = await getMeetingDetail(number);
   if (!meeting) return null;
-  const [settings, all, awards, photoList, celebration] = await Promise.all([
+  const now = serverNow();
+  const upcoming = parseIsoUtc(meeting.endsAt).getTime() > now.getTime();
+  const [settings, all, awards, photoList, celebration, roleRows] = await Promise.all([
     getSiteSettings(),
     getMeetings(),
     getAwards(),
     getMeetingPhotos(number),
     getCelebration(),
+    // The board is only for meetings that are not over (spec AC7), so a recap never reads it.
+    upcoming ? getMeetingRoles(number) : Promise.resolve([]),
   ]);
-  const upcoming = parseIsoUtc(meeting.endsAt).getTime() > serverNow().getTime();
   const { previous, next } = neighbours(all, number);
+  const board = roleBoard({ upcoming, rows: roleRows });
   return {
     meeting,
     settings,
@@ -87,6 +97,13 @@ async function loadRecap(number: number): Promise<RecapData | null> {
     upcoming,
     isCelebration: meetingBadge(meeting, celebration.meeting.number).isCelebration,
     eventLd: upcoming ? jsonLdScript(meetingEventJsonLd(meeting, settings, siteUrl())) : null,
+    roles: board
+      ? {
+          board,
+          synced: syncedText(board.lastSyncedAt, now),
+          shareUrl: rolesShareUrl({ meeting, pageUrl: `${siteUrl()}/meetings/${meeting.number}`, roles: board.roles }),
+        }
+      : null,
   };
 }
 
@@ -110,7 +127,7 @@ export default async function MeetingPage({ params }: PageProps<"/meetings/[numb
   const number = meetingNumber((await params).number);
   const data = number === null ? null : await loadRecap(number);
   if (!data) notFound();
-  const { meeting, settings, awards, photos, photoCount, previous, next, upcoming, isCelebration, eventLd } = data;
+  const { meeting, settings, awards, photos, photoCount, previous, next, upcoming, isCelebration, eventLd, roles } = data;
   const album = `/gallery/${meeting.number}`;
   const moments = photos.moments.slice(0, MOMENTS_ON_RECAP);
   const venueName = meeting.venueOverride ?? settings.venue.name;
@@ -182,8 +199,10 @@ export default async function MeetingPage({ params }: PageProps<"/meetings/[numb
         )}
       </Section>
 
+      {roles && <RoleBoard board={roles.board} synced={roles.synced} shareUrl={roles.shareUrl} tone="fair" />}
+
       {meeting.agenda.length > 0 && (
-        <Section labelledBy="agenda-title" tone="fair">
+        <Section labelledBy="agenda-title" tone={roles ? "white" : "fair"}>
           <h2 id="agenda-title" className={h2Class}>
             Agenda
           </h2>
