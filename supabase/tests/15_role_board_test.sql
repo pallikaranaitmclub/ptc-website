@@ -157,6 +157,15 @@ select tests.throws($$insert into public.meeting_roles (t360_role_id, t360_meeti
 select tests.throws($$insert into public.meeting_roles (t360_role_id, t360_meeting_id, role_name, status)
   values (gen_random_uuid(), 'e3600000-0000-4000-8000-000000000001', E'Timer\nline', 'open')$$,
   '23514', 'DB18 a role name with a control character is refused');
+select tests.throws($$insert into public.meeting_roles (t360_role_id, t360_meeting_id, role_name, status)
+  values (gen_random_uuid(), 'e3600000-0000-4000-8000-000000000001', E'Timer \u202Eremit', 'open')$$,
+  '23514', 'DB18 a role name with a bidi override is refused');
+select tests.throws($$insert into public.meeting_roles (t360_role_id, t360_meeting_id, role_name, status, classification)
+  values (gen_random_uuid(), 'e3600000-0000-4000-8000-000000000001', 'Timer', 'open', E'Tag\u200Broles')$$,
+  '23514', 'DB18 a classification with a zero-width space is refused');
+select tests.throws($$insert into public.meeting_roles (t360_role_id, t360_meeting_id, role_name, status, t360_name)
+  values (gen_random_uuid(), 'e3600000-0000-4000-8000-000000000001', 'Timer', 'booked', E'Kavya\u2066Inventedname\u2069')$$,
+  '23514', 'DB18 a T360 name with a bidi isolate is refused');
 select tests.throws($$insert into public.meeting_roles (t360_role_id, t360_meeting_id, role_name, status, t360_name)
   values (gen_random_uuid(), 'e3600000-0000-4000-8000-000000000001', 'Timer', 'booked', repeat('n', 101))$$,
   '23514', 'DB18 a T360 name of 101 characters is refused');
@@ -190,6 +199,10 @@ select tests.throws($$insert into public.people (full_name, t360_name) values ('
   '23514', 'DB18 a T360 name of 101 characters is refused');
 select tests.throws($$insert into public.people (full_name, t360_name) values ('Ctrl Name', E'Ctrl\tName')$$,
   '23514', 'DB18 a T360 name with a control character is refused');
+select tests.throws($$insert into public.people (full_name, t360_name) values ('Bidi Name', E'Kavya\u202EemaN')$$,
+  '23514', 'DB18 a person''s T360 name with a bidi override is refused');
+select tests.throws($$insert into public.people (full_name, t360_name) values ('Mark Name', E'Kavya\u200FName')$$,
+  '23514', 'DB18 a person''s T360 name with a direction mark is refused');
 rollback;
 
 -- Audit rows for a T360 meeting name the meeting by its T360 id.
@@ -366,6 +379,12 @@ begin
   perform tests.rb_refused(tests.rb_role(b, 0, 1, 'classification', to_jsonb(E'Tag\u0007roles'::text)), 'control_chars', 'a classification with a control character');
   perform tests.rb_refused(tests.rb_role(b, 0, 0, 'assigned_to', to_jsonb(E'Kavya\tInventedname'::text)), 'control_chars', 'a T360 name with a tab');
   perform tests.rb_refused(tests.rb_role(b, 0, 1, 'assigned_to', to_jsonb(E'Stray\u0085Name'::text)), 'control_chars', 'a stray name on an open role with a C1 control character');
+  -- Unicode format characters that hide or reorder text
+  perform tests.rb_refused(tests.rb_role(b, 0, 1, 'role', to_jsonb(E'Timer \u202Eremit'::text)), 'control_chars', 'a role name with a bidi override');
+  perform tests.rb_refused(tests.rb_role(b, 0, 0, 'assigned_to', to_jsonb(E'Kavya\u202EInventedname'::text)), 'control_chars', 'a T360 name with a bidi override');
+  perform tests.rb_refused(tests.rb_role(b, 0, 0, 'assigned_to', to_jsonb(E'Kavya\u200BInventedname'::text)), 'control_chars', 'a T360 name with a zero-width space');
+  perform tests.rb_refused(tests.rb_role(b, 0, 1, 'classification', to_jsonb(E'Tag\u2067roles\u2069'::text)), 'control_chars', 'a classification with a bidi isolate');
+  perform tests.rb_refused(tests.rb_role(b, 0, 1, 'role', to_jsonb(E'Timer\u202A'::text)), 'control_chars', 'a role name with a bidi embedding');
   -- status
   perform tests.rb_refused(tests.rb_role(b, 0, 1, 'status', '"waitlist"'), 'bad_status', 'an unknown status');
   perform tests.rb_refused(tests.rb_role(b, 0, 1, 'status', '"Open"'), 'bad_status', 'a status in another case');

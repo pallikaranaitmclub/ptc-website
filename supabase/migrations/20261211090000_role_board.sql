@@ -33,14 +33,14 @@
 -- No BEGIN or COMMIT: the runner wraps the file in one transaction.
 -- Safe to apply again: every step checks what is already there.
 
-set local lock_timeout = '10s';
+set local lock_timeout = '3s';
 
 -- people.t360_name ---------------------------------------------------
 
 alter table public.people
   add column if not exists t360_name text
     constraint people_t360_name_check
-      check (char_length(t360_name) <= 100 and t360_name !~ '[\u0001-\u001f\u007f-\u009f]');
+      check (char_length(t360_name) <= 100 and t360_name !~ '[\u0001-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]');
 
 create unique index if not exists people_t360_name_key
   on public.people (lower(regexp_replace(btrim(t360_name), '\s+', ' ', 'g')))
@@ -73,14 +73,14 @@ create table if not exists public.meeting_roles (
   t360_meeting_id  uuid not null references public.t360_meetings (t360_meeting_id) on delete cascade,
   role_name        text not null
                    check (char_length(btrim(role_name)) between 1 and 80
-                          and role_name !~ '[\u0001-\u001f\u007f-\u009f]'),
+                          and role_name !~ '[\u0001-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]'),
   classification   text
                    check (char_length(classification) <= 80
-                          and classification !~ '[\u0001-\u001f\u007f-\u009f]'),
+                          and classification !~ '[\u0001-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]'),
   status           text not null check (status in ('open', 'booked')),
   t360_name        text
                    check (char_length(t360_name) <= 100
-                          and t360_name !~ '[\u0001-\u001f\u007f-\u009f]'),
+                          and t360_name !~ '[\u0001-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]'),
   person_id        uuid references public.people (id) on delete set null,
   created_at       timestamptz not null default now(),
   updated_at       timestamptz not null default now(),
@@ -196,7 +196,10 @@ $$;
 
 -- Checks one optional text field of the snapshot. Returns an error code,
 -- or null when the field is null or text within p_max characters (after
--- cleaning) with no control characters. p_required: empty is an error.
+-- cleaning) with no control characters and none of the format characters
+-- that hide or reorder text (zero-width and direction marks U+200B to
+-- U+200F, bidi embeddings and overrides U+202A to U+202E, bidi isolates
+-- U+2066 to U+2069). p_required: empty is an error.
 create or replace function private.t360_text_error(p_value jsonb, p_code text, p_max integer, p_required boolean)
 returns text
 language plpgsql
@@ -213,7 +216,7 @@ begin
     return p_code;
   end if;
   v := p_value #>> '{}';
-  if v ~ '[\u0001-\u001f\u007f-\u009f]' then
+  if v ~ '[\u0001-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]' then
     return 'control_chars';
   end if;
   v := private.t360_clean(v);
@@ -383,9 +386,14 @@ begin
   if v_hash is null or p_secret is null or p_secret = ''
      or pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p_secret, 'UTF8')), 'hex') <> v_hash then
     -- Log at most 30 wrong-secret calls an hour, so the public anon key alone cannot fill the log.
-    if (select pg_catalog.count(*) from public.t360_sync_runs r
-         where r.outcome = 'unauthorized' and r.ran_at > pg_catalog.now() - interval '1 hour') < 30 then
-      insert into public.t360_sync_runs (outcome, error_code) values ('unauthorized', 'bad_secret');
+    -- The count and the insert happen under one lock, so calls at the same moment cannot pass
+    -- the cap together; a call that finds the lock taken is refused without a log row and
+    -- never waits.
+    if pg_catalog.pg_try_advisory_xact_lock(pg_catalog.hashtext('ptc.t360_unauth_log')) then
+      if (select pg_catalog.count(*) from public.t360_sync_runs r
+           where r.outcome = 'unauthorized' and r.ran_at > pg_catalog.now() - interval '1 hour') < 30 then
+        insert into public.t360_sync_runs (outcome, error_code) values ('unauthorized', 'bad_secret');
+      end if;
     end if;
     return pg_catalog.jsonb_build_object('ok', false, 'error', 'bad_secret');
   end if;
