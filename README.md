@@ -146,6 +146,9 @@ skipped and says so.
 - `src/app/visit`, `src/app/contact`, `src/app/privacy`: the guest form, contact form and privacy page.
 - `src/app/meetings`, `journey`, `new-to-toastmasters`, `wall-of-fame`, `testimonials`, `excom`: the club pages. An unknown or
   draft `/meetings/<n>` gets a real 404 from `src/proxy.ts` (`src/lib/content/meeting-gate.ts`).
+- Role board (admin side): `src/lib/admin/role-board.ts` (matching by India date, open roles line, sync schedule and
+  late warning), `src/components/admin/T360.tsx`, and the T360 sync job: `scripts/t360-sync.mjs` with its routine and
+  secret setup in `ops/t360-sync.md`.
 - `src/lib/datetime.ts`: the only date formatter. Data is stored in UTC and shown in India time.
 - `src/components/home/`: home page sections, shared by both hero designs.
 - `src/app/preview/home-b/`: design option B for the home page. Delete it once a design is chosen.

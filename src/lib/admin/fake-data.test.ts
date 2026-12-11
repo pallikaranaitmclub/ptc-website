@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FakeFormsBackend, FakeStore, type FakeState } from "@/lib/forms/backend/fake";
-import { FakeAdminData } from "./fake-data";
+import { FakeAdminData, type RoleBoardFakeTables } from "./fake-data";
 import { FAKE_ADMIN, FAKE_HELPER, FAKE_MEMBER, FAKE_UNCONFIRMED } from "./fake-users";
 import { isAdminError } from "./types";
 
@@ -258,5 +258,92 @@ describe("officer notes (L3)", () => {
     await admin.saveOfficer(id, { personId: P1, role: "Secretary", termLabel: "2026-27", sortOrder: 4, note: "Back" });
     await admin.savePerson(P1, { ...p, consentProfile: false });
     expect(await doors.publicExcom()).toEqual([]);
+  });
+});
+
+describe("Name in T360 on a person (AC9)", () => {
+  const base = { kind: "member" as const, bio: null, phone: null, email: null, consentProfile: false, consentPhoto: false, consentPhone: false, consentEmail: false };
+
+  it("saves, reads and clears it; a caller that leaves it out keeps it", async () => {
+    const { admin, store } = setup();
+    const p = (await admin.getPerson(P1))!;
+    expect(p.t360Name).toBeNull();
+    await admin.savePerson(P1, { ...p, t360Name: "Invented T360 Name" });
+    expect((await admin.getPerson(P1))?.t360Name).toBe("Invented T360 Name");
+    const current = (await admin.getPerson(P1))!;
+    await admin.savePerson(P1, { ...current, t360Name: undefined });
+    expect((await admin.getPerson(P1))?.t360Name).toBe("Invented T360 Name");
+    expect(JSON.stringify(store.state.audit_log)).not.toContain("Invented T360 Name");
+    await admin.savePerson(P1, { ...p, t360Name: null });
+    expect((await admin.getPerson(P1))?.t360Name).toBeNull();
+  });
+
+  it("is unique ignoring case and extra spaces, as the database's unique index", async () => {
+    const { admin } = setup();
+    const p = (await admin.getPerson(P1))!;
+    await admin.savePerson(P1, { ...p, t360Name: "Invented T360 Name" });
+    expect(await refusal(admin.savePerson(null, { ...base, fullName: "Second Test", t360Name: "  invented   t360 NAME " }))).toBe("duplicate");
+    await admin.savePerson(P1, { ...p, t360Name: "invented t360 name" }); // the same person may change the spelling
+    await admin.savePerson(null, { ...base, fullName: "Second Test", t360Name: "Another Invented Name" });
+    expect((await admin.listPeople()).map((x) => x.t360Name).sort()).toEqual(["Another Invented Name", "invented t360 name"]);
+  });
+
+  it("refuses what the database checks refuse (over 100 characters, control characters)", async () => {
+    const { admin } = setup();
+    expect(await refusal(admin.savePerson(null, { ...base, fullName: "Long Test", t360Name: "n".repeat(101) }))).toBe("invalid");
+    expect(await refusal(admin.savePerson(null, { ...base, fullName: "Line Test", t360Name: "Two\nLines" }))).toBe("invalid");
+  });
+});
+
+describe("role board reads (AC8)", () => {
+  const T1 = "aaaaaaaa-0000-4000-8000-000000000001";
+  const T2 = "aaaaaaaa-0000-4000-8000-000000000002";
+  const tables = (): RoleBoardFakeTables => ({
+    t360_meetings: [
+      { t360_meeting_id: T2, meeting_date: "2026-12-27", t360_number: null, start_time: null, end_time: null, agenda_url: null },
+      { t360_meeting_id: T1, meeting_date: "2026-12-20", t360_number: 105, start_time: "16:00:00", end_time: "18:00:00", agenda_url: null },
+    ],
+    meeting_roles: [
+      { id: "bbbbbbbb-0000-4000-8000-000000000001", t360_role_id: "cccccccc-0000-4000-8000-000000000001", t360_meeting_id: T1, role_name: "Timer", classification: "Tag roles", status: "booked", t360_name: "Raw Name Test", person_id: P1 },
+      { id: "bbbbbbbb-0000-4000-8000-000000000002", t360_role_id: "cccccccc-0000-4000-8000-000000000002", t360_meeting_id: T1, role_name: "Grammarian", classification: null, status: "booked", t360_name: "Unlinked Test", person_id: null },
+      { id: "bbbbbbbb-0000-4000-8000-000000000003", t360_role_id: "cccccccc-0000-4000-8000-000000000003", t360_meeting_id: T2, role_name: "Timer", classification: null, status: "open", t360_name: null, person_id: null },
+    ],
+    t360_sync_runs: [
+      { id: 1, ran_at: "2026-12-11T02:31:00.000Z", outcome: "ok", meetings: 2, roles: 3, error_code: null },
+      { id: 2, ran_at: "2026-12-11T05:31:00.000Z", outcome: "refused", meetings: 0, roles: 0, error_code: "bad_agenda_url" },
+    ],
+  });
+
+  it("an admin reads the T360 meetings by date, the roles of the asked meetings with the linked person's name, and the newest runs", async () => {
+    const { admin, store } = setup();
+    Object.assign(store.state, tables());
+    expect((await admin.listT360Meetings()).map((m) => [m.meetingDate, m.number])).toEqual([
+      ["2026-12-20", 105],
+      ["2026-12-27", null],
+    ]);
+    expect(await admin.listMeetingRoles([T1])).toEqual([
+      { id: "bbbbbbbb-0000-4000-8000-000000000001", t360RoleId: "cccccccc-0000-4000-8000-000000000001", t360MeetingId: T1, roleName: "Timer", classification: "Tag roles", status: "booked", t360Name: "Raw Name Test", personId: P1, personName: "Guest Test" },
+      { id: "bbbbbbbb-0000-4000-8000-000000000002", t360RoleId: "cccccccc-0000-4000-8000-000000000002", t360MeetingId: T1, roleName: "Grammarian", classification: null, status: "booked", t360Name: "Unlinked Test", personId: null, personName: null },
+    ]);
+    expect(await admin.listMeetingRoles([])).toEqual([]);
+    expect(await admin.t360SyncSummary()).toEqual({
+      lastOkAt: "2026-12-11T02:31:00.000Z",
+      lastRun: { ranAt: "2026-12-11T05:31:00.000Z", outcome: "refused", errorCode: "bad_agenda_url" },
+    });
+  });
+
+  it("with no tables yet (an older fake store) there is nothing and the sync has never run", async () => {
+    const { admin } = setup();
+    expect(await admin.listT360Meetings()).toEqual([]);
+    expect(await admin.listMeetingRoles([T1])).toEqual([]);
+    expect(await admin.t360SyncSummary()).toEqual({ lastOkAt: null, lastRun: null });
+  });
+
+  it("a non-admin reads nothing (RLS)", async () => {
+    const { member, store } = setup();
+    Object.assign(store.state, tables());
+    expect(await member.listT360Meetings()).toEqual([]);
+    expect(await member.listMeetingRoles([T1, T2])).toEqual([]);
+    expect(await member.t360SyncSummary()).toEqual({ lastOkAt: null, lastRun: null });
   });
 });

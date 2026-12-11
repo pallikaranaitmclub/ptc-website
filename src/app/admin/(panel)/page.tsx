@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ButtonLinkTo, PageHeading, cardClass, linkClass } from "@/components/admin/ui";
+import { ButtonLinkTo, Notice, PageHeading, cardClass, linkClass } from "@/components/admin/ui";
+import { syncStatusNotice } from "@/lib/admin/role-board";
 import { formatInIndia } from "@/lib/datetime";
 import { nextMeeting } from "@/lib/admin/dashboard";
 import { serverNow } from "@/lib/test-clock";
@@ -12,8 +13,11 @@ export default async function DashboardPage() {
   const admin = await adminPageData();
   if (!admin) return null;
   const { data } = admin;
-  const [counts, meetings, rsvps] = await Promise.all([data.counts(), data.listMeetings(), data.listRsvps()]);
-  const now = serverNow().getTime();
+  const [counts, meetings, rsvps, sync] = await Promise.all([data.counts(), data.listMeetings(), data.listRsvps(), data.t360SyncSummary().catch(() => null)]);
+  const clock = serverNow();
+  const now = clock.getTime();
+  // only a late T360 sync needs attention here; the Meetings screen always shows the last update (AC11)
+  const syncNotice = sync ? syncStatusNotice(clock, sync) : null;
   const next = nextMeeting(meetings, now, (m) => m.status === "published");
   const milestone = nextMeeting(meetings, now, (m) => m.status === "published" && m.kind === "milestone");
   const attending = milestone ? rsvps.filter((r) => r.meetingId === milestone.id).reduce((sum, r) => sum + r.partySize, 0) : 0;
@@ -28,6 +32,17 @@ export default async function DashboardPage() {
   return (
     <div className="space-y-8">
       <PageHeading title="Dashboard" intro="What needs your attention today." action={<ButtonLinkTo href="/admin/meetings/new">Add a meeting</ButtonLinkTo>} />
+
+      {syncNotice?.tone === "error" && (
+        <div data-testid="t360-sync-late">
+          <Notice tone="error">
+            {syncNotice.text}{" "}
+            <Link href="/admin/meetings" className={linkClass}>
+              See the meetings
+            </Link>
+          </Notice>
+        </div>
+      )}
 
       <ul className="grid gap-4 sm:grid-cols-3" aria-label="To do">
         {tiles.map((t) => (

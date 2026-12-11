@@ -41,6 +41,14 @@ A short guide to the club website's admin pages. Screenshots will be added later
 2. Every switch starts off. Turn one on only after the person has said yes:
    **Show this person on the website**, **Show their photo**, **Show their phone number**, **Show their email**.
 3. Phone and email stay private unless their switch is on. Tap **Save changes**.
+4. **Name in T360** (optional): write the person's name as T360 shows it. At the next T360 update (every 3 hours from 8 AM to 8 PM) their role bookings are linked to them. Capital letters and extra spaces do not matter. Only admins see it. Their name shows on a meeting's role board only while **Show this person on the website** is on; otherwise the role says "Booked".
+
+## Roles from T360
+Members book roles in T360. The website copies them five times a day (8 AM, 11 AM, 2 PM, 5 PM, 8 PM).
+1. **Meetings** shows "Open roles: X of Y" for each upcoming meeting that has a T360 meeting on the same date, and the time of the last T360 update.
+2. "T360 has a meeting on ... with no site meeting": add a meeting on that date here so its roles can show on the website.
+3. Tap a meeting: **Roles from T360** lists every role with the name as T360 has it. "not linked" means no person in People has that Name in T360 yet.
+4. A red warning "The T360 update is late" means the copy stopped. The website keeps showing the last copy. Tell the person who looks after the website.
 
 ## Change contact details
 1. Open **Settings**. Change the meeting day and time, the venue, the contact person and phone, or the **President's message** (it shows only with the President's name and their consent switch on; the photo comes from People: the President of the newest ExCom term, spelt the same as the name here, when **Show this person on the website** and **Show their photo** are on).

@@ -60,6 +60,16 @@ export function PersonForm({ person, action }: { person: Person | null; action: 
         <TextArea id="p-bio" name="bio" label="Short bio" optional defaultValue={person?.bio} error={e.bio} rows={4} />
         <Input id="p-phone" name="phone" type="tel" inputMode="tel" label="Phone" optional defaultValue={person?.phone} error={e.phone} autoComplete="off" />
         <Input id="p-email" name="email" type="email" inputMode="email" label="Email" optional defaultValue={person?.email} error={e.email} autoComplete="off" />
+        <Input
+          id="p-t360-name"
+          name="t360_name"
+          label="Name in T360"
+          optional
+          defaultValue={person?.t360Name}
+          error={e.t360_name}
+          autoComplete="off"
+          hint="Write it as T360 shows this person's name. The next T360 update links their role bookings to them; capital letters and extra spaces do not matter. Only admins see it."
+        />
         {person?.photoPath && (
           <Input id="p-photo" name="photo_path_display" label="Photo file" defaultValue={person.photoPath} readOnly hint="Photos are managed with the gallery, which comes later." />
         )}
