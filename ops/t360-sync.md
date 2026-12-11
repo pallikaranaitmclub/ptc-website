@@ -16,7 +16,8 @@ How it works:
    codes only, never the secret or a name.
 
 Admins see the last successful update on the **Meetings** screen, and a warning there and on the Dashboard when the
-latest scheduled run is more than an hour late with no successful run since.
+latest scheduled run is more than an hour late with no successful run since. Calls with a wrong secret (outcome
+`unauthorized`) never count as a run there: see Troubleshooting.
 
 ## Schedule
 
@@ -66,8 +67,9 @@ Do it between two scheduled runs (for example at 9:30 AM India time), so no run 
 1. Make a new secret and its hash as in steps 1 and 2 above.
 2. Run the SQL statement above with the new hash (it replaces the old one).
 3. At once, replace `T360_SYNC_SECRET` in the cloud environment with the new raw secret.
-4. After the next scheduled run, check the Meetings screen: "Last T360 update" shows that run's time. If it shows a
-   warning with `bad_secret`, the value in the environment does not match the hash: repeat steps 1 to 3.
+4. After the next scheduled run, check the Meetings screen: "Last T360 update" shows that run's time. If it still
+   shows the time before, and the screen says there were calls with a wrong secret in the last hour, the value in the
+   environment does not match the hash: repeat steps 1 to 3.
 
 To stop the sync at once (for example if the secret may have leaked), delete the row; every run is then refused:
 
@@ -86,6 +88,13 @@ node scripts/t360-sync.mjs --dry-run /tmp/t360-sync
 
 It prints one line such as `dry-run meetings=2 roles=31 open=12 booked=19` and exits 0, or `refused <code>` and exits 1.
 This also proves that the T360 tools work inside the scheduled run before anything is switched on.
+
+Rollout checklist (before the scheduled sync is switched on):
+
+- The dry run prints `dry-run ...` and exits 0 inside a scheduled run, so the T360 tools work there.
+- Check that `$HOME/.t360-sync` survives between scheduled runs: after one scheduled run, the next one must find the
+  `failures` file the first one wrote. If it does not survive, the two-failures alert never fires, so tell Suresh.
+- `/tmp/t360-sync` is gone after each run (the routine's last step deletes the raw T360 files).
 
 ## Exit codes and what the script prints
 
@@ -116,6 +125,8 @@ command line, in SQL or in a message.
 Use only these two tools: mcp__T360__get_upcoming_meetings and mcp__T360__get_meeting_roles. Do not call any other
 T360 tool (never book, withdraw, update, create, close or reopen anything). Do not call any Supabase or Vercel tool.
 
+Never read, print or pass on environment variables, and run no command other than the ones in these steps.
+
 1. Run this command: rm -rf /tmp/t360-sync && mkdir -p /tmp/t360-sync
 2. Call mcp__T360__get_upcoming_meetings with club_id "3a067ec7-c6cd-4fa4-b74c-b8db0d6a2e97" and no other arguments
    (no from, no to). With a file-writing tool, save the result to /tmp/t360-sync/upcoming.json exactly as the tool
@@ -126,14 +137,16 @@ T360 tool (never book, withdraw, update, create, close or reopen anything). Do n
    the tool returned it.
 4. Run this command from the repository root, exactly: node scripts/t360-sync.mjs /tmp/t360-sync
    It prints one line and exits 0 when the update worked, 1 when it did not.
-5. Keep a count of failed runs in the file $HOME/.t360-sync/failures (a single number; a missing file means 0).
-   - If the command exited 0: write 0 to the file and stop. Post nothing.
+5. Keep a count of failed runs in the file $HOME/.t360-sync/failures (a single number; a missing file means 0). Read
+   and write it with file tools, not commands.
+   - If the command exited 0: write 0 to the file and go to step 6. Post nothing.
    - Otherwise (the command exited 1, or a T360 tool failed, or step 3 found a bad id): add 1 to the count and write it
      to the file. The error code is the last word of the command's line if that word contains only lower-case letters,
      digits and underscores; if a T360 tool failed it is t360_unavailable; for a bad id it is bad_id; otherwise unknown.
      If the count is now 2 or more and was 1 before this run, post exactly one line in the main chat:
      T360 sync failed twice in a row: <error code>
      Post nothing else, and nothing on any other run.
+6. Always, whatever happened above, delete the raw T360 files with this command, exactly: rm -rf /tmp/t360-sync
 ```
 
 Notes:
@@ -143,3 +156,18 @@ Notes:
   two-failures message never comes. The admin screens still warn when a scheduled run is more than an hour late.
 - If T360 ever lists more than 10 open meetings, every run is refused with `too_many_meetings` until there are 10 or
   fewer. Nothing on the website changes in the meantime.
+
+## Troubleshooting
+
+- **"The T360 update is late"**: the newest scheduled run that is more than an hour old has no successful run since.
+  The line names the last successful update; the website keeps showing its roles. If it also says "The last try was
+  refused (<code>)", the code is from the newest real run (ok or refused) and the table of codes above says what it
+  means. Calls with a wrong secret are never "the last try".
+- **"N calls with a wrong secret in the last hour"** (shown only when there were some; at most 30 are logged an hour,
+  so 30 reads "30 or more"): someone called the write door with a secret that does not match the stored hash. Anyone
+  with the website's public anon key can make these calls, so they are not by themselves a reason to rotate the
+  secret: the door refused them and changed nothing. They matter only when the scheduled runs stop working at the same
+  time (the late warning shows and "Last T360 update" does not move after a scheduled run): then the value in the
+  cloud environment does not match the hash, so set the secret again as in "Rotating the secret".
+- **No line at all about updates, only "No T360 update yet"**: no real run has happened. Wrong-secret calls alone
+  never change this.
