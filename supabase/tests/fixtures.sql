@@ -99,3 +99,21 @@ insert into public.rsvps (id, meeting_id, full_name, phone, email, attendee_type
 
 insert into public.contact_messages (id, full_name, email, phone, message, consent_at) values
   ('1d000000-0000-4000-8000-000000000001', 'Fake Contact', 'contact@example.test', null, 'Hello club', now());
+
+-- Role board (20261211090000_role_board.sql): one T360 meeting on the
+-- India date of meeting 150, a booked role linked to Asha by her invented
+-- T360 name, an open role, and one successful sync run.
+update public.people set t360_name = 'Asha Testperson' where id = '10000000-0000-4000-8000-000000000001';
+
+insert into public.t360_meetings (t360_meeting_id, meeting_date, t360_number, start_time, end_time, agenda_url) values
+  ('e3600000-0000-4000-8000-000000000001', '2099-03-01', 150, '10:00', '14:00',
+   'https://app.t360.in/weblogin/pallikaranai-toastmasters-club/agenda/150/e3600000-0000-4000-8000-000000000001');
+
+insert into public.meeting_roles (id, t360_role_id, t360_meeting_id, role_name, classification, status, t360_name, person_id) values
+  ('e3620000-0000-4000-8000-000000000001', 'e3610000-0000-4000-8000-000000000001', 'e3600000-0000-4000-8000-000000000001',
+   'Toastmaster of the Day', 'Key roles', 'booked', 'Asha Testperson', '10000000-0000-4000-8000-000000000001'),
+  ('e3620000-0000-4000-8000-000000000002', 'e3610000-0000-4000-8000-000000000002', 'e3600000-0000-4000-8000-000000000001',
+   'General Evaluator', 'Key roles', 'open', null, null);
+
+insert into public.t360_sync_runs (ran_at, outcome, meetings, roles) values
+  (now() - interval '1 hour', 'ok', 1, 2);

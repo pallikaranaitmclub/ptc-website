@@ -29,9 +29,10 @@ begin
               where s.nspname = 'public' and c2.relkind in ('r', 'p') order by 1 loop
       perform tests.as_owner();
       execute format('select to_jsonb(t) from public.%I t limit 1', r.relname) into j;
+      -- the first column that an update may name (not an identity column)
       select a.attname into c from pg_attribute a
        where a.attrelid = format('public.%I', r.relname)::regclass and a.attnum > 0
-         and not a.attisdropped order by a.attnum limit 1;
+         and not a.attisdropped and a.attidentity = '' and a.attgenerated = '' order by a.attnum limit 1;
       if who = 'anon' then perform tests.as_anon(); else perform tests.as_user(tests.user_id()); end if;
 
       -- select
@@ -43,7 +44,9 @@ begin
       end;
       -- insert (a copy of a real row, so only access rules can stop it)
       perform tests.throws(
-        format('insert into public.%I select * from jsonb_populate_record(null::public.%I, %L::jsonb)',
+        -- overriding system value: an identity column must not stop the
+        -- insert before the access check does (t360_sync_runs.id)
+        format('insert into public.%I overriding system value select * from jsonb_populate_record(null::public.%I, %L::jsonb)',
                r.relname, r.relname, j),
         '42501', format('DB2 %s insert on %s is refused', who, r.relname));
       -- update
@@ -68,7 +71,7 @@ begin
 end $$;
 
 -- Admin: full CRUD on every admin-managed table (all public tables
--- except audit_log, which admins may only read).
+-- except audit_log and t360_sync_runs, which admins may only read).
 do $$
 declare
   r record; t text; key_col text; new_key text; n bigint; c text;
@@ -88,17 +91,20 @@ declare
     'guestbook_entries',   $q$insert into public.guestbook_entries (display_name, message) values ('Admin', 'Wish') returning id::text$q$,
     'guest_registrations', $q$insert into public.guest_registrations (full_name, phone, visit_date, consent_at) values ('Walk In', '+91 00000 00020', current_date, now()) returning id::text$q$,
     'rsvps',               $q$insert into public.rsvps (meeting_id, full_name, phone, attendee_type, party_size, consent_at) values ('12000000-0000-4000-8000-000000000150', 'Admin Rsvp', '+91 00000 00021', 'member', 1, now()) returning id::text$q$,
-    'contact_messages',    $q$insert into public.contact_messages (full_name, message, consent_at) values ('Admin Contact', 'Note', now()) returning id::text$q$
+    'contact_messages',    $q$insert into public.contact_messages (full_name, message, consent_at) values ('Admin Contact', 'Note', now()) returning id::text$q$,
+    't360_meetings',       $q$insert into public.t360_meetings (t360_meeting_id, meeting_date) values ('e3600000-0000-4000-8000-0000000000a1', '2099-04-05') returning t360_meeting_id::text$q$,
+    'meeting_roles',       $q$insert into public.meeting_roles (t360_role_id, t360_meeting_id, role_name, status) values ('e3610000-0000-4000-8000-0000000000a1', 'e3600000-0000-4000-8000-000000000001', 'Timer', 'open') returning id::text$q$
   );
 begin
   for r in select c2.relname
              from pg_class c2 join pg_namespace s on s.oid = c2.relnamespace
-            where s.nspname = 'public' and c2.relkind in ('r', 'p') and c2.relname <> 'audit_log'
+            where s.nspname = 'public' and c2.relkind in ('r', 'p') and c2.relname not in ('audit_log', 't360_sync_runs')
             order by 1 loop
     t := r.relname;
     perform tests.ok(ins ? t, format('DB2 admin test covers public.%s', t));
     continue when not ins ? t;
-    key_col := case t when 'site_settings' then 'key' when 'admin_users' then 'user_id' else 'id' end;
+    key_col := case t when 'site_settings' then 'key' when 'admin_users' then 'user_id'
+                      when 't360_meetings' then 't360_meeting_id' else 'id' end;
     select a.attname into c from pg_attribute a
      where a.attrelid = format('public.%I', t)::regclass and a.attnum > 0
        and not a.attisdropped order by a.attnum limit 1;
@@ -138,6 +144,16 @@ select tests.throws($$delete from public.audit_log$$, '42501', 'DB2 admin cannot
 select tests.throws($$update public.admin_users set added_by = null$$, '42501', 'DB2 admin_users rows cannot be edited in place');
 rollback;
 
+-- t360_sync_runs: a system log. Admins read it; nobody writes it through the API.
+begin;
+select tests.as_user(tests.admin_id());
+select tests.ok(tests.cnt('select * from public.t360_sync_runs') > 0, 'DB2 admin can read t360_sync_runs');
+select tests.throws($$insert into public.t360_sync_runs (outcome) values ('ok')$$,
+                    '42501', 'DB2 admin cannot insert into t360_sync_runs');
+select tests.throws($$update public.t360_sync_runs set outcome = 'ok'$$, '42501', 'DB2 admin cannot update t360_sync_runs');
+select tests.throws($$delete from public.t360_sync_runs$$, '42501', 'DB2 admin cannot delete from t360_sync_runs');
+rollback;
+
 -- Functions in public: anon may execute only the allowlisted doors.
 do $$
 declare
@@ -146,9 +162,12 @@ declare
     'public_awards', 'public_photos', 'public_milestones', 'public_testimonials',
     'public_newsletters', 'public_faqs', 'public_guestbook', 'public_celebration',
     'submit_guest_registration', 'submit_rsvp', 'submit_guestbook_entry',
-    'submit_contact_message', 'mark_alert_status'];
+    'submit_contact_message', 'mark_alert_status', 'public_meeting_roles', 't360_apply_snapshot'];
+  -- anon only: the T360 sync calls it with the anon key and its own secret.
+  anon_only constant text[] := array['t360_apply_snapshot'];
   -- Callable by any logged-in user; each one checks is_admin() itself.
   allow_admin constant text[] := array['is_admin', 'admin_add_by_email', 'admin_list_admins'];
+  allow_auth text[];
   got text[];
 begin
   select coalesce(array_agg(p.proname::text order by p.proname), '{}') into got
@@ -158,11 +177,12 @@ begin
                    'DB2 anon can execute exactly the allowlisted doors in public',
                    'anon can execute: ' || array_to_string(got, ', '));
 
+  select array_agg(x) into allow_auth from unnest(allow_anon || allow_admin) x where x <> all (anon_only);
   select coalesce(array_agg(p.proname::text order by p.proname), '{}') into got
     from pg_proc p join pg_namespace s on s.oid = p.pronamespace
    where s.nspname = 'public' and has_function_privilege('authenticated', p.oid, 'execute');
-  perform tests.ok(got @> (allow_anon || allow_admin) and got <@ (allow_anon || allow_admin),
-                   'DB2 authenticated can execute exactly the doors plus is_admin and the admin-only functions',
+  perform tests.ok(got @> allow_auth and got <@ allow_auth,
+                   'DB2 authenticated can execute exactly the doors (not the T360 sync door) plus is_admin and the admin-only functions',
                    'authenticated can execute: ' || array_to_string(got, ', '));
 
   select coalesce(array_agg(p.proname::text), '{}') into got

@@ -7,7 +7,7 @@ Supabase Postgres. Migrations live in `supabase/migrations` (forward only, appli
 | Table | Holds | Who can reach it |
 |---|---|---|
 | site_settings | key, value (jsonb), is_public | admins; public rows via `public_settings()` |
-| people | members, alumni, guests of honour, with four consent flags (all off by default) | admins; masked via read doors |
+| people | members, alumni, guests of honour, with four consent flags (all off by default) and an optional `t360_name` (admin only) | admins; masked via read doors |
 | admin_users | who is an admin (`user_id` = Supabase Auth user) | admins |
 | officer_terms | ExCom roles per term, e.g. `2026-27`, with an optional `note` (up to 400 characters) | admins; `public_excom()` |
 | meetings | number, title, theme, times, draft/published, kind, agenda, recap | admins; read doors |
@@ -22,9 +22,12 @@ Supabase Postgres. Migrations live in `supabase/migrations` (forward only, appli
 | guest_registrations | guest visit sign-ups | admins only; written by a door |
 | rsvps | RSVPs for a meeting | admins only; written by a door |
 | contact_messages | contact form messages | admins only; written by a door |
+| t360_meetings | T360 meetings copied by the sync: T360 id, India date, T360 number, start and end time, agenda link | admins; `public_meeting_roles()`; written by `t360_apply_snapshot` |
+| meeting_roles | roles of each T360 meeting: T360 role id, name, classification, open or booked, raw T360 name, linked person | admins; `public_meeting_roles()` (masked); written by `t360_apply_snapshot` |
+| t360_sync_runs | one row per sync call: time, outcome (`ok`, `refused`, `unauthorized`), counts, error code; never names | admins read only; only `t360_apply_snapshot` writes; no audit trigger |
 | audit_log | who changed which row or storage file and which columns (never the values) | admins read; only triggers write |
 | private.form_rate_limits | form, ip_hash, time | nobody through the API |
-| private.app_secrets | sha256 hash of the form gate secret | nobody through the API |
+| private.app_secrets | sha256 hashes of the form gate secret (`form_gate`) and the T360 sync secret (`t360_sync`) | nobody through the API |
 
 ## Site settings keys
 
@@ -55,6 +58,28 @@ Migration `20261207090000_leader_messages.sql` (club decisions of 7 Dec 2026) ad
 - `officer_terms.note`: a few lines from the officer on what the role taught them, at most 400 characters (check `officer_terms_note_length`).
 
 Consent stays on the person: a message or note is returned only with the rest of its person, so only while `consent_profile` is on, and the photo only with `consent_photo`. A message or note that is empty or only spaces, tabs or line breaks comes back as null. `public_celebration()` (jsonb, replaced in place) and `public_meeting(p_number)` both build their chief guests with `private.meeting_guests_json(meeting_id)` (SECURITY INVOKER, no API rights), so the masking is the same in both. The migration drops and creates `public_meeting` and `public_excom` (their return types changed) with the same rights as before. The admin app saves messages on the meeting screen (`setMeetingGuests`) and notes on the ExCom form; the public pages show them on `/100` ("Messages from our leaders", before the meeting and in its recap), the meeting's page and `/excom`.
+
+## Role board (T360 roles)
+
+Migration `20261211090000_role_board.sql` (role board spec, decisions confirmed by Suresh on 11 Dec 2026). Members book roles in T360; a scheduled sync copies each upcoming meeting's roles into the site, and the public meeting page shows which roles are open or booked.
+
+- `people.t360_name`: the person's name as T360 shows it, up to 100 characters, no control characters. Unique ignoring case and extra spaces (index `people_t360_name_key` on `lower(regexp_replace(btrim(t360_name), '\s+', ' ', 'g'))`), so a second person with the same T360 name is refused with `23505`. Admin only: no read door returns it.
+- `t360_meetings`: primary key `t360_meeting_id` (T360's id), `meeting_date` (the India date as T360 gives it; not unique), `t360_number`, `start_time`, `end_time`, `agenda_url` (must match `https://app.t360.in/weblogin/pallikaranai-toastmasters-club/agenda/<number>/<uuid>`, lower-case hex). Audit rows use `t360_meeting_id` as `row_id`.
+- `meeting_roles`: `t360_role_id` (unique), `t360_meeting_id` (deleted with its meeting), `role_name` (1 to 80 characters), `classification` (up to 80), `status` (`open` or `booked`), `t360_name` (up to 100; always null when open), `person_id` (set null if the person is deleted). No control characters in any text.
+- `t360_sync_runs`: `id`, `ran_at`, `outcome`, `meetings`, `roles`, `error_code`. Admins may read it (`admin_select`); nobody inserts, updates or deletes it through the API.
+
+The write door `t360_apply_snapshot(p_secret, p_snapshot)` (jsonb) is called by the sync over PostgREST with the anon key; logged-in users cannot call it. It:
+
+1. Checks the secret: sha256 hex of `p_secret` must equal the `t360_sync` row of `private.app_secrets`. No row, or another secret: one run row `unauthorized` / `bad_secret`, returns `{"ok":false,"error":"bad_secret"}`.
+2. Validates the whole snapshot, `{"meetings":[{"t360_meeting_id","date","number","start_time","end_time","agenda_url","roles":[{"t360_role_id","role","classification","status","assigned_to"}]}]}`, before writing anything. On the first problem it writes one run row `refused` with the code and returns `{"ok":false,"error":<code>}`. Codes: `bad_shape` (not an object, `meetings` or `roles` not an array, a meeting or role not an object), `too_many_meetings` (over 10), `bad_id` (a meeting or role id not a uuid), `duplicate_meeting_id`, `duplicate_role_id` (anywhere in the snapshot), `bad_date` (not a real `YYYY-MM-DD`), `duplicate_date` (two meetings on one date), `bad_number` (not a positive integer), `bad_time` (not `HH:MM` or `HH:MM:SS`), `bad_agenda_url`, `no_roles`, `too_many_roles` (over 80 in a meeting), `bad_role` (empty or over 80), `bad_classification` (over 80), `bad_assigned_to` (over 100), `control_chars` (in any text, even a name on an open role), `bad_status` (not exactly `open` or `booked`). Lengths count characters after trimming and collapsing spaces. An empty `meetings` array is valid.
+3. Applies it in one go: upserts the meetings, deletes the roles of those meetings that the snapshot no longer has, upserts the roles by `t360_role_id` (a role may move to another meeting). A row is updated only when a value differs, so a repeat of the same snapshot writes no audit rows. Text is stored trimmed with inner spaces collapsed. `t360_name` is `assigned_to` when booked, null when open. `person_id` is the person whose `t360_name` matches `assigned_to` ignoring case and extra spaces (linked whatever their consent; consent is applied when reading), else null; a person given a `t360_name` later is linked by the next sync. Meetings not in the snapshot are untouched. An unexpected error undoes the apply and logs `refused` / `apply_failed`.
+4. Writes one run row `ok` with the counts and returns `{"ok":true,"meetings":n,"roles":n,"deleted":n,"linked":n}`.
+
+The door never raises for these failures, so the run row is always kept. Only one sync runs at a time (advisory lock).
+
+The read door `public_meeting_roles(p_number)` returns `role_name`, `classification`, `status`, `display_name`, `agenda_url`, `last_synced_at` for the published site meeting with that number, but only when its India date (`starts_at` in Asia/Kolkata) has exactly one published site meeting and exactly one T360 meeting; otherwise no rows. `display_name` is the linked person's `full_name` only when the role is booked and the person has `consent_profile`; it never returns `t360_name`. `last_synced_at` is the newest `ok` run (the same on every row). Which roles show on the board (main roles always, others only when booked) and whether the meeting is still upcoming are decided by the app.
+
+To set the sync secret, follow "Setting the gate secret" below with the name `t360_sync` in place of `form_gate`. The raw secret lives only in the sync job's environment (`T360_SYNC_SECRET`).
 
 ## Storage
 
@@ -96,7 +121,9 @@ Visitors (role `anon`) have no rights on any table. Everything they see or send 
 | public_faqs() | anon, authenticated | published FAQs |
 | public_guestbook(p_limit, p_offset) | anon, authenticated | approved wishes, newest first, limit 1 to 100 |
 | public_celebration() | anon, authenticated | jsonb: next (or latest) published milestone meeting, agenda, public chief guests with their `message` |
+| public_meeting_roles(p_number) | anon, authenticated | the T360 roles of one published meeting, names masked by consent; see "Role board" |
 | submit_guest_registration, submit_rsvp, submit_guestbook_entry, submit_contact_message | the Next.js server only (needs the gate secret) | new row id |
+| t360_apply_snapshot(p_secret, p_snapshot) | anon only (the T360 sync; needs the sync secret); not authenticated | jsonb `{"ok":...}`; see "Role board" |
 | mark_alert_status(gate, form, id, 'sent' or 'failed') | the Next.js server only | true if the row exists |
 | admin_add_by_email(p_email) | admins (authenticated; refuses others with 42501) | nothing; see "Admin functions" |
 | admin_list_admins() | admins (authenticated; refuses others with 42501) | user_id, email, added_at, added_by_email |
@@ -128,7 +155,7 @@ Admins cannot read `auth.users` through the API, so two functions in `public` re
 
 ## Consent masking
 
-A person appears in any read door only when `consent_profile` is on. Their photo path is returned only when `consent_photo` is on, phone only when `consent_phone` is on, email only when `consent_email` is on; otherwise the field is null. A photo needs `consent_confirmed` and `published`, whatever its kind. A meeting's `poster_path` and `poster_alt_text` (in `public_meetings()` and `public_meeting()`) are null unless its poster photo (`kind` = `poster`) has `consent_confirmed`, is published and its file is in `public-media`. A testimonial needs its own `consent`, `published` and a public person. Awards and chief guests show only public people; a chief guest's `message` and an officer's `note` show only with their public person. The guestbook returns only `approved` entries and never has phone or email. Settings appear only when `is_public` is on. Unpublished meetings, milestones, newsletters and FAQs never appear.
+A person appears in any read door only when `consent_profile` is on. Their photo path is returned only when `consent_photo` is on, phone only when `consent_phone` is on, email only when `consent_email` is on; otherwise the field is null. A photo needs `consent_confirmed` and `published`, whatever its kind. A meeting's `poster_path` and `poster_alt_text` (in `public_meetings()` and `public_meeting()`) are null unless its poster photo (`kind` = `poster`) has `consent_confirmed`, is published and its file is in `public-media`. A testimonial needs its own `consent`, `published` and a public person. Awards and chief guests show only public people; a chief guest's `message` and an officer's `note` show only with their public person. The guestbook returns only `approved` entries and never has phone or email. Settings appear only when `is_public` is on. Unpublished meetings, milestones, newsletters and FAQs never appear. A meeting role's `display_name` (in `public_meeting_roles()`) is the person's name only for a booked role linked to a public person; a T360 name (`people.t360_name`, `meeting_roles.t360_name`) is never returned.
 
 ## Setting the gate secret
 
@@ -167,6 +194,8 @@ After that, admins add other admins by email on the Team screen (`admin_add_by_e
 | guestbook_entries with status `rejected` | 3 months after `reviewed_at` (or `created_at` if empty); approved and pending are kept |
 | audit_log | 24 months after `at` |
 | private.form_rate_limits | 1 day |
+| meeting_roles.t360_name | set to null 3 months after the meeting's date (India date); the role and its linked person stay |
+| t360_sync_runs | 90 days after `ran_at` |
 
 The retention migration fails with `pg_cron_unavailable` if pg_cron cannot be enabled, so the job is never skipped quietly. Enable pg_cron (Database, Extensions) and apply it again. Only the local test runner sets `ptc.allow_missing_cron = 'on'` to skip the schedule; never set it on a real project.
 
