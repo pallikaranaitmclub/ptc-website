@@ -57,3 +57,41 @@ describe("PostgREST timeout (round 1, fix 3)", () => {
     expect(logs.join()).toContain('"reason":"timeout"');
   });
 });
+
+describe("public_meeting_roles (role board)", () => {
+  it("calls the read door by name with the meeting number as p_number and returns its rows", async () => {
+    const rows = [
+      {
+        role_name: "Timer",
+        classification: null,
+        status: "open",
+        display_name: null,
+        agenda_url: null,
+        last_synced_at: "2026-12-02T02:30:00+00:00",
+      },
+    ];
+    const fetchImpl = vi.fn(async () => Response.json(rows));
+    const backend = new SupabaseFormsBackend(URL_, ANON, { fetch: fetchImpl as unknown as typeof fetch });
+    await expect(backend.publicMeetingRoles(104)).resolves.toEqual(rows);
+    const [input, init] = fetchImpl.mock.calls[0] as unknown as [RequestInfo | URL, RequestInit];
+    expect(String(input)).toBe(`${URL_}/rest/v1/rpc/public_meeting_roles`);
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(String(init.body))).toEqual({ p_number: 104 });
+  });
+
+  it("an empty answer is no rows", async () => {
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 204 }));
+    const backend = new SupabaseFormsBackend(URL_, ANON, { fetch: fetchImpl as unknown as typeof fetch });
+    await expect(backend.publicMeetingRoles(104)).resolves.toEqual([]);
+  });
+
+  it("a failed read is a DoorError", async () => {
+    const fetchImpl = vi.fn(async () => Response.json({ code: "42883", message: "function does not exist" }, { status: 404 }));
+    const backend = new SupabaseFormsBackend(URL_, ANON, { fetch: fetchImpl as unknown as typeof fetch });
+    const error = await backend.publicMeetingRoles(104).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(isDoorError(error)).toBe(true);
+  });
+});

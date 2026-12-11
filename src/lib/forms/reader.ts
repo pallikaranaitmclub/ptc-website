@@ -19,6 +19,7 @@ export type PublicReader = Pick<
   | "publicExcom"
   | "publicPhotos"
   | "publicNewsletters"
+  | "publicMeetingRoles"
 >;
 
 /**
