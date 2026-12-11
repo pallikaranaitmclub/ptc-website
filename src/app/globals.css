@@ -107,3 +107,27 @@
     }
   }
 }
+
+/* Top loading bar (src/components/site/NavProgress.tsx). Transform and opacity only.
+   It grows once in 250ms (DESIGN.md 8) and never loops; on arrival it fills and fades.
+   Under reduced motion the global rule above makes it a still bar. */
+@keyframes nav-progress-grow {
+  from {
+    transform: scaleX(0.1);
+  }
+  to {
+    transform: scaleX(0.85);
+  }
+}
+
+.nav-progress {
+  transform: scaleX(0.85);
+  animation: nav-progress-grow 250ms ease-out both;
+}
+
+.nav-progress-done {
+  transform: scaleX(1);
+  opacity: 0;
+  animation: none;
+  transition: opacity 200ms ease-out 50ms;
+}

@@ -229,6 +229,8 @@ export interface AdminData {
 
   listGuestRegistrations(): Promise<GuestRegistration[]>;
   setGuestHandled(id: string, handled: boolean): Promise<void>;
+  /** Removes a guest registration for good (the audit log keeps a record that it happened). */
+  deleteGuest(id: string): Promise<void>;
   listRsvps(): Promise<Rsvp[]>;
 
   listContactMessages(): Promise<ContactMessage[]>;

@@ -446,6 +446,11 @@ export class SupabaseAdminData implements AdminData {
     return this.setHandled("guest_registrations", id, handled);
   }
 
+  async deleteGuest(id: string): Promise<void> {
+    const rows = check(await this.db.from("guest_registrations").delete().eq("id", id).select("id")) as { id: string }[];
+    if (rows.length === 0) throw new AdminError("not_found");
+  }
+
   async listRsvps(): Promise<Rsvp[]> {
     const rows = check(
       await this.db

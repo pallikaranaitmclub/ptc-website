@@ -175,6 +175,28 @@ describe("A9 handled toggles and lists", () => {
     expect((await admin.counts()).newGuests).toBe(1);
   });
 
+  it("deleting a guest registration removes it, logs it, and refuses an unknown id", async () => {
+    const at = "2026-12-01T00:00:00.000Z";
+    const g = (id: string, name: string) => ({
+      id,
+      full_name: name,
+      phone: "+919000000099",
+      email: null,
+      visit_date: "2026-12-06",
+      heard_from: null,
+      consent_at: at,
+      alert_status: "sent" as const,
+      created_at: at,
+    });
+    const { admin, store } = setup({
+      guest_registrations: [g("33333333-0000-4000-8000-000000000011", "Keep Me"), g("33333333-0000-4000-8000-000000000012", "Delete Me")],
+    });
+    await admin.deleteGuest("33333333-0000-4000-8000-000000000012");
+    expect((await admin.listGuestRegistrations()).map((x) => x.fullName)).toEqual(["Keep Me"]);
+    expect(store.state.audit_log.at(-1)).toMatchObject({ table_name: "guest_registrations", action: "delete" });
+    await expect(admin.deleteGuest("33333333-0000-4000-8000-000000000012")).rejects.toMatchObject({ code: "not_found" });
+  });
+
   it("meeting numbers are unique", async () => {
     const { admin } = setup();
     const m = {

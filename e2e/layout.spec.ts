@@ -151,3 +151,29 @@ test.describe("R4 the desktop More menu closes like a menu should", () => {
     await expect(more(page)).not.toHaveAttribute("open", "");
   });
 });
+
+// The top loading bar shows while a slow link opens another page, then goes; nothing on the page moves.
+test("a slow page change shows the top loading bar, then hides it", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/");
+  await page.route(/[?&]_rsc=/, async (route) => {
+    await new Promise((r) => setTimeout(r, 1500));
+    await route.continue();
+  });
+  const bar = page.getByRole("progressbar", { name: "Loading the page" });
+  await expect(bar).toHaveCount(0);
+  const headingBox = await page.locator("h1:visible").boundingBox();
+  await page.getByRole("banner").getByRole("link", { name: "Meetings", exact: true }).click();
+  await expect(bar).toBeVisible();
+  expect(await page.locator("h1:visible").boundingBox()).toEqual(headingBox);
+  await expect(page).toHaveURL(/\/meetings$/);
+  await expect(bar).toHaveCount(0);
+});
+
+test("a link to the page already open never shows the loading bar", async ({ page }) => {
+  await page.goto("/");
+  // The first banner link is the logo, which points at "/".
+  await page.getByRole("banner").getByRole("link").first().click();
+  await page.waitForTimeout(400);
+  await expect(page.getByRole("progressbar", { name: "Loading the page" })).toHaveCount(0);
+});

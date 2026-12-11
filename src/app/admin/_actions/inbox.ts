@@ -33,6 +33,21 @@ export async function setGuestHandled(_prev: AdminActionState, fd: FormData): Pr
   }
 }
 
+/** Removes a guest registration for good, for example a test entry or a duplicate. */
+export async function deleteGuest(_prev: AdminActionState, fd: FormData): Promise<AdminActionState> {
+  const gate = await adminGate();
+  if (!gate.ok) return failed(gate.message);
+  const id = idOf(fd);
+  if (!id) return failed("That guest was not found. Please reload the page.");
+  try {
+    await gate.data.deleteGuest(id);
+    revalidatePath("/admin", "layout");
+    return done("Deleted. The registration is gone.");
+  } catch (e) {
+    return failed(adminErrorMessage(e));
+  }
+}
+
 export async function setMessageHandled(_prev: AdminActionState, fd: FormData): Promise<AdminActionState> {
   const gate = await adminGate();
   if (!gate.ok) return failed(gate.message);

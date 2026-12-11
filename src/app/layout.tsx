@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Montserrat, Source_Sans_3 } from "next/font/google";
 import { Footer } from "@/components/site/Footer";
 import { Header } from "@/components/site/Header";
+import { NavProgress } from "@/components/site/NavProgress";
 import { PublicChrome } from "@/components/site/PublicChrome";
 import { getSiteSettings } from "@/lib/content";
 import { siteUrl } from "@/lib/site";
@@ -55,6 +56,8 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         </a>
         {/* Public pages get the site header and <main>; admin pages bring their own (src/app/admin/).
             The footer, with the two Toastmasters statements, is on every page. */}
+        {/* The top loading bar while a link opens another page, on the public site and the admin. */}
+        <NavProgress />
         <PublicChrome header={<Header clubName={settings.club.name} />}>{children}</PublicChrome>
         <Footer settings={settings} />
       </body>
