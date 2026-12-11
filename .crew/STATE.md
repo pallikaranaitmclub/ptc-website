@@ -71,3 +71,11 @@ contact TM Guru R (VPM) +91 91599 81834 with consent, page name "100th Milestone
 - Supabase security advisors: 0 errors; warnings are the intended SECURITY DEFINER doors plus leaked-password protection (plan feature).
 - pg_cron ptc-retention: 2 runs, both succeeded. Forms in last 24h: 2 RSVPs; no failed alerts.
 - Since go-live: PR #2 (leaders' messages, officer notes, President photo, migration 20261207090000 applied live) and PR #3 (RSVP alert email) merged. WhatsApp channel setting fixed (UmI7B, capital I).
+
+## Role board (T360 roles on meeting pages), started 11 Dec 2026
+Spec: "PTC role board: spec" (Claude Doc, approved by Suresh 11 Dec). Plan: "PTC club app: phased plan to grow past T360" (Claude Doc), phase 1 of 6.
+- Branch wip/role-board. Migration 20261211090000_role_board.sql (not applied live).
+- Reviews: spec compliance, security + DB, UX + code, reality check. All findings fixed in round 1.
+- Tests at branch head: 1142 unit (contract tests against local Postgres included), 1081 SQL. Playwright not run (no browser in that sandbox): e2e/role-board.spec.ts and e2e/admin-role-board.spec.ts must pass before merge.
+- Next, each with Suresh's yes: open PR and he merges; apply the migration live; dry run of the sync (ops/t360-sync.md) in the ptc-website cloud environment; set the sync secret and turn on the routine (main chat sets it); release via the production branch.
+- Open: does $HOME persist between scheduled runs (two-failure alert); does the T360 agenda link take a member to booking.
