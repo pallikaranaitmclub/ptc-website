@@ -382,7 +382,11 @@ begin
   select s.secret_hash into v_hash from private.app_secrets s where s.name = 't360_sync';
   if v_hash is null or p_secret is null or p_secret = ''
      or pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p_secret, 'UTF8')), 'hex') <> v_hash then
-    insert into public.t360_sync_runs (outcome, error_code) values ('unauthorized', 'bad_secret');
+    -- Log at most 30 wrong-secret calls an hour, so the public anon key alone cannot fill the log.
+    if (select pg_catalog.count(*) from public.t360_sync_runs r
+         where r.outcome = 'unauthorized' and r.ran_at > pg_catalog.now() - interval '1 hour') < 30 then
+      insert into public.t360_sync_runs (outcome, error_code) values ('unauthorized', 'bad_secret');
+    end if;
     return pg_catalog.jsonb_build_object('ok', false, 'error', 'bad_secret');
   end if;
 
