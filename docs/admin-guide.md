@@ -46,9 +46,10 @@ A short guide to the club website's admin pages. Screenshots will be added later
 ## Roles from T360
 Members book roles in T360. The website copies them five times a day (8 AM, 11 AM, 2 PM, 5 PM, 8 PM).
 1. **Meetings** shows "Open roles: X of Y" for each upcoming meeting that has a T360 meeting on the same date, and the time of the last T360 update.
-2. "T360 has a meeting on ... with no site meeting": add a meeting on that date here so its roles can show on the website.
+2. "T360 has a meeting on ... with no site meeting": add a meeting on that date here so its roles can show on the website. "..., but the site meeting that day is a draft": publish that meeting to show its roles.
 3. Tap a meeting: **Roles from T360** lists every role with the name as T360 has it. "not linked" means no person in People has that Name in T360 yet.
 4. A red warning "The T360 update is late" means the copy stopped. The website keeps showing the last copy. Tell the person who looks after the website.
+5. "N calls with a wrong secret in the last hour" alone is no cause for alarm: anyone with the website's public key can make such calls, and they change nothing. It matters only together with the red warning.
 
 ## Change contact details
 1. Open **Settings**. Change the meeting day and time, the venue, the contact person and phone, or the **President's message** (it shows only with the President's name and their consent switch on; the photo comes from People: the President of the newest ExCom term, spelt the same as the name here, when **Show this person on the website** and **Show their photo** are on).

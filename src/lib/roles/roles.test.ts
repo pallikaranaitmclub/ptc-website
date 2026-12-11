@@ -46,6 +46,17 @@ describe("boardRoles", () => {
     expect(shown.map((x) => x.role_name)).toEqual(["Timer", "Quiz Master"]);
   });
 
+  it("with showOpenExtras keeps open other roles too, in their place, each role unchanged (the admin panel)", () => {
+    const tts = r("Table Topics Speaker 3");
+    const shown = boardRoles([tts, r("Listener"), r("Timer")], { showOpenExtras: true });
+    expect(shown.map((x) => [x.role_name, x.status])).toEqual([
+      ["Timer", "open"],
+      ["Listener", "open"],
+      ["Table Topics Speaker 3", "open"],
+    ]);
+    expect(boardRoles([r("Listener")], { showOpenExtras: false })).toEqual([]);
+  });
+
   it("orders by group, then role, then slot number", () => {
     const shown = boardRoles([
       r("Evaluator 2"),
@@ -83,6 +94,11 @@ describe("groupBoard", () => {
     expect(groups.map((g) => g.label)).toEqual([GROUP_LABELS.key, GROUP_LABELS.tag, GROUP_LABELS.other]);
     expect(groups[0].roles[0]).toMatchObject({ display_name: "Asha Example", status: "booked" });
   });
+
+  it("with showOpenExtras an open extra gets its Other roles group", () => {
+    expect(groupBoard([r("Timer"), r("Listener")]).map((g) => g.group)).toEqual(["tag"]);
+    expect(groupBoard([r("Timer"), r("Listener")], { showOpenExtras: true }).map((g) => g.group)).toEqual(["tag", "other"]);
+  });
 });
 
 describe("openMainRoleCount", () => {
@@ -94,5 +110,11 @@ describe("openMainRoleCount", () => {
 describe("cleanRoleText", () => {
   it("trims, collapses whitespace and removes control characters", () => {
     expect(cleanRoleText("  a\r\n b\u0000c ")).toBe("a bc");
+  });
+
+  it("removes Unicode format characters: zero-width, marks, bidi embeddings, overrides and isolates", () => {
+    const format = ["\u200b", "\u200c", "\u200d", "\u200e", "\u200f", "\u202a", "\u202b", "\u202c", "\u202d", "\u202e", "\u2066", "\u2067", "\u2068", "\u2069"];
+    for (const ch of format) expect(cleanRoleText(`Ti${ch}mer`)).toBe("Timer");
+    expect(cleanRoleText("\u202eTimer\u202c")).toBe("Timer");
   });
 });

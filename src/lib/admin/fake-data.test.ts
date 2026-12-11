@@ -288,10 +288,11 @@ describe("Name in T360 on a person (AC9)", () => {
     expect((await admin.listPeople()).map((x) => x.t360Name).sort()).toEqual(["Another Invented Name", "invented t360 name"]);
   });
 
-  it("refuses what the database checks refuse (over 100 characters, control characters)", async () => {
+  it("refuses what the database checks refuse (over 100 characters, control and bidi format characters)", async () => {
     const { admin } = setup();
     expect(await refusal(admin.savePerson(null, { ...base, fullName: "Long Test", t360Name: "n".repeat(101) }))).toBe("invalid");
     expect(await refusal(admin.savePerson(null, { ...base, fullName: "Line Test", t360Name: "Two\nLines" }))).toBe("invalid");
+    expect(await refusal(admin.savePerson(null, { ...base, fullName: "Bidi Test", t360Name: "Invented\u202eName" }))).toBe("invalid");
   });
 });
 
@@ -329,14 +330,35 @@ describe("role board reads (AC8)", () => {
     expect(await admin.t360SyncSummary()).toEqual({
       lastOkAt: "2026-12-11T02:31:00.000Z",
       lastRun: { ranAt: "2026-12-11T05:31:00.000Z", outcome: "refused", errorCode: "bad_agenda_url" },
+      wrongSecretLastHour: 0,
     });
+  });
+
+  it("wrong-secret calls are never the last run; only those of the last hour are counted", async () => {
+    const { admin, store } = setup();
+    Object.assign(store.state, tables());
+    // NOW is 2026-12-02T05:30Z; runs dated relative to it
+    store.state.t360_sync_runs = [
+      { id: 1, ran_at: "2026-12-02T02:31:00.000Z", outcome: "ok", meetings: 2, roles: 3, error_code: null },
+      { id: 2, ran_at: "2026-12-02T03:00:00.000Z", outcome: "refused", meetings: 0, roles: 0, error_code: "no_roles" },
+      { id: 3, ran_at: "2026-12-02T04:29:00.000Z", outcome: "unauthorized", meetings: 0, roles: 0, error_code: "bad_secret" }, // over an hour ago
+      { id: 4, ran_at: "2026-12-02T04:31:00.000Z", outcome: "unauthorized", meetings: 0, roles: 0, error_code: "bad_secret" },
+      { id: 5, ran_at: "2026-12-02T05:29:00.000Z", outcome: "unauthorized", meetings: 0, roles: 0, error_code: "bad_secret" },
+    ];
+    expect(await admin.t360SyncSummary()).toEqual({
+      lastOkAt: "2026-12-02T02:31:00.000Z",
+      lastRun: { ranAt: "2026-12-02T03:00:00.000Z", outcome: "refused", errorCode: "no_roles" },
+      wrongSecretLastHour: 2,
+    });
+    store.state.t360_sync_runs = store.state.t360_sync_runs.filter((r) => r.outcome === "unauthorized");
+    expect(await admin.t360SyncSummary()).toEqual({ lastOkAt: null, lastRun: null, wrongSecretLastHour: 2 });
   });
 
   it("with no tables yet (an older fake store) there is nothing and the sync has never run", async () => {
     const { admin } = setup();
     expect(await admin.listT360Meetings()).toEqual([]);
     expect(await admin.listMeetingRoles([T1])).toEqual([]);
-    expect(await admin.t360SyncSummary()).toEqual({ lastOkAt: null, lastRun: null });
+    expect(await admin.t360SyncSummary()).toEqual({ lastOkAt: null, lastRun: null, wrongSecretLastHour: 0 });
   });
 
   it("a non-admin reads nothing (RLS)", async () => {
@@ -344,6 +366,6 @@ describe("role board reads (AC8)", () => {
     Object.assign(store.state, tables());
     expect(await member.listT360Meetings()).toEqual([]);
     expect(await member.listMeetingRoles([T1, T2])).toEqual([]);
-    expect(await member.t360SyncSummary()).toEqual({ lastOkAt: null, lastRun: null });
+    expect(await member.t360SyncSummary()).toEqual({ lastOkAt: null, lastRun: null, wrongSecretLastHour: 0 });
   });
 });

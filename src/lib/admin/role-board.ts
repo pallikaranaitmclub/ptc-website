@@ -7,11 +7,7 @@
 import { formatCalendarDate, formatInIndia } from "@/lib/datetime";
 import { cleanRoleText, groupBoard, openMainRoleCount, type RoleGroup } from "@/lib/roles/roles";
 import { indiaToUtc, utcToIndia } from "./times";
-import type { AdminMeetingRole, T360Meeting, T360SyncSummary } from "./types";
-
-/** The T360 agenda link pattern the database checks (contract, t360_meetings.agenda_url). */
-export const T360_AGENDA_URL =
-  /^https:\/\/app\.t360\.in\/weblogin\/pallikaranai-toastmasters-club\/agenda\/[0-9]{1,6}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+import type { AdminMeetingRole, MeetingStatus, T360Meeting, T360SyncSummary } from "./types";
 
 export type T360Match = { kind: "none" } | { kind: "one"; meeting: T360Meeting } | { kind: "several"; count: number };
 
@@ -24,11 +20,22 @@ export function matchT360(siteStartsAt: string, t360: readonly T360Meeting[]): T
   return { kind: "one", meeting: same[0] };
 }
 
-/** T360 meetings from today (India date) on with no site meeting, draft or published, on that date; soonest first. */
-export function t360WithoutSiteMeeting(t360: readonly T360Meeting[], site: readonly { startsAt: string }[], now: Date): T360Meeting[] {
+/** A T360 meeting the website does not show: siteDraft when the site meeting on that date is only a draft. */
+export type T360Orphan = T360Meeting & { siteDraft: boolean };
+
+/**
+ * T360 meetings from today (India date) on with no published site meeting on
+ * that date; soonest first. Only a published site meeting covers a T360
+ * meeting, since the website shows no roles for a draft.
+ */
+export function t360WithoutSiteMeeting(t360: readonly T360Meeting[], site: readonly { startsAt: string; status: MeetingStatus }[], now: Date): T360Orphan[] {
   const today = utcToIndia(now.toISOString()).date;
-  const siteDates = new Set(site.map((m) => utcToIndia(m.startsAt).date));
-  return t360.filter((m) => m.meetingDate >= today && !siteDates.has(m.meetingDate)).sort((a, b) => a.meetingDate.localeCompare(b.meetingDate));
+  const published = new Set(site.filter((m) => m.status === "published").map((m) => utcToIndia(m.startsAt).date));
+  const drafts = new Set(site.filter((m) => m.status !== "published").map((m) => utcToIndia(m.startsAt).date));
+  return t360
+    .filter((m) => m.meetingDate >= today && !published.has(m.meetingDate))
+    .map((m) => ({ ...m, siteDraft: drafts.has(m.meetingDate) }))
+    .sort((a, b) => a.meetingDate.localeCompare(b.meetingDate));
 }
 
 /** "Open roles: X of Y" over the main roles T360 has (extras never count). */
@@ -39,13 +46,10 @@ export function openRolesLine(roles: readonly Pick<AdminMeetingRole, "roleName" 
 
 export type AdminRoleGroup = { group: RoleGroup; label: string; roles: AdminMeetingRole[] };
 
-/**
- * Every role (the public board hides open extras; admins see them all), in
- * the board's groups and order. groupBoard shows any booked role, so each role
- * goes in marked booked and comes out as itself.
- */
+/** Every role (the public board hides open extras; admins see them all), in the board's groups and order. */
 export function adminRoleGroups(roles: readonly AdminMeetingRole[]): AdminRoleGroup[] {
-  return groupBoard(roles.map((role) => ({ role_name: role.roleName, status: "booked" as const, display_name: null, role }))).map((g) => ({
+  const rows = roles.map((role) => ({ role_name: role.roleName, status: role.status, display_name: null, role }));
+  return groupBoard(rows, { showOpenExtras: true }).map((g) => ({
     group: g.group,
     label: g.label,
     roles: g.roles.map((r) => r.role),
@@ -72,7 +76,8 @@ export type SyncHealth =
   | { state: "late"; lastOkAt: string | null; dueAt: string };
 
 /**
- * "never" when no run has ever happened (the sync is not switched on yet).
+ * "never" when no real run (ok or refused) has ever happened: the sync is
+ * not switched on yet. Wrong-secret calls never count as a run.
  * "late" when the newest scheduled run that is more than an hour old has no
  * successful run at or after it (so a sync down overnight still warns at
  * 8:30 AM). Otherwise "ok".
@@ -106,22 +111,39 @@ export function roleStatusText(role: Pick<AdminMeetingRole, "status" | "t360Name
   return `Booked: ${name} (linked to ${role.personName ?? "a person"})`;
 }
 
-export function t360WithoutSiteMeetingLine(m: Pick<T360Meeting, "meetingDate">): string {
-  return `T360 has a meeting on ${formatCalendarDate(m.meetingDate)} with no site meeting.`;
+export function t360WithoutSiteMeetingLine(m: Pick<T360Orphan, "meetingDate" | "siteDraft">): string {
+  const date = formatCalendarDate(m.meetingDate);
+  return m.siteDraft ? `T360 has a meeting on ${date}, but the site meeting that day is a draft.` : `T360 has a meeting on ${date} with no site meeting.`;
 }
 
 const when = (iso: string) => `${formatInIndia(iso, "date")}, ${formatInIndia(iso, "time")}`;
 const ERROR_CODE = /^[a-z0-9_]{1,40}$/;
 
+/** The database logs at most this many wrong-secret calls an hour (t360_apply_snapshot). */
+export const WRONG_SECRET_LOG_CAP = 30;
+
+/**
+ * "3 calls with a wrong secret in the last hour. ..." or nothing when there
+ * were none. They are logged without asking who made them: the public key
+ * is enough to make one, so they alone are no reason to rotate the secret.
+ */
+export function wrongSecretLine(count: number): string | null {
+  if (!(count > 0)) return null;
+  const calls = count >= WRONG_SECRET_LOG_CAP ? `${WRONG_SECRET_LOG_CAP} or more calls` : count === 1 ? "1 call" : `${count} calls`;
+  return `${calls} with a wrong secret in the last hour. Anyone with the website's public key can make these calls, so they are not by themselves a reason to change the sync secret.`;
+}
+
 /** The sync line on the admin screens: info while on time (or never run), an error once late (AC11). */
 export function syncStatusNotice(now: Date, summary: T360SyncSummary): { tone: "info" | "error"; text: string } {
   const health = syncHealth(now, summary);
-  if (health.state === "never") return { tone: "info", text: "No T360 update yet. Roles show here once the T360 sync is switched on." };
+  const wrong = wrongSecretLine(summary.wrongSecretLastHour);
+  const notice = (tone: "info" | "error", parts: string[]) => ({ tone, text: [...parts, ...(wrong ? [wrong] : [])].join(" ") });
+  if (health.state === "never") return notice("info", ["No T360 update yet. Roles show here once the T360 sync is switched on."]);
   const last = (lastOkAt: string) => `Last T360 update: ${when(lastOkAt)} (${timeAgo(lastOkAt, now)}).`;
-  if (health.state === "ok") return { tone: "info", text: last(health.lastOkAt) };
+  if (health.state === "ok") return notice("info", [last(health.lastOkAt)]);
   const parts = [`The T360 update is late: the one due at ${formatInIndia(health.dueAt, "time")} on ${formatInIndia(health.dueAt, "date")} has not worked.`];
   parts.push(health.lastOkAt === null ? "No T360 update has worked yet." : `${last(health.lastOkAt)} The website keeps showing the roles from that update.`);
   const run = summary.lastRun;
-  if (run && run.outcome !== "ok" && run.errorCode && ERROR_CODE.test(run.errorCode)) parts.push(`The last try was refused (${run.errorCode}).`);
-  return { tone: "error", text: parts.join(" ") };
+  if (run && run.outcome === "refused" && run.errorCode && ERROR_CODE.test(run.errorCode)) parts.push(`The last try was refused (${run.errorCode}).`);
+  return notice("error", parts);
 }

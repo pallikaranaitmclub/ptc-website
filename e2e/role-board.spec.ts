@@ -88,7 +88,7 @@ test.describe("role board at 375px", () => {
     expect(text).toContain("📅 Sunday, 6 December 2026, 4:00 PM to 6:00 PM");
     expect(text).toContain("*Key roles*\n• General Evaluator");
     expect(text).toContain("• Prepared Speaker 2");
-    expect(text).toContain(`${SITE}${BOARD_PATH}`);
+    expect(text).toContain(`👉 See the roles and book in T360: ${SITE}${BOARD_PATH}`);
     for (const booked of ["Toastmaster of the Day", "Prepared Speaker 1", "Table Topics Speaker 1"]) expect(text, booked).not.toContain(`• ${booked}\n`);
     for (const hidden of ["Table Topics Speaker 2", SEED.shown.name, SEED.hidden.name, ...SEED.t360Names]) expect(text, hidden).not.toContain(hidden);
     // The meeting's own wa.me share link is unchanged.

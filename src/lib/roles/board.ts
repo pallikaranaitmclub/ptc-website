@@ -13,12 +13,14 @@ import { rolesCallText } from "./whatsapp";
 /**
  * The club's T360 agenda page, the same pattern the database checks
  * (t360_meetings.agenda_url). Checked again here because the link becomes a
- * button: anything else, however close, gives no button.
+ * button: anything else, however close, gives no button. The one copy in the
+ * app: the admin screens use it too. scripts/t360-sync.mjs keeps its own copy
+ * (plain Node, no imports from src) that must match this one.
  */
-const T360_AGENDA = /^https:\/\/app\.t360\.in\/weblogin\/pallikaranai-toastmasters-club\/agenda\/[0-9]{1,6}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export const T360_AGENDA_URL = /^https:\/\/app\.t360\.in\/weblogin\/pallikaranai-toastmasters-club\/agenda\/[0-9]{1,6}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export function t360AgendaUrl(url: string | null | undefined): string | null {
-  return typeof url === "string" && T360_AGENDA.test(url) ? url : null;
+  return typeof url === "string" && T360_AGENDA_URL.test(url) ? url : null;
 }
 
 export type RoleStatusView = { kind: "open" | "named" | "booked"; text: string };

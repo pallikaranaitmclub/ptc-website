@@ -1,5 +1,6 @@
-import { T360_AGENDA_URL, adminRoleGroups, roleStatusText, syncStatusNotice, type T360Match } from "@/lib/admin/role-board";
+import { adminRoleGroups, roleStatusText, syncStatusNotice, type T360Match } from "@/lib/admin/role-board";
 import type { AdminMeetingRole, T360SyncSummary } from "@/lib/admin/types";
+import { t360AgendaUrl } from "@/lib/roles/board";
 import { cleanRoleText } from "@/lib/roles/roles";
 import { Notice, cardClass, linkClass } from "./ui";
 
@@ -33,6 +34,7 @@ export function T360RolesPanel({
   now: Date;
 }) {
   const groups = adminRoleGroups(roles);
+  const agendaUrl = match?.kind === "one" ? t360AgendaUrl(match.meeting.agendaUrl) : null;
   return (
     <section id="t360-roles" aria-labelledby="t360-roles-title" className="space-y-4 border-t border-cool-gray pt-8">
       <h2 id="t360-roles-title" className="text-h2 font-semibold text-loyal-blue">
@@ -52,10 +54,10 @@ export function T360RolesPanel({
         <p>T360 has {match.count} meetings on this date, so the website shows no roles for it. Keep one meeting per date in T360.</p>
       ) : (
         <>
-          {match.meeting.agendaUrl && T360_AGENDA_URL.test(match.meeting.agendaUrl) && (
+          {agendaUrl && (
             <p>
-              <a href={match.meeting.agendaUrl} className={linkClass} rel="noopener noreferrer" target="_blank">
-                Open this meeting in T360
+              <a href={agendaUrl} className={linkClass} rel="noopener noreferrer" target="_blank">
+                Open this meeting in T360<span className="sr-only"> (opens in a new tab)</span>
               </a>
             </p>
           )}

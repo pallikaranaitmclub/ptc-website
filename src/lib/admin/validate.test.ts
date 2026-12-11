@@ -130,7 +130,7 @@ describe("parsePersonForm: Name in T360 (AC9)", () => {
     expect(!r.ok && r.fieldErrors).toEqual({ t360_name: "Keep the name in T360 to 100 characters or fewer." });
   });
 
-  it.each(["Two\nLines", "Tab\there", "Bell\u0007", "Del\u007f", "C1\u0085"])("refuses control characters: %j", (name) => {
+  it.each(["Two\nLines", "Tab\there", "Bell\u0007", "Del\u007f", "C1\u0085", "Bidi\u202eemaN", "Zero\u200bwidth", "Isolate\u2066d\u2069", "Mark\u200f"])("refuses control and format characters: %j", (name) => {
     const r = parsePersonForm(form({ ...base, t360_name: name }));
     expect(!r.ok && r.fieldErrors.t360_name).toBe("Write the name in T360 on one line, without special characters.");
   });

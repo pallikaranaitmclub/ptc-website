@@ -28,7 +28,7 @@ const role = (roleName: string, status: "open" | "booked", t360Name: string | nu
   personName,
 });
 const now = new Date("2026-12-11T05:30:00.000Z");
-const summary: T360SyncSummary = { lastOkAt: "2026-12-11T02:31:00.000Z", lastRun: { ranAt: "2026-12-11T02:31:00.000Z", outcome: "ok", errorCode: null } };
+const summary: T360SyncSummary = { lastOkAt: "2026-12-11T02:31:00.000Z", lastRun: { ranAt: "2026-12-11T02:31:00.000Z", outcome: "ok", errorCode: null }, wrongSecretLastHour: 0 };
 const text = (html: string) =>
   html
     .replace(/<[^>]+>/g, " ")
@@ -56,6 +56,8 @@ describe("T360RolesPanel", () => {
     expect(t).toMatch(/Key roles Toastmaster of the Day Booked: Raw T360 Name Test \(linked to Site Person Test\) .*TAG and support Timer Booked: Unlinked <b>Name<\/b> Test \(not linked\) .*Other roles Table Topics Speaker 3 Open/);
     expect(html).not.toContain("<b>Name</b>"); // T360 text is text, never markup
     expect(html).toContain(`href="${meeting.agendaUrl}"`);
+    // the link opens a new tab, and says so to screen readers
+    expect(html).toMatch(/target="_blank"[^>]*>Open this meeting in T360<span class="sr-only"> \(opens in a new tab\)<\/span><\/a>/);
     expect(t).toContain("Last T360 update: Friday, 11 December 2026, 8:01 AM (2 hours ago).");
   });
 

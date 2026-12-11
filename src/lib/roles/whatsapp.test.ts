@@ -30,7 +30,7 @@ describe("rolesCallText", () => {
         "*TAG and support*",
         "• Timer",
         "",
-        "👉 Book your role in T360. Details: https://example.org/meetings/105",
+        "👉 See the roles and book in T360: https://example.org/meetings/105",
       ].join("\n"),
     );
     expect(text).not.toContain("Asha");

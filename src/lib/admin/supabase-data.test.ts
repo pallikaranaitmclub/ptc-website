@@ -195,7 +195,7 @@ describe("role board reads and the Name in T360 through the admin's session (AC8
       from: (table: string) => {
         const q: Record<string, unknown> = {};
         const mine: Call[] = [];
-        for (const op of ["insert", "update", "upsert", "delete", "select", "eq", "in", "not", "order", "limit", "single", "maybeSingle"]) {
+        for (const op of ["insert", "update", "upsert", "delete", "select", "eq", "neq", "gt", "in", "not", "order", "limit", "single", "maybeSingle"]) {
           q[op] = (...args: unknown[]) => {
             const call = { table, op, args };
             calls.push(call);
@@ -203,7 +203,10 @@ describe("role board reads and the Name in T360 through the admin's session (AC8
             return q;
           };
         }
-        q.then = (resolve: (r: unknown) => unknown) => resolve({ data: rowsFor(table, mine), error: null });
+        // select(..., { head: true, count: "exact" }) answers with a count and no rows
+        const head = () => mine.some((c) => c.op === "select" && (c.args[1] as { head?: boolean } | undefined)?.head === true);
+        q.then = (resolve: (r: unknown) => unknown) =>
+          resolve(head() ? { data: null, count: rowsFor(table, mine), error: null } : { data: rowsFor(table, mine), error: null });
         return q;
       },
     };
@@ -284,16 +287,28 @@ describe("role board reads and the Name in T360 through the admin's session (AC8
     expect(none.calls).toEqual([]);
   });
 
-  it("t360SyncSummary reads the newest ok run and the newest run", async () => {
-    const { calls, data } = stubDb((_t, mine) =>
-      mine.some((c) => c.op === "eq") ? [{ ran_at: "2026-12-11T02:31:00+00:00" }] : [{ ran_at: "2026-12-11T05:31:00+00:00", outcome: "refused", error_code: "bad_agenda_url" }],
-    );
+  it("t360SyncSummary reads the newest ok run, the newest real run (never a wrong-secret call) and the wrong-secret calls of the last hour", async () => {
+    const { calls, data } = stubDb((_t, mine) => {
+      if (mine.some((c) => c.op === "gt")) return 4;
+      if (mine.some((c) => c.op === "eq")) return [{ ran_at: "2026-12-11T02:31:00+00:00" }];
+      return [{ ran_at: "2026-12-11T05:31:00+00:00", outcome: "refused", error_code: "bad_agenda_url" }];
+    });
+    const before = Date.now();
     expect(await data.t360SyncSummary()).toEqual({
       lastOkAt: "2026-12-11T02:31:00.000Z",
       lastRun: { ranAt: "2026-12-11T05:31:00.000Z", outcome: "refused", errorCode: "bad_agenda_url" },
+      wrongSecretLastHour: 4,
     });
-    expect(calls.filter((c) => c.op === "eq")).toEqual([{ table: "t360_sync_runs", op: "eq", args: ["outcome", "ok"] }]);
-    const never = stubDb(() => []);
-    expect(await never.data.t360SyncSummary()).toEqual({ lastOkAt: null, lastRun: null });
+    expect(calls.filter((c) => c.op === "eq")).toEqual([
+      { table: "t360_sync_runs", op: "eq", args: ["outcome", "ok"] },
+      { table: "t360_sync_runs", op: "eq", args: ["outcome", "unauthorized"] },
+    ]);
+    expect(calls.filter((c) => c.op === "neq")).toEqual([{ table: "t360_sync_runs", op: "neq", args: ["outcome", "unauthorized"] }]);
+    const since = calls.find((c) => c.op === "gt");
+    expect(since?.args[0]).toBe("ran_at");
+    expect(Math.abs(Date.parse(String(since?.args[1])) - (before - 3600_000))).toBeLessThan(5_000);
+    expect(calls.find((c) => c.op === "select" && (c.args[1] as { head?: boolean } | undefined)?.head)?.args[1]).toEqual({ count: "exact", head: true });
+    const never = stubDb((_t, mine) => (mine.some((c) => c.op === "gt") ? 0 : []));
+    expect(await never.data.t360SyncSummary()).toEqual({ lastOkAt: null, lastRun: null, wrongSecretLastHour: 0 });
   });
 });

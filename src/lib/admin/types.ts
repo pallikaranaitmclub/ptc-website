@@ -133,8 +133,13 @@ export type AdminMeetingRole = {
 export type T360SyncSummary = {
   /** ISO UTC of the newest run with outcome ok, or null. */
   lastOkAt: string | null;
-  /** The newest run of any outcome, or null when the sync has never run. */
-  lastRun: { ranAt: string; outcome: "ok" | "refused" | "unauthorized"; errorCode: string | null } | null;
+  /**
+   * The newest real run (ok or refused), or null when the sync has never run.
+   * Never a wrong-secret call: anyone with the public key can make one.
+   */
+  lastRun: { ranAt: string; outcome: "ok" | "refused"; errorCode: string | null } | null;
+  /** Wrong-secret calls (outcome unauthorized) logged in the last hour; the log keeps at most 30 an hour. */
+  wrongSecretLastHour: number;
 };
 
 export type Setting = { key: string; value: unknown; isPublic: boolean };
@@ -292,7 +297,7 @@ export interface AdminData {
   listT360Meetings(): Promise<T360Meeting[]>;
   /** public.meeting_roles of these T360 meetings, with the linked person's name. */
   listMeetingRoles(t360MeetingIds: readonly string[]): Promise<AdminMeetingRole[]>;
-  /** The newest successful run and the newest run of public.t360_sync_runs. */
+  /** The newest successful run, the newest real run and the wrong-secret calls of the last hour in public.t360_sync_runs. */
   t360SyncSummary(): Promise<T360SyncSummary>;
 
   listSettings(): Promise<Setting[]>;

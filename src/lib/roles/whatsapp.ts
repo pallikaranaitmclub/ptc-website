@@ -12,6 +12,6 @@ export function rolesCallText(args: { meetingNumber: number; when: string; pageU
   }
   const lines = [`🎤 *Roles open for Meeting #${args.meetingNumber}*`, `📅 ${args.when}`, ""];
   for (const g of groups) lines.push(`*${g.label}*`, ...g.roles.map((r) => `• ${r.role_name}`), "");
-  lines.push(`👉 Book your role in T360. Details: ${args.pageUrl}`);
+  lines.push(`👉 See the roles and book in T360: ${args.pageUrl}`);
   return lines.join("\n");
 }

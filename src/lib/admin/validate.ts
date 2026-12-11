@@ -159,9 +159,9 @@ export function isEmail(value: string): boolean {
 
 const PHONE = /^\+?[0-9][0-9 ()-]{4,19}$/;
 
-/** people.t360_name (role board): at most 100 characters, no control characters (C0, DEL, C1). */
+/** people.t360_name (role board): at most 100 characters, no control characters (C0, DEL, C1) and no format characters that hide or reorder text (U+200B to U+200F, U+202A to U+202E, U+2066 to U+2069). */
 export const T360_NAME_MAX = 100;
-const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/;
+const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/;
 
 export function parsePersonForm(fd: FormData): Parsed<PersonInput> {
   const errors: FieldErrors = {};

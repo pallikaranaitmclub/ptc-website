@@ -1,4 +1,4 @@
-import type { FakeMeetingRow, FakeNewsletterRow, FakePersonRow, FakePhotoRow, FakeStore } from "@/lib/forms/backend/fake";
+import type { FakeMeetingRow, FakeNewsletterRow, FakePersonRow, FakePhotoRow, FakeState, FakeStore } from "@/lib/forms/backend/fake";
 import { PHOTO_KINDS } from "@/lib/forms/backend/types";
 import { MEDIA_LIMITS } from "@/lib/media/files";
 import { fakeSignedReadUrl, fakeUploadUrl, findObject, publicFileAllowed, publicFileExists } from "@/lib/media/fake-storage";
@@ -44,45 +44,15 @@ import {
   type Wish,
 } from "./types";
 
-/** Role board tables in the fake store, named and shaped like the database (contract "Database" 1 to 4). */
-export type FakeT360MeetingRow = {
-  t360_meeting_id: string;
-  meeting_date: string;
-  t360_number: number | null;
-  start_time: string | null;
-  end_time: string | null;
-  agenda_url: string | null;
-};
-export type FakeMeetingRoleRow = {
-  id: string;
-  t360_role_id: string;
-  t360_meeting_id: string;
-  role_name: string;
-  classification: string | null;
-  status: "open" | "booked";
-  t360_name: string | null;
-  person_id: string | null;
-};
-export type FakeSyncRunRow = {
-  id: number;
-  ran_at: string;
-  outcome: "ok" | "refused" | "unauthorized";
-  meetings: number;
-  roles: number;
-  error_code: string | null;
-};
-export type RoleBoardFakeTables = {
-  t360_meetings: FakeT360MeetingRow[];
-  meeting_roles: FakeMeetingRoleRow[];
-  t360_sync_runs: FakeSyncRunRow[];
-};
+/** The role board tables in the fake store (row types in fake.ts), for seed files. */
+export type RoleBoardFakeTables = Pick<FakeState, "t360_meetings" | "meeting_roles" | "t360_sync_runs">;
 /** A person row with people.t360_name (missing in older fake stores means null). */
 type FakePersonWithT360 = FakePersonRow & { t360_name?: string | null };
 
 /** As the unique index on people: lower, trimmed, inner whitespace collapsed. */
 const t360Key = (name: string) => name.trim().replace(/\s+/g, " ").toLowerCase();
-// people_t360_name checks: at most 100 characters, no control characters
-const T360_NAME_CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+// people_t360_name checks: at most 100 characters, no control characters, no bidi or zero-width format characters
+const T360_NAME_CONTROL = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/;
 
 /**
  * The admin data on the fake store, for tests and local runs only (refused in
@@ -102,12 +72,6 @@ export class FakeAdminData implements AdminData {
 
   private get s() {
     return this.store.state;
-  }
-
-  /** The role board tables; a store from before them has none (the seed JSON may add them). */
-  private get board(): RoleBoardFakeTables {
-    const s = this.store.state as typeof this.store.state & Partial<RoleBoardFakeTables>;
-    return { t360_meetings: s.t360_meetings ?? [], meeting_roles: s.meeting_roles ?? [], t360_sync_runs: s.t360_sync_runs ?? [] };
   }
 
   private admin(): boolean {
@@ -357,7 +321,7 @@ export class FakeAdminData implements AdminData {
   }
 
   async listT360Meetings(): Promise<T360Meeting[]> {
-    return this.rows(this.board.t360_meetings)
+    return this.rows(this.s.t360_meetings)
       .map((m) => ({
         t360MeetingId: m.t360_meeting_id,
         meetingDate: m.meeting_date,
@@ -370,7 +334,7 @@ export class FakeAdminData implements AdminData {
   }
 
   async listMeetingRoles(t360MeetingIds: readonly string[]): Promise<AdminMeetingRole[]> {
-    return this.rows(this.board.meeting_roles)
+    return this.rows(this.s.meeting_roles)
       .filter((r) => t360MeetingIds.includes(r.t360_meeting_id))
       .map((r) => ({
         id: r.id,
@@ -386,12 +350,15 @@ export class FakeAdminData implements AdminData {
   }
 
   async t360SyncSummary(): Promise<T360SyncSummary> {
-    const runs = [...this.rows(this.board.t360_sync_runs)].sort((a, b) => Date.parse(b.ran_at) - Date.parse(a.ran_at));
+    const runs = [...this.rows(this.s.t360_sync_runs)].sort((a, b) => Date.parse(b.ran_at) - Date.parse(a.ran_at));
     const ok = runs.find((r) => r.outcome === "ok");
-    const last = runs[0];
+    // wrong-secret calls can come from anyone with the public key: never the last run
+    const last = runs.find((r) => r.outcome !== "unauthorized");
+    const hourAgo = this.now().getTime() - 3600_000;
     return {
       lastOkAt: ok ? new Date(ok.ran_at).toISOString() : null,
-      lastRun: last ? { ranAt: new Date(last.ran_at).toISOString(), outcome: last.outcome, errorCode: last.error_code } : null,
+      lastRun: last && last.outcome !== "unauthorized" ? { ranAt: new Date(last.ran_at).toISOString(), outcome: last.outcome, errorCode: last.error_code } : null,
+      wrongSecretLastHour: runs.filter((r) => r.outcome === "unauthorized" && Date.parse(r.ran_at) > hourAgo).length,
     };
   }
 

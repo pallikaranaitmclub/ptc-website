@@ -147,7 +147,7 @@ describe("rolesShareUrl (AC6)", () => {
         "*Key roles*",
         "• General Evaluator",
         "",
-        "👉 Book your role in T360. Details: https://example.org/meetings/104",
+        "👉 See the roles and book in T360: https://example.org/meetings/104",
       ].join("\n"),
     );
     expect(text).not.toContain("Kavin Example");

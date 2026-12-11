@@ -47,10 +47,13 @@ const MAIN_ROLES: readonly { pattern: RegExp; group: RoleGroup; order: number }[
   { pattern: /^presiding officer$/, group: "tag", order: 5 },
 ];
 
-// Control characters (C0, DEL, C1) and Unicode line and paragraph separators.
-const CONTROL = new RegExp("[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f\\u2028\\u2029]", "g");
+// Control characters (C0, DEL, C1), Unicode line and paragraph separators, and
+// the format characters that can hide or reorder text: zero-width and direction
+// marks (U+200B to U+200F), bidi embeddings and overrides (U+202A to U+202E) and
+// bidi isolates (U+2066 to U+2069). The database refuses all of them too.
+const CONTROL = new RegExp("[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f\\u200b-\\u200f\\u2028-\\u202e\\u2066-\\u2069]", "g");
 
-/** Trims, turns any run of whitespace (line breaks and tabs included) into one space, drops control characters. */
+/** Trims, turns any run of whitespace (line breaks and tabs included) into one space, drops control and format characters. */
 export function cleanRoleText(text: string): string {
   return text.replace(CONTROL, "").replace(/\s+/g, " ").trim();
 }
@@ -67,8 +70,13 @@ export function classifyRole(roleName: string): RoleClass {
   return hit ? { group: hit.group, main: true, order: hit.order, slot } : { group: "other", main: false, order: 99, slot };
 }
 
+export type BoardOptions = {
+  /** Keep open extras too (the admin panel lists every role); the public board leaves them out. */
+  showOpenExtras?: boolean;
+};
+
 /** The roles the board shows, cleaned and in board order. */
-export function boardRoles<T extends BoardRole>(roles: readonly T[]): (T & { group: RoleGroup })[] {
+export function boardRoles<T extends BoardRole>(roles: readonly T[], options: BoardOptions = {}): (T & { group: RoleGroup })[] {
   return roles
     .map((role) => ({
       ...role,
@@ -76,7 +84,7 @@ export function boardRoles<T extends BoardRole>(roles: readonly T[]): (T & { gro
       display_name: role.display_name === null ? null : cleanRoleText(role.display_name) || null,
       cls: classifyRole(role.role_name),
     }))
-    .filter((role) => role.role_name !== "" && (role.cls.main || role.status === "booked"))
+    .filter((role) => role.role_name !== "" && (role.cls.main || role.status === "booked" || options.showOpenExtras === true))
     .sort(
       (a, b) =>
         GROUP_ORDER.indexOf(a.cls.group) - GROUP_ORDER.indexOf(b.cls.group) ||
@@ -90,8 +98,8 @@ export function boardRoles<T extends BoardRole>(roles: readonly T[]): (T & { gro
 export type BoardGroup<T extends BoardRole> = { group: RoleGroup; label: string; roles: (T & { group: RoleGroup })[] };
 
 /** The board's roles split into its groups, empty groups left out. */
-export function groupBoard<T extends BoardRole>(roles: readonly T[]): BoardGroup<T>[] {
-  const shown = boardRoles(roles);
+export function groupBoard<T extends BoardRole>(roles: readonly T[], options: BoardOptions = {}): BoardGroup<T>[] {
+  const shown = boardRoles(roles, options);
   return GROUP_ORDER.map((group) => ({ group, label: GROUP_LABELS[group], roles: shown.filter((r) => r.group === group) })).filter(
     (g) => g.roles.length > 0,
   );

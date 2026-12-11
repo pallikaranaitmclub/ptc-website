@@ -72,7 +72,11 @@ export default async function MeetingsPage() {
                 {t360WithoutSiteMeetingLine(o)}
               </span>
             ))}
-            <span className="block font-normal">Add a meeting on that date here to show its roles on the website.</span>
+            <span className="block font-normal">
+              {orphans.some((o) => o.siteDraft)
+                ? "Add a meeting on that date here, or publish the draft, to show its roles on the website."
+                : "Add a meeting on that date here to show its roles on the website."}
+            </span>
           </Notice>
         </div>
       )}

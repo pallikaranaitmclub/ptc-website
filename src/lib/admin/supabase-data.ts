@@ -671,15 +671,20 @@ export class SupabaseAdminData implements AdminData {
   }
 
   async t360SyncSummary(): Promise<T360SyncSummary> {
-    const [ok, last] = await Promise.all([
+    const hourAgo = new Date(Date.now() - 3600_000).toISOString();
+    const [ok, last, wrong] = await Promise.all([
       this.db.from("t360_sync_runs").select("ran_at").eq("outcome", "ok").order("ran_at", { ascending: false }).limit(1),
-      this.db.from("t360_sync_runs").select("ran_at, outcome, error_code").order("ran_at", { ascending: false }).limit(1),
+      // wrong-secret calls can come from anyone with the public key: never the last run
+      this.db.from("t360_sync_runs").select("ran_at, outcome, error_code").neq("outcome", "unauthorized").order("ran_at", { ascending: false }).limit(1),
+      this.db.from("t360_sync_runs").select("id", { count: "exact", head: true }).eq("outcome", "unauthorized").gt("ran_at", hourAgo),
     ]);
     const okRow = (check(ok) as { ran_at: string }[])[0];
-    const lastRow = (check(last) as { ran_at: string; outcome: "ok" | "refused" | "unauthorized"; error_code: string | null }[])[0];
+    const lastRow = (check(last) as { ran_at: string; outcome: "ok" | "refused"; error_code: string | null }[])[0];
+    check(wrong);
     return {
       lastOkAt: okRow ? iso(okRow.ran_at) : null,
       lastRun: lastRow ? { ranAt: iso(lastRow.ran_at), outcome: lastRow.outcome, errorCode: lastRow.error_code } : null,
+      wrongSecretLastHour: wrong.count ?? 0,
     };
   }
 
