@@ -74,8 +74,12 @@ contact TM Guru R (VPM) +91 91599 81834 with consent, page name "100th Milestone
 
 ## Role board (T360 roles on meeting pages), started 11 Dec 2026
 Spec: "PTC role board: spec" (Claude Doc, approved by Suresh 11 Dec). Plan: "PTC club app: phased plan to grow past T360" (Claude Doc), phase 1 of 6.
-- Branch wip/role-board. Migration 20261211090000_role_board.sql (not applied live).
+- Merged to main (PR #12, f974f73). Migration 20261211090000_role_board.sql applied live 12 Dec from the committed tree (13 migrations recorded).
 - Reviews: spec compliance, security + DB, UX + code, reality check. All findings fixed in round 1.
 - Tests at branch head: 1142 unit (contract tests against local Postgres included), 1081 SQL. Playwright not run (no browser in that sandbox): e2e/role-board.spec.ts and e2e/admin-role-board.spec.ts must pass before merge.
-- Next, each with Suresh's yes: open PR and he merges; apply the migration live; dry run of the sync (ops/t360-sync.md) in the ptc-website cloud environment; set the sync secret and turn on the routine (main chat sets it); release via the production branch.
+- 12 Dec, main at f974f73: Playwright 198 passed, 0 failed, 5 skipped (screenshot specs, opt-in); admin-role-board 4/4, role-board 9/9.
+- 12 Dec live checks after the migration: 3 new tables with RLS on and empty; t360_apply_snapshot runs for anon and service_role, not authenticated; public_meeting_roles returns no rows; advisors 0 errors; 196 sitemap pages load.
+- 12 Dec dry run (by hand, not inside a scheduled run): files saved exactly as the T360 tools return them are refused with bad_json, because each result starts with a notice line before the JSON and parseToolResult in scripts/t360-sync.mjs accepts only JSON. With that line removed: dry-run meetings=1 roles=38 open=34 booked=4. Fix the script (and its tests) before the routine is turned on.
+- 12 Dec: T360's only open meeting is #104 dated 6 Dec (already past); no open T360 meeting for 13 Dec.
+- Next, each with Suresh's yes: fix the bad_json finding; dry run again inside a scheduled run; set the sync secret and turn on the routine (main chat sets it); release via the production branch.
 - Open: does $HOME persist between scheduled runs (two-failure alert); does the T360 agenda link take a member to booking.
