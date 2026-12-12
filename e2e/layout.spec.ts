@@ -177,3 +177,31 @@ test("a link to the page already open never shows the loading bar", async ({ pag
   await page.waitForTimeout(400);
   await expect(page.getByRole("progressbar", { name: "Loading the page" })).toHaveCount(0);
 });
+
+// Footer "Useful links": every link starts on the same left edge and
+// "Toastmasters International" stays on one line, at tablet and desktop widths.
+for (const width of [768, 1024, 1440]) {
+  test(`footer useful links line up on the left and do not wrap at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/");
+    const list = page.getByRole("contentinfo").getByRole("list", { name: "Useful links" });
+    const links = list.getByRole("link");
+    const lefts = await links.evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().left)));
+    expect(lefts.length).toBeGreaterThan(2);
+    expect(new Set(lefts).size).toBe(1);
+    const ti = list.getByRole("link", { name: "Toastmasters International" });
+    const lines = await ti.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+    });
+    expect(lines).toBe(1);
+    const district = list.getByRole("link", { name: "District 229" });
+    await expect(district).toHaveAttribute("href", "https://district229.org/");
+    const { scrollWidth, viewport } = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      viewport: window.innerWidth,
+    }));
+    expect(scrollWidth).toBeLessThanOrEqual(viewport);
+  });
+}
