@@ -70,6 +70,20 @@ const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v)
  */
 
 /**
+ * T360 tool results start with a short notice line before the JSON. Drops
+ * everything before the first line that starts with "{" or "[", but only
+ * when that preamble is at most 500 characters. Never looks inside the JSON.
+ * @param {string} text
+ */
+function withoutNotice(text) {
+  const t = text.trimStart();
+  if (t.startsWith("{") || t.startsWith("[")) return t;
+  const m = /\r?\n[ \t]*(?=[[{])/.exec(t);
+  if (!m || m.index > 500) return t; // JSON.parse then refuses it
+  return t.slice(m.index + m[0].length);
+}
+
+/**
  * A tool result as saved: plain JSON, or the tool's content blocks
  * ([{ type: "text", text: "<json>" }] or { content: [...] }) around it.
  * @param {string} text
@@ -79,7 +93,7 @@ export function parseToolResult(text) {
   /** @param {string} t */
   const parse = (t) => {
     try {
-      return JSON.parse(t);
+      return JSON.parse(withoutNotice(t));
     } catch {
       return refuse("bad_json");
     }
