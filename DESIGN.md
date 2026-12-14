@@ -37,6 +37,8 @@ not a corporate brochure.
   and labels 600.
 - Scale (mobile / desktop): H1 32/48, H2 24/32, H3 20/22, body
   17/18, small 14. Line height 1.2 headings, 1.6 body.
+- Guestbook wish notes only: Caveat 600 for the wish and the signer's
+  name, in loyal-blue, true-maroon or ink. Nowhere else.
 - No word art, text shadows, stretched or outlined type.
 - Load with `next/font`, `display: swap`, only the weights used.
 
@@ -56,6 +58,8 @@ not a corporate brochure.
   not a green brand block.
 - Cards: white, 12px radius, 1px cool-gray border, no heavy shadow.
   No cards inside cards.
+- Wish notes: white cards tilted up to 2 degrees with a small
+  happy-yellow tape strip; the tilt is off under reduced motion.
 - Inputs: 48px height, visible label above, 1px ink-soft border,
   error text in true-maroon with an icon, never colour alone.
 - Header: logo left, club name, menu button on mobile, sticky.

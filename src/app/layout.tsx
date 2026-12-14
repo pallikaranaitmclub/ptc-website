@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Montserrat, Source_Sans_3 } from "next/font/google";
+import { Caveat, Montserrat, Source_Sans_3 } from "next/font/google";
 import { Footer } from "@/components/site/Footer";
 import { Header } from "@/components/site/Header";
 import { NavProgress } from "@/components/site/NavProgress";
@@ -13,6 +13,14 @@ const montserrat = Montserrat({
   weight: ["600", "700"],
   display: "swap",
   variable: "--font-montserrat",
+});
+
+// Handwriting for guestbook wish notes only (DESIGN.md 3).
+const caveat = Caveat({
+  subsets: ["latin"],
+  weight: ["600"],
+  display: "swap",
+  variable: "--font-caveat",
 });
 
 const sourceSans = Source_Sans_3({
@@ -46,7 +54,7 @@ export const viewport: Viewport = {
 export default async function RootLayout({ children }: LayoutProps<"/">) {
   const settings = await getSiteSettings();
   return (
-    <html lang="en-IN" className={`${montserrat.variable} ${sourceSans.variable}`}>
+    <html lang="en-IN" className={`${montserrat.variable} ${sourceSans.variable} ${caveat.variable}`}>
       <body className="flex min-h-dvh flex-col">
         <a
           href="#main"
