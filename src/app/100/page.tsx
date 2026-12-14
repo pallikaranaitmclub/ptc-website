@@ -7,6 +7,8 @@ import { countdownAt, phaseAt } from "@/lib/celebration/state";
 import { celebrationTimeLabels, venueAndTimeLine } from "@/lib/celebration/wording";
 import { getCelebration, getSiteSettings } from "@/lib/content";
 import { celebrationVenue } from "@/lib/content/celebration";
+import { getMeetingPhotos } from "@/lib/content/club";
+import { recapPhotos } from "@/lib/content/gallery";
 import { getWishPage } from "@/lib/content/wishes";
 import { formatCalendarDate, formatInIndia } from "@/lib/datetime";
 import { jsonLdScript } from "@/lib/jsonld";
@@ -30,9 +32,10 @@ export const metadata: Metadata = pageMetadata({ title, description, path: "/100
 async function loadCelebration(): Promise<CelebrationViewData> {
   "use cache";
   cacheLife(PUBLIC_CACHE_LIFE);
-  cacheTag(CONTENT_TAGS.meetings, CONTENT_TAGS.people, CONTENT_TAGS.guestbook, CONTENT_TAGS.settings);
+  cacheTag(CONTENT_TAGS.meetings, CONTENT_TAGS.people, CONTENT_TAGS.guestbook, CONTENT_TAGS.settings, CONTENT_TAGS.photos);
   const now = serverNow().getTime();
   const [celebration, settings, latest] = await Promise.all([getCelebration(), getSiteSettings(), getWishPage(1, 6)]);
+  const photoList = await getMeetingPhotos(celebration.meeting.number);
   const start = Date.parse(celebration.startsAt);
   const { schedule, contact, club } = settings;
   const venue = celebrationVenue(celebration, settings);
@@ -59,10 +62,17 @@ async function loadCelebration(): Promise<CelebrationViewData> {
     serverPhase: phaseAt(now, start, Date.parse(celebration.endsAt)),
     serverCountdown: countdownAt(now, start),
     wishes: latest?.wishes ?? null,
+    photos: dayPhotos(photoList),
     schedule: { weekday: schedule.weekday, startTime: schedule.startTime, endTime: schedule.endTime },
     contact: { name: contact.name, phoneDigits: contact.whatsappDigits },
     whatsappUrl: whatsappUrl(contact.whatsappDigits, `Hi, I have a question about the ${celebration.title}.`),
   };
+}
+
+/** The day's photos in album order, group photos first so the big one is the whole club, the poster last. */
+function dayPhotos(list: Parameters<typeof recapPhotos>[0]) {
+  const r = recapPhotos(list);
+  return [...r.groups, ...r.winners, ...r.moments, ...(r.poster ? [r.poster] : [])];
 }
 
 async function eventJsonLd(): Promise<string> {
