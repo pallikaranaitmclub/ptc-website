@@ -234,28 +234,55 @@ export type PersonPhotoChoice = { newName: string | null; remove: boolean };
 /** Where the person's photo is after the save. */
 export type PersonPhotoState = "none" | "private" | "public";
 
+/** Is this file already some person's photo (in either bucket)? Such a name is never taken over, checked or removed. */
+async function personFileInUse(data: AdminData, name: string): Promise<boolean> {
+  return (await data.listPeople()).some((p) => splitPath(p.photoPath)?.name === name);
+}
+
+/**
+ * A person photo the browser uploaded for a Save that stopped before the
+ * photo flow ran (a form problem, a bad id): removes it from private-media,
+ * unless the name is not a server-made people/ name or a person already uses
+ * that file.
+ */
+export async function discardPersonUpload(data: AdminData, name: string | null): Promise<void> {
+  if (!name || !isUploadName("person_photo", 0, name)) return;
+  if (await personFileInUse(data, name)) return;
+  await data.removeFile("private-media", name);
+}
+
 /**
  * Saves a person (add or edit) with their photo, in the order the database
  * requires. The photo is public only with both "Show this person on the
  * website" and "Show their photo"; otherwise it stays in, or goes back to,
  * private-media.
  *
- * 1. A new upload is checked (a server-made people/ name, the stored file is
- *    a picture without Exif).
+ * 1. A new upload is checked (a server-made people/ name that no person uses
+ *    yet, the stored file is a picture without Exif).
  * 2. An old public file that must stop being public (consent off, Replace or
  *    Remove) is moved back to private-media first.
  * 3. The row is saved with the consents and the new path.
- * 4. A public photo's file is moved to public-media (if refused, the row is
- *    put back to the private path and the error shown).
- * 5. A replaced or removed old file is deleted, from either bucket.
+ * 4. A public photo's file is moved to public-media. If refused on Replace,
+ *    the row goes back to the old photo (and an old public file back to
+ *    public-media) and the new upload is dropped; otherwise the row is put
+ *    back to the private path. The error is shown either way.
+ * 5. A replaced or removed old file is deleted, from either bucket, once the
+ *    new photo is in place.
  *
- * If the row cannot be saved, a new upload is not kept and an old public
- * file is moved back, so nothing changes.
+ * Only a people/ file belongs to the person. An old path to any other file
+ * (a gallery photo) is only unlinked from the row on Replace or Remove: that
+ * file is never moved or deleted here (the database refuses to unlink a
+ * public one, so nothing changes then).
+ *
+ * If the row cannot be saved, a new upload is not kept, an old public file
+ * that Replace or Remove took out goes back to public-media, and a file
+ * withdrawn because consent went off stays private.
  */
 export async function savePersonChoice(data: AdminData, id: string | null, input: PersonInput, photo: PersonPhotoChoice): Promise<{ id: string; photo: PersonPhotoState }> {
   const { newName } = photo;
   if (newName) {
     if (!isUploadName("person_photo", 0, newName)) throw new FieldProblem("photo", MEDIA_MESSAGES.notUploaded);
+    if (await personFileInUse(data, newName)) throw new FieldProblem("photo", MEDIA_MESSAGES.notUploaded);
     const p = await checkUpload(data, "person_photo", newName);
     if (p) throw new FieldProblem("photo", p);
   }
@@ -264,13 +291,17 @@ export async function savePersonChoice(data: AdminData, id: string | null, input
     const existing = id === null ? null : await data.getPerson(id);
     if (id !== null && !existing) throw new AdminError("not_found");
     const old = splitPath(existing?.photoPath);
+    const ownOld = !!old && old.name.startsWith("people/");
     const wantPublic = input.consentProfile && input.consentPhoto;
-    const name = newName ?? (photo.remove ? null : (old?.name ?? null));
-    const path = name ? joinPath(wantPublic ? "public-media" : "private-media", name) : null;
-    const oldGoes = !!old && old.name !== name;
+    const keepOld = !!old && !newName && !photo.remove;
+    const bucket: MediaBucket = wantPublic ? "public-media" : "private-media";
+    // the file this save may move to public-media: a new upload, or the person's own kept file
+    const name = newName ?? (keepOld && ownOld ? old.name : null);
+    const path = name ? joinPath(bucket, name) : keepOld ? existing!.photoPath : null;
+    const oldGoes = !!old && !keepOld;
 
     // 2. the old public file out of public-media first
-    const withdraw = !!old && old.bucket === "public-media" && (oldGoes || !wantPublic);
+    const withdraw = ownOld && old.bucket === "public-media" && (oldGoes || !wantPublic);
     if (withdraw) await withdrawFile(data, old.name);
 
     // 3. the row
@@ -279,8 +310,9 @@ export async function savePersonChoice(data: AdminData, id: string | null, input
       savedId = await data.savePerson(id, { ...input, photoPath: path });
       rowSaved = true;
     } catch (e) {
-      // nothing changed: the old file goes back where the row says it is
-      if (withdraw) await moveIfThere(data, old.name, "private-media", "public-media").catch(() => {});
+      // Replace or Remove did not happen: the old file goes back where the row
+      // says it is. Consent going off is never undone: that file stays private.
+      if (withdraw && wantPublic) await moveIfThere(data, old.name, "private-media", "public-media").catch(() => {});
       throw e;
     }
 
@@ -291,17 +323,28 @@ export async function savePersonChoice(data: AdminData, id: string | null, input
         await moveIfThere(data, name, "private-media", "public-media");
       } catch (e) {
         refused = e;
-        await data.savePerson(savedId, { ...input, photoPath: joinPath("private-media", name) }).catch(() => {});
+        const putBack = async (): Promise<boolean> => {
+          if (!(newName && oldGoes)) return false;
+          try {
+            await data.savePerson(savedId, { ...input, photoPath: existing!.photoPath });
+          } catch {
+            return false;
+          }
+          if (withdraw) await moveIfThere(data, old.name, "private-media", "public-media").catch(() => {});
+          await data.removeFile("private-media", newName).catch(() => {});
+          return true;
+        };
+        if (!(await putBack())) await data.savePerson(savedId, { ...input, photoPath: joinPath("private-media", name) }).catch(() => {});
       }
     }
+    if (refused) throw refused;
 
     // 5. the old file, now that no row points at it
-    if (oldGoes) {
+    if (oldGoes && ownOld) {
       await data.removeFile("private-media", old.name);
       await data.removeFile("public-media", old.name);
     }
-    if (refused) throw refused;
-    return { id: savedId, photo: !path ? "none" : wantPublic ? "public" : "private" };
+    return { id: savedId, photo: !path ? "none" : isPublicPath(path) ? "public" : "private" };
   } catch (e) {
     // a file uploaded for a change that did not happen is not kept
     if (newName && !rowSaved) await data.removeFile("private-media", newName).catch(() => {});

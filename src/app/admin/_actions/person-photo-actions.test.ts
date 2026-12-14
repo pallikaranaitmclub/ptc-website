@@ -154,6 +154,27 @@ describe("savePerson with a photo", () => {
     expect((await data.getPerson(P1))?.photoPath).toBeNull();
   });
 
+  it("a Save that stops on a form problem or a bad id does not keep the photo the browser uploaded", async () => {
+    const { store } = setup();
+    const first = await browserUpload(store);
+    const r = await savePerson(IDLE, form({ ...base, full_name: "", photo_name: first }));
+    expect(r).toMatchObject({ status: "error", message: ADMIN_MESSAGES.checkForm });
+    expect(store.state.storage_objects.map((o) => o.name)).not.toContain(first);
+    const second = await browserUpload(store);
+    expect(await savePerson(IDLE, form({ ...base, id: "not-a-uuid", photo_name: second }))).toMatchObject({ status: "error" });
+    expect(store.state.storage_objects.map((o) => o.name)).not.toContain(second);
+  });
+
+  it("that clean-up never removes a file a person already uses, or one the server did not name", async () => {
+    const { store, data } = setup();
+    const name = await browserUpload(store);
+    await redirectOf(savePerson(IDLE, form({ ...base, photo_name: name })));
+    expect((await data.getPerson(P1))?.photoPath).toBe(`private-media/${name}`);
+    await savePerson(IDLE, form({ ...base, full_name: "", photo_name: name }));
+    await savePerson(IDLE, form({ ...base, full_name: "", photo_name: "photos/105/c0ffee00-0001.webp" }));
+    expect(store.state.storage_objects.map((o) => o.name)).toEqual([name]);
+  });
+
   it("a non-admin is refused before anything is read", async () => {
     setup();
     ctx.current = { state: "not_admin", user: { id: FAKE_MEMBER.id, email: FAKE_MEMBER.email } };

@@ -2,7 +2,9 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { siteSettings } from "@/content/seed";
 import { LeaderMessages } from "./LeaderMessages";
+import { PresidentMessage } from "./PresidentMessage";
 import { portraitClass } from "./styles";
 import { TestimonialCaption } from "./TestimonialCaption";
 
@@ -33,11 +35,16 @@ describe("AC9: round person photos keep the face", () => {
     expect(leaders).toContain("object-[50%_30%]");
   });
 
-  it("the ExCom card and the President's portrait use it", () => {
-    for (const file of ["src/app/excom/page.tsx", "src/components/club/PresidentMessage.tsx"]) {
-      const source = readFileSync(file, "utf8");
-      expect(source).toContain("portraitClass");
-      expect(source).not.toMatch(/rounded-full object-cover"/);
-    }
+  it("the President's portrait uses it", () => {
+    const settings = { ...siteSettings, president: { name: "Invented President Test", message: "Welcome" } };
+    const html = renderToStaticMarkup(createElement(PresidentMessage, { settings, portrait: { photoPath: PHOTO, alt: "Invented President Test" } }));
+    const img = /<img[^>]*data-testid="president-photo"[^>]*>/.exec(html)?.[0] ?? "";
+    expect(img).toContain("object-[50%_30%]");
+  });
+
+  it("the ExCom card uses it (an async server page, so its source is checked)", () => {
+    const source = readFileSync("src/app/excom/page.tsx", "utf8");
+    expect(source).toContain("portraitClass");
+    expect(source).not.toMatch(/rounded-full object-cover"/);
   });
 });

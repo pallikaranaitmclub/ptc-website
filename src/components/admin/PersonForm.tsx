@@ -9,8 +9,7 @@ import { portraitClass } from "@/components/club/styles";
 import { buttonClasses } from "@/components/ui/Button";
 import { MEDIA_LIMITS, PERSON_PHOTO_INPUT_TYPES, checkPersonPhotoFile } from "@/lib/media/files";
 import { resizePhoto } from "@/lib/media/resize";
-import { FileField } from "./NewsletterForm";
-import { Choice, Input, Notice, Switch, TextArea, cardClass } from "./ui";
+import { Choice, FileField, Input, Notice, Switch, TextArea, cardClass } from "./ui";
 import { uploadFile } from "./upload";
 
 type Action = (prev: AdminActionState, fd: FormData) => Promise<AdminActionState>;
@@ -42,6 +41,16 @@ export const CONSENT_SWITCHES = [
   },
 ] as const;
 
+/** The photo the admin chose, if any. A browser sends an unnamed empty file when none is chosen; an empty file with a name is a choice (and gets the empty-file message). */
+export function chosenPhoto(value: FormDataEntryValue | null | undefined): File | null {
+  return value instanceof File && value.name !== "" ? value : null;
+}
+
+/** Checks a chosen photo at once, so a wrong file is explained before Save. */
+export async function photoProblem(file: File): Promise<string | null> {
+  return checkPersonPhotoFile(file, new Uint8Array(await file.slice(0, 16).arrayBuffer()));
+}
+
 /**
  * Add or edit a person. On an existing person the Photo section adds,
  * replaces or removes their photo: the browser checks the file (JPG, PNG or
@@ -61,38 +70,35 @@ export function PersonForm({ person, action, photoUrl = null }: { person: Person
     if (state.status === "error") errorRef.current?.focus();
   }, [state]);
 
-  /** Checks a chosen photo at once, so a wrong file is explained before Save. */
-  async function photoProblem(file: File): Promise<string | null> {
-    return checkPersonPhotoFile(file, new Uint8Array(await file.slice(0, 16).arrayBuffer()));
-  }
-
   async function onPhotoChosen(event: FormEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
-    const problem = file && file.size > 0 ? await photoProblem(file) : null;
+    const problem = file ? await photoProblem(file) : null;
     setLocal(problem ? { photo: problem } : {});
+  }
+
+  /** Shows a photo problem on the field and moves focus to the message at the top. */
+  function showPhotoProblem(message: string) {
+    setLocal({ photo: message });
+    errorRef.current?.focus();
   }
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fd = new FormData(event.currentTarget);
-    const file = fd.get("photo_file");
+    const file = chosenPhoto(fd.get("photo_file"));
     fd.delete("photo_file");
     setLocal({});
-    if (file instanceof File && file.size > 0) {
+    if (file) {
       // Nothing is uploaded unless the file passes the checks.
       const problem = await photoProblem(file);
-      if (problem) {
-        setLocal({ photo: problem });
-        errorRef.current?.focus();
-        return;
-      }
+      if (problem) return showPhotoProblem(problem);
       try {
         setBusy("Making the photo smaller");
         const resized = await resizePhoto(file, { maxEdge: MEDIA_LIMITS.personPhotoMaxEdge });
-        if (!resized.ok) return setLocal({ photo: resized.message });
+        if (!resized.ok) return showPhotoProblem(resized.message);
         setBusy("Uploading the photo");
         const sent = await uploadFile(resized.blob, resized.contentType, "person_photo", 0);
-        if (!sent.ok) return setLocal({ photo: sent.message });
+        if (!sent.ok) return showPhotoProblem(sent.message);
         fd.set("photo_name", sent.name);
       } finally {
         setBusy(null);
@@ -183,11 +189,9 @@ export function PersonForm({ person, action, photoUrl = null }: { person: Person
       <button type="submit" disabled={working} className={buttonClasses("primary", "w-full sm:w-auto")}>
         {busy ? `${busy}...` : pending ? "Saving..." : person ? "Save changes" : "Add this person"}
       </button>
-      {busy && (
-        <p role="status" className="text-small text-ink-soft">
-          {busy}. Please keep this page open.
-        </p>
-      )}
+      <p role="status" className="text-small text-ink-soft">
+        {busy ? `${busy}. Please keep this page open.` : ""}
+      </p>
     </form>
   );
 }

@@ -3,7 +3,7 @@ import { FAKE_ADMIN } from "../src/lib/admin/fake-users";
 import { PERSON_PHOTO_NOTES } from "../src/lib/admin/media-forms";
 import { FILE_MESSAGES } from "../src/lib/media/files";
 import { ADMIN_URL, SEED_PHOTO_PERSON, SEED_PORTRAIT } from "./admin-seed";
-import { expectNotice, hasSidewaysScroll, seriousAxe, signIn, submit } from "./admin-helpers";
+import { expectNotice, hasSidewaysScroll, seriousAxe, signIn } from "./admin-helpers";
 import { readStore } from "./forms-helpers";
 import { imageSize, makePng } from "./image-fixtures";
 
@@ -28,8 +28,14 @@ async function openPerson(page: Page) {
   await expect(page.getByRole("heading", { level: 2, name: "Photo" })).toBeVisible();
 }
 
-async function save(page: Page) {
-  await submit(page, page.getByRole("button", { name: "Save changes" }));
+/**
+ * Tap Save changes and wait for the notice the reloaded page shows. A chosen
+ * photo is uploaded first through another server action, so waiting for the
+ * first server-action answer is not enough: the notice is the signal.
+ */
+async function save(page: Page, notice: string) {
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expectNotice(page, notice, { timeout: 15_000 });
 }
 
 test("AC1 + AC2 + AC3 + AC5 a wrong file is explained and not uploaded; a photo is made smaller and stays private without consent", async ({ page }) => {
@@ -49,8 +55,7 @@ test("AC1 + AC2 + AC3 + AC5 a wrong file is explained and not uploaded; a photo 
 
   // a real photo: shrunk to 800px on the long side, re-encoded, uploaded to private-media (AC3), kept private (AC5)
   await field.setInputFiles({ name: "portrait.png", mimeType: "image/png", buffer: makePng(1200, 1600, [[0, 65, 101], [242, 223, 116]]) });
-  await save(page);
-  await expectNotice(page, `Saved. ${PERSON_PHOTO_NOTES.bothOff}`);
+  await save(page, `Saved. ${PERSON_PHOTO_NOTES.bothOff}`);
   const [file] = files();
   expect(file.bucket_id).toBe("private-media");
   expect(file.name).toMatch(/^people\/[a-z0-9-]{8,64}\.(webp|jpg)$/);
@@ -70,8 +75,7 @@ test("AC4 + AC9 both switches on: the photo is public and the ExCom card shows i
   await openPerson(page);
   await page.getByRole("checkbox", { name: "Show this person on the website" }).check();
   await page.getByRole("checkbox", { name: "Show their photo" }).check();
-  await save(page);
-  await expectNotice(page, "Saved. The website follows these switches now.");
+  await save(page, "Saved. The website follows these switches now.");
   const [file] = files();
   expect(file.bucket_id).toBe("public-media");
   expect(person().photo_path).toBe(`public-media/${file.name}`);
@@ -89,8 +93,7 @@ test("AC6 Replace: only the new file is left and it is public", async ({ page })
   await openPerson(page);
   const old = files()[0].name;
   await page.getByLabel(/^Replace photo/).setInputFiles({ name: "second.png", mimeType: "image/png", buffer: makePng(900, 900, [[119, 36, 50]]) });
-  await save(page);
-  await expectNotice(page, "Saved");
+  await save(page, "Saved");
   const now = files();
   expect(now).toHaveLength(1);
   expect(now[0].name).not.toBe(old);
@@ -102,8 +105,7 @@ test("AC6 Replace: only the new file is left and it is public", async ({ page })
 test("AC5 unticking Show their photo moves the file back to private and the ExCom card loses it", async ({ page }) => {
   await openPerson(page);
   await page.getByRole("checkbox", { name: "Show their photo" }).uncheck();
-  await save(page);
-  await expectNotice(page, `Saved. ${PERSON_PHOTO_NOTES.photoOff}`);
+  await save(page, `Saved. ${PERSON_PHOTO_NOTES.photoOff}`);
   const [file] = files();
   expect(file.bucket_id).toBe("private-media");
   expect(person().photo_path).toBe(`private-media/${file.name}`);
@@ -118,8 +120,7 @@ test("AC5 unticking Show their photo moves the file back to private and the ExCo
 test("AC7 Remove: no photo and no file", async ({ page }) => {
   await openPerson(page);
   await page.getByRole("checkbox", { name: "Remove photo" }).check();
-  await save(page);
-  await expectNotice(page, "Saved. The website follows these switches now.");
+  await save(page, "Saved. The website follows these switches now.");
   expect(person().photo_path).toBeNull();
   expect(files()).toHaveLength(0);
   await expect(page.getByLabel(/^Add photo/)).toBeVisible();

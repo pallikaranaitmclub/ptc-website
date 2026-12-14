@@ -5,7 +5,7 @@ import { FakeAdminData } from "./fake-data";
 import { FAKE_ADMIN, FAKE_MEMBER } from "./fake-users";
 import { PERSON_PHOTO_NOTES, personPhotoNote } from "./media-forms";
 import { FieldProblem, MEDIA_MESSAGES, savePersonChoice } from "./media-flows";
-import { isAdminError, type Person, type PersonInput } from "./types";
+import { AdminError, isAdminError, type Person, type PersonInput } from "./types";
 
 /**
  * Person photo upload (spec "PTC person photo upload", AC3 to AC8) on the fake
@@ -229,6 +229,117 @@ describe("AC3 on the server: only a server-made name of a file that arrived in p
     expect((await t.data.getPerson(P1))?.photoPath).toBe(`public-media/${nameOf(1)}`);
     expect(t.inBucket("public-media", nameOf(1))).toBe(true);
     expect(t.inBucket("private-media", nameOf(2))).toBe(false);
+  });
+});
+
+describe("safety around the old file and other rows", () => {
+  const P2 = "5e000000-0000-4000-8000-000000000002";
+  const other = (extra: Partial<FakePersonRow> & { t360_name?: string | null }) => ({
+    id: P2,
+    full_name: "Invented Other Test",
+    bio: null,
+    photo_path: null,
+    phone: null,
+    email: null,
+    consent_profile: false,
+    consent_photo: false,
+    consent_phone: false,
+    consent_email: false,
+    kind: "member" as const,
+    ...extra,
+  });
+
+  it("consent off with a row save failure (duplicate T360 name) leaves the old file private", async () => {
+    const t = setup();
+    await t.upload(nameOf(1));
+    await savePersonChoice(t.data, P1, await t.input(BOTH), { newName: nameOf(1), remove: false });
+    t.store.state.people.push(other({ t360_name: "Invented Taken Test" }));
+    const off = { ...(await t.input({ profile: true, photo: false })), t360Name: "Invented Taken Test" };
+    const err = await savePersonChoice(t.data, P1, off, { newName: null, remove: false }).catch((e) => e);
+    expect(isAdminError(err) && err.code).toBe("duplicate");
+    expect(t.inBucket("public-media", nameOf(1))).toBe(false);
+    expect(t.inBucket("private-media", nameOf(1))).toBe(true);
+    expect(t.publicFile(nameOf(1))).toBeNull();
+  });
+
+  describe("a person whose photo_path points at a gallery file (not people/)", () => {
+    const GALLERY = "photos/105/a1b2c3d4-0009.webp";
+    const galleryFile = (bucket: "private-media" | "public-media") => ({
+      bucket_id: bucket,
+      name: GALLERY,
+      content_type: "image/webp",
+      size: WEBP.length,
+      data: Buffer.from(WEBP).toString("base64"),
+      cache_control: "max-age=300",
+      created_at: NOW.toISOString(),
+    });
+    const galleryWhere = (t: ReturnType<typeof setup>) => t.store.state.storage_objects.filter((o) => o.name === GALLERY).map((o) => o.bucket_id);
+
+    it("Replace and Remove unlink the row and leave the private gallery file alone", async () => {
+      const t = setup({ photo_path: `private-media/${GALLERY}` });
+      t.store.state.storage_objects.push(galleryFile("private-media"));
+      await t.upload(nameOf(1));
+      expect(await savePersonChoice(t.data, P1, await t.input(NONE), { newName: nameOf(1), remove: false })).toEqual({ id: P1, photo: "private" });
+      expect((await t.data.getPerson(P1))?.photoPath).toBe(`private-media/${nameOf(1)}`);
+      expect(galleryWhere(t)).toEqual(["private-media"]);
+
+      const u = setup({ photo_path: `private-media/${GALLERY}` });
+      u.store.state.storage_objects.push(galleryFile("private-media"));
+      expect(await savePersonChoice(u.data, P1, await u.input(NONE), { newName: null, remove: true })).toEqual({ id: P1, photo: "none" });
+      expect((await u.data.getPerson(P1))?.photoPath).toBeNull();
+      expect(galleryWhere(u)).toEqual(["private-media"]);
+    });
+
+    it("ticking both consents never moves a private gallery file into public-media", async () => {
+      const t = setup({ photo_path: `private-media/${GALLERY}` });
+      t.store.state.storage_objects.push(galleryFile("private-media"));
+      await savePersonChoice(t.data, P1, await t.input(BOTH), { newName: null, remove: false });
+      expect(galleryWhere(t)).toEqual(["private-media"]);
+      expect((await t.data.getPerson(P1))?.photoPath).toBe(`private-media/${GALLERY}`);
+    });
+
+    it("consent off, Replace or Remove never moves or deletes a public gallery file", async () => {
+      const t = setup({ photo_path: `public-media/${GALLERY}`, consent_profile: true, consent_photo: true });
+      t.store.state.storage_objects.push(galleryFile("public-media"));
+      await savePersonChoice(t.data, P1, await t.input({ profile: true, photo: false }), { newName: null, remove: false }).catch(() => null);
+      expect(galleryWhere(t)).toEqual(["public-media"]);
+      await savePersonChoice(t.data, P1, await t.input(BOTH), { newName: null, remove: true }).catch(() => null);
+      expect(galleryWhere(t)).toEqual(["public-media"]);
+      await t.upload(nameOf(1));
+      await savePersonChoice(t.data, P1, await t.input(BOTH), { newName: nameOf(1), remove: false }).catch(() => null);
+      expect(galleryWhere(t)).toEqual(["public-media"]);
+    });
+  });
+
+  it("a new photo name another person already uses is refused and that file is kept", async () => {
+    for (const bucket of ["private-media", "public-media"] as const) {
+      const t = setup();
+      await t.upload(nameOf(1));
+      if (bucket === "public-media") t.store.state.storage_objects.find((o) => o.name === nameOf(1))!.bucket_id = "public-media";
+      t.store.state.people.push(other({ photo_path: `${bucket}/${nameOf(1)}`, consent_profile: bucket === "public-media", consent_photo: bucket === "public-media" }));
+      const err = await savePersonChoice(t.data, P1, await t.input(BOTH), { newName: nameOf(1), remove: false }).catch((e) => e);
+      expect(err).toEqual(new FieldProblem("photo", MEDIA_MESSAGES.notUploaded));
+      expect((await t.data.getPerson(P1))?.photoPath).toBeNull();
+      expect(t.inBucket(bucket, nameOf(1))).toBe(true);
+    }
+  });
+
+  it("Replace: when the new file may not go public, the old photo stays as it was and the error is shown", async () => {
+    const t = setup();
+    await t.upload(nameOf(1));
+    await savePersonChoice(t.data, P1, await t.input(BOTH), { newName: nameOf(1), remove: false });
+    await t.upload(nameOf(2));
+    const move = t.data.moveFile.bind(t.data);
+    t.data.moveFile = async (name, from, to) => {
+      if (name === nameOf(2) && to === "public-media") throw new AdminError("storage_refused");
+      return move(name, from, to);
+    };
+    const err = await savePersonChoice(t.data, P1, await t.input(BOTH), { newName: nameOf(2), remove: false }).catch((e) => e);
+    expect(isAdminError(err) && err.code).toBe("storage_refused");
+    expect((await t.data.getPerson(P1))?.photoPath).toBe(`public-media/${nameOf(1)}`);
+    expect(t.inBucket("public-media", nameOf(1))).toBe(true);
+    expect(t.inBucket("private-media", nameOf(2))).toBe(false);
+    expect(await t.excomPhoto()).toBe(`public-media/${nameOf(1)}`);
   });
 });
 

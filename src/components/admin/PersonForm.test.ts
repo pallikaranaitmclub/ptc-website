@@ -2,10 +2,12 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { Person } from "@/lib/admin/types";
+import { FILE_MESSAGES } from "@/lib/media/files";
 
 vi.mock("@/lib/admin/auth", () => ({ getAdminContextForAction: async () => ({ state: "signed_out" }) }));
 
-import { PersonForm } from "./PersonForm";
+import { PersonForm, chosenPhoto, photoProblem } from "./PersonForm";
+import { FileField } from "./ui";
 
 /** AC1 (spec "PTC person photo upload"): the person screen has a Photo section with Add, or the current photo with Replace and Remove. */
 
@@ -61,5 +63,34 @@ describe("AC1: the Photo section on the person screen", () => {
     const html = renderToStaticMarkup(createElement(PersonForm, { person: person(null), action, photoUrl: null }));
     expect(text(html)).toContain("Show their photo");
     expect(text(html)).toContain("Show this person on the website");
+  });
+});
+
+describe("the photo field's checks and messages", () => {
+  it("the progress line is always in the page (a live region), empty while nothing is happening", () => {
+    const html = renderToStaticMarkup(createElement(PersonForm, { person: person(null), action, photoUrl: null }));
+    expect(html).toMatch(/<p role="status"[^>]*><\/p>/);
+  });
+
+  it("an empty (0-byte) chosen file is not skipped: it gets the empty-file message", async () => {
+    const fd = new FormData();
+    fd.set("photo_file", new File([], "empty.jpg", { type: "image/jpeg" }));
+    const file = chosenPhoto(fd.get("photo_file"));
+    expect(file).not.toBeNull();
+    expect(await photoProblem(file!)).toBe(FILE_MESSAGES.emptyFile);
+  });
+
+  it("no file chosen (the browser sends an unnamed empty file) means no photo change", () => {
+    const fd = new FormData();
+    fd.set("photo_file", new File([], ""));
+    expect(chosenPhoto(fd.get("photo_file"))).toBeNull();
+    expect(chosenPhoto(null)).toBeNull();
+    expect(chosenPhoto("text")).toBeNull();
+  });
+
+  it("FileField is shared from the admin ui blocks", () => {
+    const html = renderToStaticMarkup(createElement(FileField, { id: "x", name: "x_file", accept: "application/pdf", label: "File", hint: "Hint", error: "Bad" }));
+    expect(html).toContain('type="file"');
+    expect(html).toContain('aria-describedby="x-hint x-error"');
   });
 });
