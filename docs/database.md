@@ -211,7 +211,9 @@ Optional: `PGPASSWORD`, `PGDATABASE` (default `postgres`), `PTC_TEST_DB_PREFIX` 
 
 ## Phase 2: how it fits
 
-- Member login: `people.auth_user_id` already links a person to a Supabase Auth user. Add policies such as "a member may read and update their own consent flags" using `auth_user_id = (select auth.uid())`. No table changes.
+- Member login (slice 1 done, migration `20261214090000_member_profile.sql`): `people.auth_user_id` links a person to their Supabase Auth login. Members get no table rights and no new policies; two SECURITY DEFINER functions, executable by `authenticated` only, pick the row by `auth_user_id = auth.uid()`:
+  - `member_my_profile()`: the caller's own `id`, `full_name`, `bio`, `phone`, `email`, the four consent flags and `has_photo` (never the photo path, kind or login id). No rows when the login is not linked.
+  - `member_update_profile(p_bio, p_consent_profile, p_consent_photo, p_consent_phone, p_consent_email)`: sets only those five columns on the caller's own row. Bio trimmed, blank means none, at most 2000 characters (`PT400` `bio_too_long`); a null switch is `PT400` `invalid_input`; no linked row is `PT404` `no_linked_person`. The audit trigger records the member as actor. `guard_public_file` applies as for an admin: turning photo or profile consent off while the photo file is in `public-media` is `PT409` (and the `people_public_photo_needs_consent` check still holds), so ExCom moves the file first. Tests: `supabase/tests/18_member_profile_test.sql`.
 - Speeches: a new table `speeches(id, meeting_id references meetings, person_id references people, title, project, ...)` with the same admin policy and audit trigger, plus a read door that applies the person masking.
 - Posts: a new table `posts(id, title, body, published, published_at, author_person_id references people)` with the admin policy, audit trigger and a `public_posts()` door.
 - DCP goals: a new table `dcp_goals(id, term_label, goal_number, achieved_on, note)` keyed by the same `term_label` format as `officer_terms`.

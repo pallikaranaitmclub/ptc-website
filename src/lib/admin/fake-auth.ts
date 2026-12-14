@@ -4,7 +4,7 @@
  * an HMAC of it, so the proxy can check them without shared memory. Passwords
  * are the fixed ones in fake-users.ts; a reset changes them in memory only.
  */
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import { FAKE_USERS, type FakeUser } from "./fake-users";
 
 export const FAKE_SESSION_COOKIE = "ptc-fake-admin-session";
@@ -13,8 +13,8 @@ function sign(key: string, value: string): string {
   return createHmac("sha256", key).update(value).digest("hex");
 }
 
-/** How the fake session signed in, like the amr claim of a Supabase token. */
-export type FakeSignInMethod = "password" | "recovery";
+/** How the fake session signed in, like the amr claim of a Supabase token (otp: the member's emailed code). */
+export type FakeSignInMethod = "password" | "recovery" | "otp";
 export type FakeSession = { user: FakeUser; amr: { method: FakeSignInMethod; timestamp: number }[] };
 
 /** `<user id>.<method>.<unix seconds>.<hmac>`: the proxy can check it without shared memory. */
@@ -29,7 +29,7 @@ export function fakeSession(key: string, value: string | undefined): FakeSession
   const parts = value.split(".");
   if (parts.length !== 4) return null;
   const [id, method, ts, sig] = parts;
-  if ((method !== "password" && method !== "recovery") || !/^\d{1,12}$/.test(ts)) return null;
+  if ((method !== "password" && method !== "recovery" && method !== "otp") || !/^\d{1,12}$/.test(ts)) return null;
   const given = Buffer.from(sig);
   const expected = Buffer.from(sign(key, `session:${id}:${method}:${ts}`));
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
@@ -77,4 +77,38 @@ export function fakeSetPassword(userId: string, password: string): void {
 
 export function fakeUserByEmail(email: string): FakeUser | null {
   return FAKE_USERS.find((u) => u.email === email.trim().toLowerCase()) ?? null;
+}
+
+/**
+ * The member sign-in code of the fake (6 digits, like Supabase's email OTP):
+ * one live code per login, used once, valid for an hour (Supabase's default
+ * email OTP expiry). Kept in memory only.
+ */
+const OTP_CODES = Symbol.for("ptc.fakeAdmin.otpCodes");
+type OtpHolder = { [OTP_CODES]?: Map<string, { code: string; expiresAt: number }> };
+const FAKE_OTP_SECONDS = 3600;
+
+function otpCodes(): Map<string, { code: string; expiresAt: number }> {
+  const h = globalThis as OtpHolder;
+  h[OTP_CODES] ??= new Map();
+  return h[OTP_CODES];
+}
+
+export function fakeIssueOtp(userId: string, now: Date): string {
+  const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
+  otpCodes().set(userId, { code, expiresAt: now.getTime() + FAKE_OTP_SECONDS * 1000 });
+  return code;
+}
+
+/** The user the code belongs to, once; null for a wrong, used or expired code. */
+export function fakeVerifyOtp(email: string, code: string, now: Date): FakeUser | null {
+  const user = fakeUserByEmail(email);
+  if (!user) return null;
+  const live = otpCodes().get(user.id);
+  if (!live || live.expiresAt <= now.getTime()) return null;
+  const given = Buffer.from(code);
+  const expected = Buffer.from(live.code);
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
+  otpCodes().delete(user.id);
+  return user;
 }

@@ -42,7 +42,7 @@ always fail, so they are for this local setup and the browser tests only. They a
 database, on a Vercel production deploy, and when `NODE_ENV=production` without `PTC_E2E_ALLOW_FAKE_BACKEND=1`:
 the forms then show the "not working right now" message and the server log says `turnstile_test_key_refused`.
 `.env.example` leaves both keys blank on purpose. Each form's widget sends its own action (`visit`, `contact`,
-`rsvp`, `guestbook`; the admin forms `admin_login` and `admin_reset`) and the server checks it; set `SITE_HOSTNAME` to also check the hostname.
+`rsvp`, `guestbook`; the admin forms `admin_login` and `admin_reset`; the member login `member_login`) and the server checks it; set `SITE_HOSTNAME` to also check the hostname.
 
 ### Visitor IP and the rate limit
 
@@ -100,13 +100,59 @@ On the real Supabase project (dashboard), before anyone signs in:
    same page).
 
 Sessions live in cookies set by the server only (HttpOnly, SameSite=Lax, Secure in production; there is no browser
-Supabase client). A new password can be set only within 15 minutes of opening a reset link (the session's `amr` claim
-must say `recovery` or `otp`); a signed-in admin who wants a new password uses "Forgot password".
+Supabase client). The admin pages open only for a session signed in with the password (the session's `amr` claim must
+include `password`); a member email code or a reset link signs in the same login but gets "sign in with your admin
+password" on `/admin`. A new password can be set only within 15 minutes of opening a reset link: the `amr` claim must say
+`recovery` or `otp`, and `/admin/auth/confirm` must have set the `ptc-admin-recovery` cookie for that user (HttpOnly,
+SameSite=Lax, Secure in production, 15 minutes, signed with HMAC using `FORMS_GATE_SECRET`, the server-only secret every
+deploy already has for the public forms; without it nobody can set a password). After saving, the person is signed out
+and signs in with the new password. A signed-in admin who wants a new password uses "Forgot password".
 
 To try the admin pages locally, add `PTC_ADMIN_AUTH=fake` to the fake-backend settings above and sign in as
 `admin.test@example.com` with `test-admin-password` (a non-admin login, a second login and an invited login that never
 confirmed its email are in `src/lib/admin/fake-users.ts`). The fake sign-in checks the Turnstile token the way the
 public forms do (Cloudflare's test keys locally). It is refused wherever the fake backend is refused.
+
+## Member login
+
+Club members sign in at `/members/login` (link "Member login" in the footer) with a 6 digit code sent to their email, then
+change their own profile at `/members` ("My profile"): the text about them and the four switches (show my profile, photo,
+phone, email). Name, phone and email are shown read only; ExCom changes them in the admin. Saves go live at once, like an admin
+save. There is no sign-up and no password. The page reads and writes only through `member_my_profile()` and
+`member_update_profile()` (see `docs/database.md`, "Member login"); code in `src/lib/members/`, `src/app/members/`,
+`src/components/members/`. While a member's photo file is on the public site, the photo and profile switches cannot be turned off
+from My profile (same rule as for admins). A save that tries is saved again with those two switches as they were, so bio,
+phone and email changes still save, and the page says photo and profile could not be switched off and to ask ExCom to take
+the photo down.
+
+### Supabase setup for member login
+
+Uses the same Supabase Auth setup as the admin pages (above): sign-ups stay off, CAPTCHA protection with Turnstile stays on.
+In addition:
+
+1. Authentication, Emails, the "Magic Link" template must show the code: include `{{ .Token }}` (the 6 digit code), for example
+   "Your code for the club website is {{ .Token }}". Without it members get a link but no code, and the login page cannot use
+   a link. Keep the email OTP length at 6 digits (Authentication, Providers, Email).
+2. Create each member's login: Authentication, Users, Add user, with the member's email (tick "Auto Confirm User"; no password
+   needed). Never turn sign-ups on for this.
+3. Before go-live: Authentication, Attack Protection: CAPTCHA protection must stay on (Turnstile). The member login form
+   sends the Turnstile token (action `member_login`) to Supabase Auth with every code request.
+4. Before go-live: Authentication, Sign In / Providers, Email: set the email OTP expiry ("Email OTP Expiration") to 600
+   seconds (10 minutes).
+5. Link the login to the member's row in the SQL editor (a production write: needs Suresh's yes):
+
+```sql
+update public.people set auth_user_id = (select id from auth.users where email = 'their-address@example.com')
+ where id = 'THE_PERSON_ID';
+```
+
+An email with no login gets "This email isn't set up for member login. Ask ExCom." and no email is sent. A login with no linked
+row sees "Your login isn't linked to a member profile yet. Ask ExCom." An admin can also sign in here with their email; it is
+the same login, but a code sign-in does not open the admin pages (they need the admin password).
+
+To try it locally with the fake sign-in (`PTC_ADMIN_AUTH=fake`, above), use `member.profile@example.com` with a people row whose
+`auth_user_id` is that fake login (the browser tests' admin seed has one); the code is "sent" to the fake outbox
+(`PTC_FAKE_STORE_FILE`).
 
 ## Test it
 

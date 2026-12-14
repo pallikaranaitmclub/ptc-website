@@ -55,5 +55,8 @@ export async function setNewPasswordAction(_prev: AdminActionState, fd: FormData
   if (result === "same") return failed("That is your current password. Choose a new one.", { password: "Choose a password you have not used here before." });
   if (result === "weak") return failed("That password is too easy to guess. Choose a longer one.", { password: "Use a longer password with letters and numbers." });
   if (result !== "ok") return failed(ADMIN_MESSAGES.unavailable);
-  return done("Your new password is saved. You are signed in.");
+  // The reset-link session is not a password sign-in, so it does not open /admin:
+  // end it and sign in with the new password.
+  await signOut();
+  redirect("/admin/login?password_saved=1");
 }

@@ -1,0 +1,56 @@
+/**
+ * A member's own profile (people row linked by auth_user_id), as the
+ * database functions member_my_profile() and member_update_profile() give
+ * it (supabase/migrations/20261214090000_member_profile.sql). A member reads
+ * their name, phone and email on file but changes only the bio and the four
+ * consent switches.
+ */
+export type MemberProfile = {
+  id: string;
+  fullName: string;
+  bio: string | null;
+  phone: string | null;
+  email: string | null;
+  consentProfile: boolean;
+  consentPhoto: boolean;
+  consentPhone: boolean;
+  consentEmail: boolean;
+  /** A photo path is set (the path itself is never sent to the member). */
+  hasPhoto: boolean;
+};
+
+export type MemberProfileInput = {
+  bio: string | null;
+  consentProfile: boolean;
+  consentPhoto: boolean;
+  consentPhone: boolean;
+  consentEmail: boolean;
+};
+
+/** The bio limit of the people table (char_length(bio) <= 2000). */
+export const MEMBER_BIO_MAX = 2000;
+
+export interface MemberData {
+  /** The caller's own profile, or null when the login is not linked to a person. */
+  myProfile(): Promise<MemberProfile | null>;
+  updateMyProfile(input: MemberProfileInput): Promise<void>;
+}
+
+/**
+ * not_linked: PT404 no_linked_person. public_photo: photo or profile consent
+ * cannot go off while the photo file is in public-media (PT409, or the check
+ * people_public_photo_needs_consent). invalid: a check failed (PT400, 23514).
+ * signed_out: no valid session. unavailable: anything else.
+ */
+export type MemberErrorCode = "not_linked" | "public_photo" | "invalid" | "signed_out" | "unavailable";
+
+export class MemberError extends Error {
+  constructor(public readonly code: MemberErrorCode) {
+    super(code);
+    this.name = "MemberError";
+  }
+}
+
+export function isMemberError(e: unknown): e is MemberError {
+  return typeof e === "object" && e !== null && (e as { name?: unknown }).name === "MemberError" && typeof (e as { code?: unknown }).code === "string";
+}

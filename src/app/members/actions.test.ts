@@ -1,0 +1,225 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MEMBER_MESSAGES } from "@/lib/members/messages";
+import { MEMBER_LOGIN_IDLE } from "@/lib/members/login-state";
+import { MemberError } from "@/lib/members/types";
+import { IDLE } from "@/lib/admin/action-state";
+
+/** The member Server Actions: what they send and the plain words they show (A1 to A5). */
+
+const auth = vi.hoisted(() => ({
+  requestMemberCode: vi.fn<(email: string, token: string) => Promise<string>>(async () => "sent"),
+  verifyMemberCode: vi.fn<(email: string, code: string) => Promise<string>>(async () => "ok"),
+  getMemberContextForAction: vi.fn<() => Promise<unknown>>(),
+}));
+vi.mock("@/lib/members/auth", () => auth);
+const adminAuth = vi.hoisted(() => ({ signOut: vi.fn(async () => {}) }));
+vi.mock("@/lib/admin/auth", () => adminAuth);
+const refresh = vi.hoisted(() => ({ refreshPublic: vi.fn() }));
+vi.mock("@/lib/admin/revalidate", () => refresh);
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/navigation", () => ({
+  redirect: (url: string) => {
+    throw new Error(`redirect:${url}`);
+  },
+}));
+
+import { requestCodeAction, saveProfileAction, signOutMemberAction, verifyCodeAction } from "./actions";
+
+const form = (values: Record<string, string>) => {
+  const fd = new FormData();
+  for (const [k, v] of Object.entries(values)) fd.set(k, v);
+  return fd;
+};
+
+const PROFILE = {
+  id: "5e000000-0000-4000-8000-00000000000a",
+  fullName: "Nila Membertest",
+  bio: null,
+  phone: null,
+  email: null,
+  consentProfile: false,
+  consentPhoto: false,
+  consentPhone: false,
+  consentEmail: false,
+  hasPhoto: false,
+};
+
+function signedInMember() {
+  const data = { myProfile: vi.fn(async () => PROFILE), updateMyProfile: vi.fn(async () => {}) };
+  auth.getMemberContextForAction.mockResolvedValue({ state: "member", user: { id: "u", email: null }, profile: PROFILE, data });
+  return data;
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+describe("step 1: email (A1, A2)", () => {
+  it("passes the email and the widget's token, then shows the code step", async () => {
+    const r = await requestCodeAction(MEMBER_LOGIN_IDLE, form({ email: " nila.membertest@example.com ", "cf-turnstile-response": "tok" }));
+    expect(auth.requestMemberCode).toHaveBeenCalledWith("nila.membertest@example.com", "tok");
+    expect(r).toMatchObject({ step: "code", status: "ok", email: "nila.membertest@example.com", message: MEMBER_MESSAGES.codeSent });
+  });
+
+  it("a missing email is a field error and Auth is not called", async () => {
+    const r = await requestCodeAction(MEMBER_LOGIN_IDLE, form({ email: "not-an-email", "cf-turnstile-response": "tok" }));
+    expect(r).toMatchObject({ step: "email", status: "error", fieldErrors: { email: MEMBER_MESSAGES.enterEmail } });
+    expect(auth.requestMemberCode).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["captcha", MEMBER_MESSAGES.captcha],
+    ["unknown_email", "This email isn't set up for member login. Ask ExCom."],
+    ["too_many", MEMBER_MESSAGES.tooMany],
+    ["unavailable", MEMBER_MESSAGES.unavailable],
+  ])("%s -> a plain message, still on the email step", async (result, message) => {
+    auth.requestMemberCode.mockResolvedValueOnce(result);
+    const r = await requestCodeAction(MEMBER_LOGIN_IDLE, form({ email: "nobody@example.com", "cf-turnstile-response": "tok" }));
+    expect(r).toMatchObject({ step: "email", status: "error", message, email: "nobody@example.com" });
+  });
+});
+
+describe("step 2: the code (A3)", () => {
+  it("a right code signs in and goes to My profile", async () => {
+    await expect(verifyCodeAction(MEMBER_LOGIN_IDLE, form({ email: "nila.membertest@example.com", code: " 123 456 " }))).rejects.toThrow("redirect:/members");
+    expect(auth.verifyMemberCode).toHaveBeenCalledWith("nila.membertest@example.com", "123456");
+  });
+
+  it("anything but 6 digits is a field error and Auth is not called", async () => {
+    const r = await verifyCodeAction(MEMBER_LOGIN_IDLE, form({ email: "nila.membertest@example.com", code: "12a45" }));
+    expect(r).toMatchObject({ step: "code", status: "error", fieldErrors: { code: MEMBER_MESSAGES.enterCode } });
+    expect(auth.verifyMemberCode).not.toHaveBeenCalled();
+  });
+
+  it("a wrong or expired code says so and stays on the code step (a new code can be asked for there)", async () => {
+    auth.verifyMemberCode.mockResolvedValueOnce("invalid");
+    const r = await verifyCodeAction(MEMBER_LOGIN_IDLE, form({ email: "nila.membertest@example.com", code: "000000" }));
+    expect(r).toMatchObject({ step: "code", status: "error", message: MEMBER_MESSAGES.wrongCode, email: "nila.membertest@example.com" });
+  });
+
+  it("too many tries and failures are plain messages", async () => {
+    auth.verifyMemberCode.mockResolvedValueOnce("too_many");
+    expect(await verifyCodeAction(MEMBER_LOGIN_IDLE, form({ email: "a@example.com", code: "123456" }))).toMatchObject({ message: MEMBER_MESSAGES.tooMany });
+    auth.verifyMemberCode.mockResolvedValueOnce("unavailable");
+    expect(await verifyCodeAction(MEMBER_LOGIN_IDLE, form({ email: "a@example.com", code: "123456" }))).toMatchObject({ message: MEMBER_MESSAGES.unavailable });
+  });
+
+  it("without the email from step 1 it goes back to the email step", async () => {
+    const r = await verifyCodeAction(MEMBER_LOGIN_IDLE, form({ code: "123456" }));
+    expect(r).toMatchObject({ step: "email", status: "error" });
+    expect(auth.verifyMemberCode).not.toHaveBeenCalled();
+  });
+});
+
+describe("My profile save (A5)", () => {
+  const save = (values: Record<string, string>) => saveProfileAction(IDLE, form(values));
+
+  it("sends only the bio and the four switches, then refreshes the public pages like an admin save", async () => {
+    const data = signedInMember();
+    const r = await save({ bio: "  Hello from Nila  ", consent_profile: "on", consent_email: "on", full_name: "Hacked", phone: "1", kind: "alumni" });
+    expect(data.updateMyProfile).toHaveBeenCalledWith({ bio: "Hello from Nila", consentProfile: true, consentPhoto: false, consentPhone: false, consentEmail: true });
+    expect(refresh.refreshPublic).toHaveBeenCalledWith("content-people", "content-testimonials");
+    expect(r).toEqual({ status: "ok", message: MEMBER_MESSAGES.saved, fieldErrors: {} });
+  });
+
+  it("an empty bio is saved as none", async () => {
+    const data = signedInMember();
+    await save({ bio: "   " });
+    expect(data.updateMyProfile).toHaveBeenCalledWith(expect.objectContaining({ bio: null }));
+  });
+
+  it("a bio over 2000 characters is a field error and nothing is saved", async () => {
+    const data = signedInMember();
+    const r = await save({ bio: "x".repeat(2001) });
+    expect(r).toMatchObject({ status: "error", fieldErrors: { bio: MEMBER_MESSAGES.bioTooLong } });
+    expect(data.updateMyProfile).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["signed_out", MEMBER_MESSAGES.signedOut],
+    ["not_linked", "Your login isn't linked to a member profile yet. Ask ExCom."],
+    ["unavailable", MEMBER_MESSAGES.unavailable],
+    ["not_configured", MEMBER_MESSAGES.unavailable],
+  ])("%s -> a plain message and nothing saved", async (state, message) => {
+    auth.getMemberContextForAction.mockResolvedValueOnce({ state });
+    const r = await save({ bio: "x", consent_profile: "on" });
+    expect(r).toEqual({ status: "error", message, fieldErrors: {} });
+    expect(refresh.refreshPublic).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["not_linked", MEMBER_MESSAGES.notLinked],
+    ["invalid", MEMBER_MESSAGES.invalid],
+    ["signed_out", MEMBER_MESSAGES.signedOut],
+    ["unavailable", MEMBER_MESSAGES.unavailable],
+  ] as const)("a refused save (%s) shows a plain message and refreshes nothing", async (code, message) => {
+    const data = signedInMember();
+    data.updateMyProfile.mockRejectedValueOnce(new MemberError(code));
+    const r = await save({ bio: "x" });
+    expect(r).toEqual({ status: "error", message, fieldErrors: {} });
+    expect(refresh.refreshPublic).not.toHaveBeenCalled();
+  });
+});
+
+describe("My profile save when the photo is on the website (review fix 3)", () => {
+  const save = (values: Record<string, string>) => saveProfileAction(IDLE, form(values));
+  const ON_SITE = { ...PROFILE, consentProfile: true, consentPhoto: true, hasPhoto: true };
+
+  function memberWithPublicPhoto() {
+    const data = { myProfile: vi.fn(async () => ON_SITE), updateMyProfile: vi.fn(async () => {}) };
+    auth.getMemberContextForAction.mockResolvedValue({ state: "member", user: { id: "u", email: null }, profile: ON_SITE, data });
+    return data;
+  }
+
+  it("switching photo off is refused, so the save is tried once more with photo and profile as saved: bio, phone and email still save", async () => {
+    const data = memberWithPublicPhoto();
+    data.updateMyProfile.mockRejectedValueOnce(new MemberError("public_photo"));
+    const r = await save({ bio: "New bio", consent_profile: "on", consent_phone: "on" });
+    expect(data.updateMyProfile).toHaveBeenCalledTimes(2);
+    expect(data.updateMyProfile).toHaveBeenNthCalledWith(1, { bio: "New bio", consentProfile: true, consentPhoto: false, consentPhone: true, consentEmail: false });
+    expect(data.updateMyProfile).toHaveBeenNthCalledWith(2, { bio: "New bio", consentProfile: true, consentPhoto: true, consentPhone: true, consentEmail: false });
+    expect(r).toEqual({ status: "ok", message: MEMBER_MESSAGES.savedExceptPhoto, fieldErrors: {} });
+    expect(MEMBER_MESSAGES.savedExceptPhoto).toMatch(/Ask ExCom/);
+    expect(refresh.refreshPublic).toHaveBeenCalledWith("content-people", "content-testimonials");
+  });
+
+  it("switching phone off together with profile off: phone still saves, profile stays as saved", async () => {
+    const data = memberWithPublicPhoto();
+    data.updateMyProfile.mockRejectedValueOnce(new MemberError("public_photo"));
+    const r = await save({ bio: "", consent_photo: "on" });
+    expect(data.updateMyProfile).toHaveBeenNthCalledWith(2, { bio: null, consentProfile: true, consentPhoto: true, consentPhone: false, consentEmail: false });
+    expect(r.status).toBe("ok");
+  });
+
+  it("if the second try is refused too, nothing saved and the plain photo message shows", async () => {
+    const data = memberWithPublicPhoto();
+    data.updateMyProfile.mockRejectedValue(new MemberError("public_photo"));
+    const r = await save({ bio: "x" });
+    expect(data.updateMyProfile).toHaveBeenCalledTimes(2);
+    expect(r).toEqual({ status: "error", message: MEMBER_MESSAGES.publicPhoto, fieldErrors: {} });
+    expect(refresh.refreshPublic).not.toHaveBeenCalled();
+  });
+
+  it("no second try when photo and profile were not being changed", async () => {
+    const data = memberWithPublicPhoto();
+    data.updateMyProfile.mockRejectedValueOnce(new MemberError("public_photo"));
+    const r = await save({ bio: "x", consent_profile: "on", consent_photo: "on" });
+    expect(data.updateMyProfile).toHaveBeenCalledTimes(1);
+    expect(r).toEqual({ status: "error", message: MEMBER_MESSAGES.publicPhoto, fieldErrors: {} });
+  });
+
+  it("another error on the first try is not retried", async () => {
+    const data = memberWithPublicPhoto();
+    data.updateMyProfile.mockRejectedValueOnce(new MemberError("invalid"));
+    const r = await save({ bio: "x" });
+    expect(data.updateMyProfile).toHaveBeenCalledTimes(1);
+    expect(r).toEqual({ status: "error", message: MEMBER_MESSAGES.invalid, fieldErrors: {} });
+  });
+});
+
+describe("sign out", () => {
+  it("ends the session and goes to the member login page", async () => {
+    await expect(signOutMemberAction()).rejects.toThrow("redirect:/members/login?signed_out=1");
+    expect(adminAuth.signOut).toHaveBeenCalled();
+  });
+});
