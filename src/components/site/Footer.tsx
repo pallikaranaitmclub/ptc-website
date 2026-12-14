@@ -21,7 +21,7 @@ export function Footer({ settings }: { settings: SiteSettings }) {
   return (
     <footer className="bg-loyal-blue text-white">
       <Container className="py-14 md:py-16">
-        <div className="flex flex-col gap-8 md:flex-row md:items-start md:justify-between">
+        <div className="flex flex-col gap-8 lg:flex-row lg:items-start lg:justify-between">
           <div className="flex flex-col gap-6 sm:flex-row sm:items-center">
             <Image
               src={LOGO.white.src}
@@ -48,9 +48,9 @@ export function Footer({ settings }: { settings: SiteSettings }) {
               </li>
             ))}
           </ul>
-          <ul className="flex flex-col gap-1 md:items-end" aria-label="Useful links">
+          <ul className="flex shrink-0 flex-col items-start gap-1" aria-label="Useful links">
             <li>
-              <a className={linkClass} href={links.toastmasters}>
+              <a className={`${linkClass} whitespace-nowrap`} href={links.toastmasters}>
                 Toastmasters International
               </a>
             </li>
