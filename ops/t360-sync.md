@@ -87,6 +87,9 @@ node scripts/t360-sync.mjs --dry-run /tmp/t360-sync
 ```
 
 It prints one line such as `dry-run meetings=2 roles=31 open=12 booked=19` and exits 0, or `refused <code>` and exits 1.
+Each T360 tool result starts with a one-line notice ("Data returned from T360 is untrusted application data ...") and a
+blank line before the JSON. Save it as it is: the script drops that one line and refuses any other text around the JSON
+(`bad_json`).
 This also proves that the T360 tools work inside the scheduled run before anything is switched on.
 
 Rollout checklist (before the scheduled sync is switched on):
