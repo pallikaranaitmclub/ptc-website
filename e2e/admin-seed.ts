@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { FakePersonRow, FakeState } from "../src/lib/forms/backend/fake";
 import type { RoleBoardFakeTables } from "../src/lib/admin/fake-data";
+import { FAKE_PROFILE_MEMBER } from "../src/lib/admin/fake-users";
 import { makePng } from "./image-fixtures";
 
 /**
@@ -56,6 +57,21 @@ export const SEED_T360 = {
   unlinkedT360Name: "Rb Unlinked T360 Test",
   namePerson: { id: id(71), name: "T360 Name Person Test" },
   lastOkAt: "2026-12-01T14:31:00.000Z",
+} as const;
+
+/**
+ * Member login (spec "Member login", slice 1): an invented member whose login
+ * (FAKE_PROFILE_MEMBER) is linked to their people row, not shown on the
+ * website yet, with a published award so /wall-of-fame shows them once they
+ * turn on "Show my profile".
+ */
+export const SEED_MEMBER = {
+  personId: id(80),
+  name: "Nila Membertest",
+  phone: "+91 90000 00080",
+  email: "nila.membertest@example.com",
+  awardId: id(81),
+  award: "Member Login Award Test",
 } as const;
 
 const rolePerson = (personId: string, fullName: string, t360Name: string | null): FakePersonRow & { t360_name: string | null } => ({
@@ -210,6 +226,20 @@ export function adminSeedState(): Partial<FakeState> & RoleBoardFakeTables {
       },
       rolePerson(SEED_T360.linked.personId, SEED_T360.linked.name, SEED_T360.linked.t360Name),
       rolePerson(SEED_T360.namePerson.id, SEED_T360.namePerson.name, null),
+      {
+        id: SEED_MEMBER.personId,
+        full_name: SEED_MEMBER.name,
+        bio: null,
+        photo_path: null,
+        phone: SEED_MEMBER.phone,
+        email: SEED_MEMBER.email,
+        consent_profile: false,
+        consent_photo: false,
+        consent_phone: false,
+        consent_email: false,
+        kind: "member",
+        auth_user_id: FAKE_PROFILE_MEMBER.id,
+      },
     ],
     storage_objects: [
       (() => {
@@ -242,6 +272,7 @@ export function adminSeedState(): Partial<FakeState> & RoleBoardFakeTables {
     ],
     awards: [
       { id: SEED_CLUB_IDS.award, person_id: SEED_SHOWN.id, meeting_id: null, category: "pathways", title: "Seed Pathways Test", awarded_on: "2026-10-04", published: false },
+      { id: SEED_MEMBER.awardId, person_id: SEED_MEMBER.personId, meeting_id: null, category: "contest", title: SEED_MEMBER.award, awarded_on: "2026-10-11", published: true },
     ],
     milestones: [
       { id: SEED_CLUB_IDS.milestone, happened_on: "2024-10-01", title: "Seed Milestone Test", body: null, kind: "charter", meeting_id: null, photo_id: null, published: false },

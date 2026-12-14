@@ -113,6 +113,8 @@ export type FakePersonRow = {
   consent_phone: boolean;
   consent_email: boolean;
   kind?: "member" | "alumni" | "guest_of_honour";
+  /** The member's login (people.auth_user_id); missing means none. */
+  auth_user_id?: string | null;
 };
 
 export type FakeMeetingGuestRow = {

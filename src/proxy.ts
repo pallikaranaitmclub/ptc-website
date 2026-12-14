@@ -39,15 +39,27 @@ function tableTopicProxy(request: NextRequest): NextResponse {
   return NextResponse.next();
 }
 
+/** Member pages anyone may open while signed out. Everything else under /members needs a session. */
+const MEMBER_PUBLIC_PATHS = ["/members/login"];
+
+/** Where a signed-out visitor to this path goes, or null when the path is open to them. */
+function loginPathFor(pathname: string): string | null {
+  if (pathname === "/members" || pathname.startsWith("/members/")) {
+    return MEMBER_PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`)) ? null : "/members/login";
+  }
+  return isAdminPublicPath(pathname) ? null : "/admin/login";
+}
+
 /**
- * Runs before every /admin request (Next.js 16 calls this file proxy.ts:
+ * Runs before every /admin and /members request (Next.js 16 calls this file proxy.ts:
  * node_modules/next/dist/docs/01-app/01-getting-started/16-proxy.md).
  * 1. Refreshes the Supabase session cookie (auth.getClaims(), as in
  *    https://supabase.com/docs/guides/auth/server-side/nextjs).
- * 2. Sends a signed-out visitor to /admin/login.
- * 3. Marks every admin response noindex and never cached.
+ * 2. Sends a signed-out visitor to /admin/login, or /members/login for the member pages.
+ * 3. Marks every admin and member response noindex and never cached.
  * This is only the first check: every admin page and Server Action checks
- * the session and is_admin() again on the server.
+ * the session and is_admin() again on the server, and every member page and
+ * Server Action reads the member's own row again on the server.
  */
 export async function proxy(request: NextRequest) {
   if (request.nextUrl.pathname.startsWith("/meetings/") || request.nextUrl.pathname.startsWith("/gallery/")) return meetingProxy(request);
@@ -86,9 +98,10 @@ export async function proxy(request: NextRequest) {
     }
   }
 
-  if (!signedIn && !isAdminPublicPath(request.nextUrl.pathname)) {
+  const loginPath = signedIn ? null : loginPathFor(request.nextUrl.pathname);
+  if (loginPath) {
     const login = request.nextUrl.clone();
-    login.pathname = "/admin/login";
+    login.pathname = loginPath;
     login.search = "";
     const redirect = NextResponse.redirect(login);
     // keep any refreshed or cleared session cookies
@@ -105,5 +118,5 @@ function noStore(response: NextResponse): NextResponse {
 }
 
 export const config = {
-  matcher: ["/admin", "/admin/:path*", "/meetings/:number", "/gallery/:number", "/table-topics/:topic"],
+  matcher: ["/admin", "/admin/:path*", "/members", "/members/:path*", "/meetings/:number", "/gallery/:number", "/table-topics/:topic"],
 };

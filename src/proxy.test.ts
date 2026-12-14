@@ -137,3 +137,43 @@ describe("/table-topics/<n>: only the practice topics 1 to 50 exist", () => {
     expect(res.headers.get("X-Robots-Tag")).toBeNull();
   });
 });
+
+describe("A4 /members: signed out goes to the member login page", () => {
+  const noStoreAndNoindex = (res: Response) => {
+    expect(res.headers.get("Cache-Control")).toContain("no-store");
+    expect(res.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+  };
+
+  it.each(["/members", "/members/anything"])("%s without a session redirects to /members/login, not cached, not indexed", async (path) => {
+    const fetchMock = vi.fn(async () => new Response("not found", { status: 404 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const res = await proxy(new NextRequest(`http://localhost:3000${path}?x=1`));
+    expect(res.headers.get("location")).toBe("http://localhost:3000/members/login");
+    noStoreAndNoindex(res);
+  });
+
+  it("/members/login is open while signed out, and never cached or indexed", async () => {
+    const res = await proxy(new NextRequest("http://localhost:3000/members/login"));
+    expect(res.headers.get("location")).toBeNull();
+    noStoreAndNoindex(res);
+  });
+
+  it("/members with a session goes on and the session cookie is refreshed like on /admin", async () => {
+    const fetchMock = stubAuthServer();
+    const res = await proxy(new NextRequest("http://localhost:3000/members", { headers: { cookie: `${COOKIE}=${expiredSessionCookie()}` } }));
+    expect(fetchMock.mock.calls.some(([u]) => String(u).includes("grant_type=refresh_token"))).toBe(true);
+    expect(res.headers.get("location")).toBeNull();
+    expect(sessionSetCookies(res).length).toBeGreaterThan(0);
+    noStoreAndNoindex(res);
+  });
+
+  it("an admin path still sends a signed-out visitor to /admin/login", async () => {
+    const res = await proxy(new NextRequest("http://localhost:3000/admin/people"));
+    expect(res.headers.get("location")).toBe("http://localhost:3000/admin/login");
+  });
+
+  it("the matcher covers /members and everything under it", async () => {
+    const { config } = await import("./proxy");
+    expect(config.matcher).toEqual(expect.arrayContaining(["/members", "/members/:path*"]));
+  });
+});

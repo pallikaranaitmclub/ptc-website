@@ -18,3 +18,13 @@ test("unknown pages return a friendly 404", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1 })).toContainText(/can.t find that page/i);
   await expect(page.getByRole("link", { name: "Visit as a guest" }).first()).toHaveAttribute("href", "/visit");
 });
+
+// Member login spec A7: the footer links to the member login on every page.
+for (const path of ["/", "/visit", "/wall-of-fame", "/a-page-that-does-not-exist", "/members/login", "/admin/login"]) {
+  test(`footer on ${path} links to Member login`, async ({ page }) => {
+    await page.goto(path);
+    const link = page.getByRole("contentinfo").getByRole("link", { name: "Member login" });
+    await expect(link).toHaveCount(1);
+    await expect(link).toHaveAttribute("href", "/members/login");
+  });
+}

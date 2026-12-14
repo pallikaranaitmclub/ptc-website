@@ -42,7 +42,7 @@ always fail, so they are for this local setup and the browser tests only. They a
 database, on a Vercel production deploy, and when `NODE_ENV=production` without `PTC_E2E_ALLOW_FAKE_BACKEND=1`:
 the forms then show the "not working right now" message and the server log says `turnstile_test_key_refused`.
 `.env.example` leaves both keys blank on purpose. Each form's widget sends its own action (`visit`, `contact`,
-`rsvp`, `guestbook`; the admin forms `admin_login` and `admin_reset`) and the server checks it; set `SITE_HOSTNAME` to also check the hostname.
+`rsvp`, `guestbook`; the admin forms `admin_login` and `admin_reset`; the member login `member_login`) and the server checks it; set `SITE_HOSTNAME` to also check the hostname.
 
 ### Visitor IP and the rate limit
 
@@ -107,6 +107,41 @@ To try the admin pages locally, add `PTC_ADMIN_AUTH=fake` to the fake-backend se
 `admin.test@example.com` with `test-admin-password` (a non-admin login, a second login and an invited login that never
 confirmed its email are in `src/lib/admin/fake-users.ts`). The fake sign-in checks the Turnstile token the way the
 public forms do (Cloudflare's test keys locally). It is refused wherever the fake backend is refused.
+
+## Member login
+
+Club members sign in at `/members/login` (link "Member login" in the footer) with a 6 digit code sent to their email, then
+change their own profile at `/members` ("My profile"): the text about them and the four switches (show my profile, photo,
+phone, email). Name, phone and email are shown read only; ExCom changes them in the admin. Saves go live at once, like an admin
+save. There is no sign-up and no password. The page reads and writes only through `member_my_profile()` and
+`member_update_profile()` (see `docs/database.md`, "Member login"); code in `src/lib/members/`, `src/app/members/`,
+`src/components/members/`. While a member's photo file is on the public site, the photo and profile switches cannot be turned off
+from My profile (same rule as for admins); the page asks them to ask ExCom to take the photo down first.
+
+### Supabase setup for member login
+
+Uses the same Supabase Auth setup as the admin pages (above): sign-ups stay off, CAPTCHA protection with Turnstile stays on.
+In addition:
+
+1. Authentication, Emails, the "Magic Link" template must show the code: include `{{ .Token }}` (the 6 digit code), for example
+   "Your code for the club website is {{ .Token }}". Without it members get a link but no code, and the login page cannot use
+   a link. Keep the email OTP length at 6 digits (Authentication, Providers, Email).
+2. Create each member's login: Authentication, Users, Add user, with the member's email (tick "Auto Confirm User"; no password
+   needed). Never turn sign-ups on for this.
+3. Link the login to the member's row in the SQL editor (a production write: needs Suresh's yes):
+
+```sql
+update public.people set auth_user_id = (select id from auth.users where email = 'their-address@example.com')
+ where id = 'THE_PERSON_ID';
+```
+
+An email with no login gets "This email isn't set up for member login. Ask ExCom." and no email is sent. A login with no linked
+row sees "Your login isn't linked to a member profile yet. Ask ExCom." An admin can also sign in here with their email; it is
+the same session as the admin pages.
+
+To try it locally with the fake sign-in (`PTC_ADMIN_AUTH=fake`, above), use `member.profile@example.com` with a people row whose
+`auth_user_id` is that fake login (the browser tests' admin seed has one); the code is "sent" to the fake outbox
+(`PTC_FAKE_STORE_FILE`).
 
 ## Test it
 
