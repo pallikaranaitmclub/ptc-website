@@ -79,6 +79,11 @@ const CASES: { name: string; calls: Call[]; expected: Outcome[] }[] = [
     calls: [{ op: "file" }, save("photo", { consentPhoto: false }), save("photo", { consentProfile: false, consentPhoto: true }), save("photo", { consentPhoto: true, bio: "Kept" })],
     expected: ["ok", "error:public_photo", "error:public_photo", "ok"],
   },
+  {
+    name: "the retry My profile makes after a refusal (photo and profile as saved) still saves a phone switch and the bio",
+    calls: [{ op: "file" }, save("photo", { consentPhoto: false, consentPhone: true }), save("photo", { consentProfile: true, consentPhoto: true, consentPhone: true, bio: "Retry" }), read("photo")],
+    expected: ["ok", "error:public_photo", "ok", `ok:${JSON.stringify([PEOPLE[2].id, PEOPLE[2].full_name, "Retry", null, null, true, true, true, true, true])}`],
+  },
   { name: "photo consent cannot go off while the path names public-media (table check)", calls: [save("photo", { consentPhoto: false })], expected: ["error:public_photo"] },
 ];
 

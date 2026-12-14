@@ -148,7 +148,6 @@ describe("My profile save (A5)", () => {
   });
 
   it.each([
-    ["public_photo", MEMBER_MESSAGES.publicPhoto],
     ["not_linked", MEMBER_MESSAGES.notLinked],
     ["invalid", MEMBER_MESSAGES.invalid],
     ["signed_out", MEMBER_MESSAGES.signedOut],
@@ -159,6 +158,62 @@ describe("My profile save (A5)", () => {
     const r = await save({ bio: "x" });
     expect(r).toEqual({ status: "error", message, fieldErrors: {} });
     expect(refresh.refreshPublic).not.toHaveBeenCalled();
+  });
+});
+
+describe("My profile save when the photo is on the website (review fix 3)", () => {
+  const save = (values: Record<string, string>) => saveProfileAction(IDLE, form(values));
+  const ON_SITE = { ...PROFILE, consentProfile: true, consentPhoto: true, hasPhoto: true };
+
+  function memberWithPublicPhoto() {
+    const data = { myProfile: vi.fn(async () => ON_SITE), updateMyProfile: vi.fn(async () => {}) };
+    auth.getMemberContextForAction.mockResolvedValue({ state: "member", user: { id: "u", email: null }, profile: ON_SITE, data });
+    return data;
+  }
+
+  it("switching photo off is refused, so the save is tried once more with photo and profile as saved: bio, phone and email still save", async () => {
+    const data = memberWithPublicPhoto();
+    data.updateMyProfile.mockRejectedValueOnce(new MemberError("public_photo"));
+    const r = await save({ bio: "New bio", consent_profile: "on", consent_phone: "on" });
+    expect(data.updateMyProfile).toHaveBeenCalledTimes(2);
+    expect(data.updateMyProfile).toHaveBeenNthCalledWith(1, { bio: "New bio", consentProfile: true, consentPhoto: false, consentPhone: true, consentEmail: false });
+    expect(data.updateMyProfile).toHaveBeenNthCalledWith(2, { bio: "New bio", consentProfile: true, consentPhoto: true, consentPhone: true, consentEmail: false });
+    expect(r).toEqual({ status: "ok", message: MEMBER_MESSAGES.savedExceptPhoto, fieldErrors: {} });
+    expect(MEMBER_MESSAGES.savedExceptPhoto).toMatch(/Ask ExCom/);
+    expect(refresh.refreshPublic).toHaveBeenCalledWith("content-people", "content-testimonials");
+  });
+
+  it("switching phone off together with profile off: phone still saves, profile stays as saved", async () => {
+    const data = memberWithPublicPhoto();
+    data.updateMyProfile.mockRejectedValueOnce(new MemberError("public_photo"));
+    const r = await save({ bio: "", consent_photo: "on" });
+    expect(data.updateMyProfile).toHaveBeenNthCalledWith(2, { bio: null, consentProfile: true, consentPhoto: true, consentPhone: false, consentEmail: false });
+    expect(r.status).toBe("ok");
+  });
+
+  it("if the second try is refused too, nothing saved and the plain photo message shows", async () => {
+    const data = memberWithPublicPhoto();
+    data.updateMyProfile.mockRejectedValue(new MemberError("public_photo"));
+    const r = await save({ bio: "x" });
+    expect(data.updateMyProfile).toHaveBeenCalledTimes(2);
+    expect(r).toEqual({ status: "error", message: MEMBER_MESSAGES.publicPhoto, fieldErrors: {} });
+    expect(refresh.refreshPublic).not.toHaveBeenCalled();
+  });
+
+  it("no second try when photo and profile were not being changed", async () => {
+    const data = memberWithPublicPhoto();
+    data.updateMyProfile.mockRejectedValueOnce(new MemberError("public_photo"));
+    const r = await save({ bio: "x", consent_profile: "on", consent_photo: "on" });
+    expect(data.updateMyProfile).toHaveBeenCalledTimes(1);
+    expect(r).toEqual({ status: "error", message: MEMBER_MESSAGES.publicPhoto, fieldErrors: {} });
+  });
+
+  it("another error on the first try is not retried", async () => {
+    const data = memberWithPublicPhoto();
+    data.updateMyProfile.mockRejectedValueOnce(new MemberError("invalid"));
+    const r = await save({ bio: "x" });
+    expect(data.updateMyProfile).toHaveBeenCalledTimes(1);
+    expect(r).toEqual({ status: "error", message: MEMBER_MESSAGES.invalid, fieldErrors: {} });
   });
 });
 

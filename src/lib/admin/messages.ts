@@ -10,6 +10,8 @@ export const ADMIN_MESSAGES = {
   tooManyTries: "Too many tries. Please wait a few minutes and try again.",
   resetSent: "If that email has an account, we sent a link. Open it on this device to choose a new password.",
   signedOutDone: "You are signed out.",
+  passwordSaved: "Your new password is saved. Sign in with it now.",
+  needsPassword: "You are signed in without your admin password (for example with a member email code). The admin pages need your admin password: sign out, then sign in with your email and password.",
   checkForm: "Please fix the marked fields and try again.",
   captcha: "The spam check is not finished. Please wait a moment and press the button again.",
   linkExpired: "This link has expired. Ask for a new one.",

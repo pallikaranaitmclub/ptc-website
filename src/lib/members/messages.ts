@@ -17,6 +17,8 @@ export const MEMBER_MESSAGES = {
   saved: "Saved. Your changes are on the website now.",
   bioTooLong: `Keep your bio to ${MEMBER_BIO_MAX.toLocaleString("en-IN")} characters or fewer.`,
   checkForm: "Please fix the marked field and try again.",
+  savedExceptPhoto:
+    "Your bio, phone and email choices are saved. Your photo is on the website, so photo and profile could not be switched off. Ask ExCom to take the photo down, then switch them off here.",
   publicPhoto: "Your photo is on the website, so photo and profile can't be switched off here yet. Ask ExCom to take the photo down first, then try again.",
   invalid: "Something in the form was not accepted. Please check it and try again.",
 } as const;

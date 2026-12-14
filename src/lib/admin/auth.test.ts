@@ -18,6 +18,8 @@ type FakeClient = {
     resetPasswordForEmail: ReturnType<typeof vi.fn>;
     updateUser: ReturnType<typeof vi.fn>;
     signOut: ReturnType<typeof vi.fn>;
+    verifyOtp: ReturnType<typeof vi.fn>;
+    exchangeCodeForSession: ReturnType<typeof vi.fn>;
   };
   rpc: ReturnType<typeof vi.fn>;
 };
@@ -44,10 +46,21 @@ vi.mock("next/server", () => ({ connection: async () => {} }));
 const rt = vi.hoisted(() => ({ current: null as unknown }));
 vi.mock("@/lib/forms/runtime", () => ({ getFormsRuntime: () => rt.current }));
 
-import { getAdminContextForAction, recoverySessionState, requestPasswordReset, signIn, updatePassword } from "./auth";
-import { FAKE_SESSION_COOKIE } from "./fake-auth";
+import { confirmRecovery, getAdminContextForAction, recoverySessionState, requestPasswordReset, signIn, updatePassword } from "./auth";
+import { FAKE_SESSION_COOKIE, fakeRecoveryToken, fakeSessionValue } from "./fake-auth";
+import { RECOVERY_COOKIE, recoveryCookieValid, recoveryCookieValue } from "./recovery";
 
-function client(over: Partial<{ claims: Reply; isAdmin: Reply; signIn: Reply; reset: Reply; update: Reply }> = {}): FakeClient {
+const RECOVERY_KEY = "ptc-admin-recovery:test-gate-secret-not-real";
+const FAKE_KEY = "ptc-fake-admin-session:test-gate-secret-not-real";
+
+/** The signed cookie /admin/auth/confirm sets after a real reset link (review fix 2). */
+function withResetCookie(userId: string = FAKE_ADMIN.id) {
+  jar.set(RECOVERY_COOKIE, { value: recoveryCookieValue(RECOVERY_KEY, userId, Date.now()) });
+}
+
+function client(
+  over: Partial<{ claims: Reply; isAdmin: Reply; signIn: Reply; reset: Reply; update: Reply; verifyOtp: Reply; exchange: Reply }> = {},
+): FakeClient {
   const c: FakeClient = {
     auth: {
       getClaims: vi.fn(async () => over.claims ?? { data: null, error: null }),
@@ -55,6 +68,8 @@ function client(over: Partial<{ claims: Reply; isAdmin: Reply; signIn: Reply; re
       resetPasswordForEmail: vi.fn(async () => over.reset ?? { data: {}, error: null }),
       updateUser: vi.fn(async () => over.update ?? { data: {}, error: null }),
       signOut: vi.fn(async () => ({ error: null })),
+      verifyOtp: vi.fn(async () => over.verifyOtp ?? { data: { user: { id: FAKE_ADMIN.id } }, error: null }),
+      exchangeCodeForSession: vi.fn(async () => over.exchange ?? { data: { user: { id: FAKE_ADMIN.id } }, error: null }),
     },
     rpc: vi.fn(async () => over.isAdmin ?? { data: false, error: null }),
   };
@@ -73,6 +88,7 @@ function useSupabase() {
   vi.stubEnv("PTC_ADMIN_AUTH", "");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "test-anon-key-not-real");
+  vi.stubEnv("FORMS_GATE_SECRET", "test-gate-secret-not-real");
 }
 
 function useFake(verify: (token: string, ip: string | null, action: string) => Promise<boolean>) {
@@ -184,20 +200,25 @@ describe("fix 3: a new password needs a recent recovery session", () => {
   it("a recovery sign-in from a minute ago may set a new password", async () => {
     useSupabase();
     const c = client({ claims: claimsWith([{ method: "recovery", timestamp: nowSec() - 60 }]) });
+    withResetCookie();
     expect(await recoverySessionState()).toBe("ok");
     expect(await updatePassword("a-new-password-1")).toBe("ok");
     expect(c.auth.updateUser).toHaveBeenCalledWith({ password: "a-new-password-1" });
+    // the reset cookie is used up
+    expect(recoveryCookieValid(RECOVERY_KEY, jar.get(RECOVERY_COOKIE)?.value, FAKE_ADMIN.id, Date.now())).toBe(false);
   });
 
   it("an otp sign-in from a minute ago also counts (verifyOtp recovery links)", async () => {
     useSupabase();
     client({ claims: claimsWith([{ method: "otp", timestamp: nowSec() - 60 }]) });
+    withResetCookie();
     expect(await updatePassword("a-new-password-1")).toBe("ok");
   });
 
   it("a recovery sign-in older than 15 minutes is refused without calling updateUser", async () => {
     useSupabase();
     const c = client({ claims: claimsWith([{ method: "recovery", timestamp: nowSec() - 16 * 60 }]) });
+    withResetCookie();
     expect(await recoverySessionState()).toBe("expired");
     expect(await updatePassword("a-new-password-1")).toBe("expired");
     expect(c.auth.updateUser).not.toHaveBeenCalled();
@@ -224,21 +245,16 @@ describe("fix 3: a new password needs a recent recovery session", () => {
 
   it("the fake models amr: a reset link session may change the password, a password session may not", async () => {
     useFake(async () => true);
-    const { confirmRecovery } = await import("./auth");
-    const { fakeRecoveryToken } = await import("./fake-auth");
     await signIn(FAKE_ADMIN.email, FAKE_ADMIN.password, "token");
     expect(await recoverySessionState()).toBe("expired");
     expect(await updatePassword("a-new-password-1")).toBe("expired");
-    const key = `ptc-fake-admin-session:test-gate-secret-not-real`;
-    expect(await confirmRecovery({ tokenHash: fakeRecoveryToken(key, FAKE_ADMIN.id), type: "recovery", code: null })).toBe(true);
+    expect(await confirmRecovery({ tokenHash: fakeRecoveryToken(FAKE_KEY, FAKE_ADMIN.id), type: "recovery", code: null })).toBe(true);
     expect(await recoverySessionState()).toBe("ok");
     expect(await updatePassword("a-new-password-1")).toBe("ok");
   });
 
   it("the fake refuses a reset session older than 15 minutes", async () => {
     useFake(async () => true);
-    const { confirmRecovery } = await import("./auth");
-    const { fakeRecoveryToken } = await import("./fake-auth");
     vi.stubEnv("PTC_TEST_NOW", "2026-12-02T05:00:00Z");
     await confirmRecovery({ tokenHash: fakeRecoveryToken(`ptc-fake-admin-session:test-gate-secret-not-real`, FAKE_ADMIN.id), type: "recovery", code: null });
     vi.stubEnv("PTC_TEST_NOW", "2026-12-02T05:16:00Z");
@@ -264,7 +280,7 @@ describe("fix 5: readContext through getAdminContextForAction (the real one)", (
 
   it("an is_admin rpc error means unavailable, with no data object", async () => {
     useSupabase();
-    const c = client({ claims: claimsWith([]), isAdmin: { data: null, error: { code: "XX000", message: "boom" } } });
+    const c = client({ claims: claimsWith([{ method: "password", timestamp: nowSec() - 60 }]), isAdmin: { data: null, error: { code: "XX000", message: "boom" } } });
     const ctx = await getAdminContextForAction();
     expect(ctx).toEqual({ state: "unavailable" });
     expect("data" in ctx).toBe(false);
@@ -273,14 +289,14 @@ describe("fix 5: readContext through getAdminContextForAction (the real one)", (
 
   it("is_admin false means not an admin, with no data object", async () => {
     useSupabase();
-    client({ claims: claimsWith([], FAKE_MEMBER.id), isAdmin: { data: false, error: null } });
+    client({ claims: claimsWith([{ method: "password", timestamp: nowSec() - 60 }], FAKE_MEMBER.id), isAdmin: { data: false, error: null } });
     const ctx = await getAdminContextForAction();
     expect(ctx).toEqual({ state: "not_admin", user: { id: FAKE_MEMBER.id, email: "admin.test@example.com" } });
   });
 
   it("is_admin true means admin, with the data layer for that user", async () => {
     useSupabase();
-    client({ claims: claimsWith([]), isAdmin: { data: true, error: null } });
+    client({ claims: claimsWith([{ method: "password", timestamp: nowSec() - 60 }]), isAdmin: { data: true, error: null } });
     const ctx = await getAdminContextForAction();
     expect(ctx.state).toBe("admin");
     expect(ctx.state === "admin" && ctx.user).toEqual({ id: FAKE_ADMIN.id, email: "admin.test@example.com" });
@@ -289,7 +305,106 @@ describe("fix 5: readContext through getAdminContextForAction (the real one)", (
 
   it("is_admin answering anything but true is not admin", async () => {
     useSupabase();
-    client({ claims: claimsWith([]), isAdmin: { data: "true", error: null } });
+    client({ claims: claimsWith([{ method: "password", timestamp: nowSec() - 60 }]), isAdmin: { data: "true", error: null } });
     expect((await getAdminContextForAction()).state).toBe("not_admin");
+  });
+});
+
+describe("review fix 1: only a password sign-in opens the admin pages", () => {
+  const PASSWORD = [{ method: "password", timestamp: nowSec() - 60 }];
+  const MEMBER_CODE = [{ method: "otp", timestamp: nowSec() - 60 }];
+
+  it("an admin signed in with a member email code (amr otp) is not let in, and is_admin is never asked", async () => {
+    useSupabase();
+    const c = client({ claims: claimsWith(MEMBER_CODE), isAdmin: { data: true, error: null } });
+    const ctx = await getAdminContextForAction();
+    expect(ctx).toEqual({ state: "needs_password", user: { id: FAKE_ADMIN.id, email: "admin.test@example.com" } });
+    expect("data" in ctx).toBe(false);
+    expect(c.rpc).not.toHaveBeenCalled();
+  });
+
+  it("a reset-link session (amr recovery) is not let in either, and no amr at all is not", async () => {
+    useSupabase();
+    client({ claims: claimsWith([{ method: "recovery", timestamp: nowSec() - 60 }]), isAdmin: { data: true, error: null } });
+    expect((await getAdminContextForAction()).state).toBe("needs_password");
+    client({ claims: claimsWith(undefined), isAdmin: { data: true, error: null } });
+    expect((await getAdminContextForAction()).state).toBe("needs_password");
+  });
+
+  it("the same admin signed in with the password is an admin", async () => {
+    useSupabase();
+    client({ claims: claimsWith(PASSWORD), isAdmin: { data: true, error: null } });
+    expect((await getAdminContextForAction()).state).toBe("admin");
+  });
+
+  it("the fake: an otp session of an admin is needs_password, a password session is admin", async () => {
+    useFake(async () => true);
+    jar.set(FAKE_SESSION_COOKIE, { value: fakeSessionValue(FAKE_KEY, FAKE_ADMIN.id, "otp", new Date()) });
+    expect((await getAdminContextForAction()).state).toBe("needs_password");
+    jar.set(FAKE_SESSION_COOKIE, { value: fakeSessionValue(FAKE_KEY, FAKE_ADMIN.id, "recovery", new Date()) });
+    expect((await getAdminContextForAction()).state).toBe("needs_password");
+    jar.set(FAKE_SESSION_COOKIE, { value: fakeSessionValue(FAKE_KEY, FAKE_ADMIN.id, "password", new Date()) });
+    expect((await getAdminContextForAction()).state).toBe("admin");
+  });
+});
+
+describe("review fix 2: /admin/reset needs the signed cookie from a real reset link", () => {
+  it("a member email-code sign-in (amr otp, no reset cookie) may not set a password", async () => {
+    useSupabase();
+    const c = client({ claims: claimsWith([{ method: "otp", timestamp: nowSec() - 60 }], FAKE_MEMBER.id) });
+    expect(await recoverySessionState()).toBe("expired");
+    expect(await updatePassword("a-new-password-1")).toBe("expired");
+    expect(c.auth.updateUser).not.toHaveBeenCalled();
+  });
+
+  it("a reset cookie made for another user does not count", async () => {
+    useSupabase();
+    const c = client({ claims: claimsWith([{ method: "otp", timestamp: nowSec() - 60 }], FAKE_MEMBER.id) });
+    withResetCookie(FAKE_ADMIN.id);
+    expect(await updatePassword("a-new-password-1")).toBe("expired");
+    expect(c.auth.updateUser).not.toHaveBeenCalled();
+  });
+
+  it("a real reset link (token_hash) sets the cookie for that user, HttpOnly, SameSite Lax, 15 minutes; then the reset page works", async () => {
+    useSupabase();
+    const c = client({ claims: claimsWith([{ method: "otp", timestamp: nowSec() - 5 }]) });
+    expect(await confirmRecovery({ tokenHash: "hash-from-email", type: "recovery", code: null })).toBe(true);
+    expect(c.auth.verifyOtp).toHaveBeenCalledWith({ type: "recovery", token_hash: "hash-from-email" });
+    const set = jar.get(RECOVERY_COOKIE);
+    expect(recoveryCookieValid(RECOVERY_KEY, set?.value, FAKE_ADMIN.id, Date.now())).toBe(true);
+    expect(set?.options).toMatchObject({ httpOnly: true, sameSite: "lax", secure: false, maxAge: 900, path: "/admin" });
+    expect(await recoverySessionState()).toBe("ok");
+  });
+
+  it("the PKCE code link sets it too; Secure in production", async () => {
+    useSupabase();
+    vi.stubEnv("NODE_ENV", "production");
+    client();
+    expect(await confirmRecovery({ tokenHash: null, type: null, code: "pkce-code" })).toBe(true);
+    expect(jar.get(RECOVERY_COOKIE)?.options).toMatchObject({ secure: true, httpOnly: true });
+  });
+
+  it("a refused link sets no cookie", async () => {
+    useSupabase();
+    client({ verifyOtp: { data: { user: null }, error: { code: "otp_expired", status: 403 } } });
+    expect(await confirmRecovery({ tokenHash: "old", type: "recovery", code: null })).toBe(false);
+    expect(jar.has(RECOVERY_COOKIE)).toBe(false);
+  });
+
+  it("without FORMS_GATE_SECRET nobody may set a password (unavailable)", async () => {
+    useSupabase();
+    vi.stubEnv("FORMS_GATE_SECRET", "");
+    client({ claims: claimsWith([{ method: "recovery", timestamp: nowSec() - 60 }]) });
+    withResetCookie();
+    expect(await recoverySessionState()).toBe("unavailable");
+  });
+
+  it("the fake: a member code session may not set a password; a fake reset link may", async () => {
+    useFake(async () => true);
+    jar.set(FAKE_SESSION_COOKIE, { value: fakeSessionValue(FAKE_KEY, FAKE_ADMIN.id, "otp", new Date()) });
+    expect(await recoverySessionState()).toBe("expired");
+    expect(await updatePassword("a-new-password-1")).toBe("expired");
+    expect(await confirmRecovery({ tokenHash: fakeRecoveryToken(FAKE_KEY, FAKE_ADMIN.id), type: "recovery", code: null })).toBe(true);
+    expect(await recoverySessionState()).toBe("ok");
   });
 });
