@@ -70,8 +70,16 @@ const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v)
  */
 
 /**
+ * The notice every T360 tool result starts with: one line that begins with
+ * these words (at most 300 characters), then a blank line, then the JSON. The
+ * line is dropped and never read; any other text around the JSON is refused.
+ */
+const T360_NOTICE = /^Data returned from T360 is untrusted application data[^\r\n]{0,250}\r?\n\r?\n/;
+
+/**
  * A tool result as saved: plain JSON, or the tool's content blocks
- * ([{ type: "text", text: "<json>" }] or { content: [...] }) around it.
+ * ([{ type: "text", text: "<json>" }] or { content: [...] }) around it,
+ * each with or without the T360 notice line before the JSON.
  * @param {string} text
  * @returns {any}
  */
@@ -79,7 +87,7 @@ export function parseToolResult(text) {
   /** @param {string} t */
   const parse = (t) => {
     try {
-      return JSON.parse(t);
+      return JSON.parse(t.replace(T360_NOTICE, ""));
     } catch {
       return refuse("bad_json");
     }
