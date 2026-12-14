@@ -91,7 +91,7 @@ export type Person = {
   bio: string | null;
   phone: string | null;
   email: string | null;
-  /** Read only in this slice (photo upload comes with the gallery). */
+  /** "<bucket>/people/<file>"; changed only through savePersonChoice (media-flows.ts), which moves the file in the required order. */
   photoPath: string | null;
   consentProfile: boolean;
   consentPhoto: boolean;
@@ -101,8 +101,12 @@ export type Person = {
   t360Name: string | null;
 };
 
-/** t360Name left out (undefined) keeps the stored value, so callers that do not show the field never clear it. */
-export type PersonInput = Omit<Person, "id" | "photoPath" | "t360Name"> & { t360Name?: string | null };
+/**
+ * t360Name and photoPath left out (undefined) keep the stored value, so callers
+ * that do not show the field never clear it. photoPath is set only by the
+ * photo flow (savePersonChoice), which keeps the file in step with the row.
+ */
+export type PersonInput = Omit<Person, "id" | "photoPath" | "t360Name"> & { t360Name?: string | null; photoPath?: string | null };
 
 /** public.t360_meetings: a meeting as the sync copied it from T360. */
 export type T360Meeting = {

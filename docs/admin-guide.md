@@ -42,6 +42,7 @@ A short guide to the club website's admin pages. Screenshots will be added later
    **Show this person on the website**, **Show their photo**, **Show their phone number**, **Show their email**.
 3. Phone and email stay private unless their switch is on. Tap **Save changes**.
 4. **Name in T360** (optional): write the person's name as T360 shows it. At the next T360 update (every 3 hours from 8 AM to 8 PM) their role bookings are linked to them. Capital letters and extra spaces do not matter. Only admins see it. Their name shows on a meeting's role board only while **Show this person on the website** is on; otherwise the role says "Booked".
+5. **Photo** (on a saved person): tap **Add photo** (or **Replace photo**) and choose a JPG, PNG or WebP photo up to 10 MB. It is made smaller before upload. Tap **Save changes**. It shows on the website (ExCom, President's message, leader messages, testimonials) only while **Show this person on the website** and **Show their photo** are both on; otherwise only admins can see it. **Remove photo** deletes it when you save.
 
 ## Roles from T360
 Members book roles in T360. The website copies them five times a day (8 AM, 11 AM, 2 PM, 5 PM, 8 PM).

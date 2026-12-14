@@ -1,5 +1,5 @@
 import Image from "next/image";
-import { h2Class } from "@/components/club/styles";
+import { h2Class, portraitClass } from "@/components/club/styles";
 import { Section } from "@/components/ui/Section";
 import { mediaUrl } from "@/lib/content/media";
 import type { SiteSettings } from "@/lib/content/types";
@@ -45,7 +45,7 @@ export function PresidentMessage({
               height={80}
               unoptimized
               data-testid="president-photo"
-              className="size-20 shrink-0 rounded-full object-cover"
+              className={`size-20 ${portraitClass}`}
             />
           )}
           <div className="min-w-0">

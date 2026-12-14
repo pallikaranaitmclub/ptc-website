@@ -140,7 +140,25 @@ export function NewsletterForm({ issue }: { issue: AdminNewsletter | null }) {
   );
 }
 
-function FileField({ id, name, accept, label, hint, error, optional }: { id: string; name: string; accept: string; label: string; hint: string; error?: string; optional?: boolean }) {
+export function FileField({
+  id,
+  name,
+  accept,
+  label,
+  hint,
+  error,
+  optional,
+  onChange,
+}: {
+  id: string;
+  name: string;
+  accept: string;
+  label: string;
+  hint: string;
+  error?: string;
+  optional?: boolean;
+  onChange?: (event: FormEvent<HTMLInputElement>) => void;
+}) {
   return (
     <div>
       <label htmlFor={id} className="block font-semibold text-ink">
@@ -157,6 +175,7 @@ function FileField({ id, name, accept, label, hint, error, optional }: { id: str
         accept={accept}
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy(`${id}-hint`, error && `${id}-error`)}
+        onChange={onChange}
         className="mt-2 block w-full rounded-button border border-ink-soft bg-white p-3 text-small file:mr-3 file:min-h-10 file:rounded-button file:border-0 file:bg-loyal-blue file:px-4 file:font-semibold file:text-white"
       />
       <FieldError id={`${id}-error`}>{error}</FieldError>

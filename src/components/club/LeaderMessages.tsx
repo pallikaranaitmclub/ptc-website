@@ -1,5 +1,5 @@
 import Image from "next/image";
-import { cardClass, h2Class } from "@/components/club/styles";
+import { cardClass, h2Class, portraitClass } from "@/components/club/styles";
 import { Section } from "@/components/ui/Section";
 import { mediaUrl } from "@/lib/content/media";
 import type { LeaderMessage } from "@/lib/content/types";
@@ -25,7 +25,7 @@ export function LeaderMessages({ messages, id = "leaders-title", tone = "white" 
             <li key={`${m.name}-${i}`} className={`${cardClass} min-w-0`}>
               <div className="flex items-center gap-4">
                 {photo && (
-                  <Image src={photo} alt={`Photo of ${m.name}`} width={64} height={64} unoptimized className="size-16 shrink-0 rounded-full object-cover" />
+                  <Image src={photo} alt={`Photo of ${m.name}`} width={64} height={64} unoptimized className={`size-16 ${portraitClass}`} />
                 )}
                 <div className="min-w-0">
                   <h3 className="font-heading text-h3 font-semibold break-words text-loyal-blue">{m.name}</h3>
