@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { FormPanel, type FormFrame } from "@/components/forms/FormPanel";
@@ -9,6 +10,7 @@ import { buttonClasses, ButtonLink, ChatIcon } from "@/components/ui/Button";
 import { Container, Eyebrow, Section } from "@/components/ui/Section";
 import type { CelebrationPhase, Countdown as CountdownValue } from "@/lib/celebration/state";
 import { announcementLine } from "@/lib/celebration/wording";
+import type { NumberedPhoto } from "@/lib/content/gallery";
 import type { Celebration, Wish } from "@/lib/content/types";
 import { Countdown } from "./Countdown";
 import { CalendarIcon, ClockIcon, PersonIcon, PinIcon } from "./icons";
@@ -35,6 +37,8 @@ export type CelebrationViewData = {
   serverCountdown: CountdownValue;
   /** Latest approved wishes; null when they cannot be read. */
   wishes: Wish[] | null;
+  /** The meeting's public photos, numbered as the album viewer numbers them; empty until any are published. */
+  photos: NumberedPhoto[];
   /** The weekly schedule, only for the "Join us on a Sunday" invitation. */
   schedule: { weekday: string; startTime: string; endTime: string };
   contact: { name: string; phoneDigits: string };
@@ -346,6 +350,44 @@ function DuringSection({ data }: { data: CelebrationViewData }) {
   );
 }
 
+/** How many photos /100 shows; the album has them all. */
+const PHOTOS_ON_PAGE = 6;
+
+/** The day's photos: the first one large, a few more below it, each opening in the album viewer. */
+function CelebrationPhotos({ photos, album }: { photos: NumberedPhoto[]; album: string }) {
+  const shown = photos.slice(0, PHOTOS_ON_PAGE);
+  return (
+    <div className="mt-8">
+      <ul className="grid grid-cols-2 gap-4 md:grid-cols-3" aria-label="Photos from the 100th Milestone Meeting">
+        {shown.map((photo, i) => (
+          <li key={photo.id} className={i === 0 ? "col-span-2 md:col-span-3" : undefined}>
+            <figure>
+              <a
+                href={`${album}#photo-${photo.viewerIndex}`}
+                className={`relative block overflow-hidden rounded-card bg-fair-gray ${i === 0 ? "aspect-[16/9] md:aspect-[21/9]" : "aspect-[4/3]"}`}
+              >
+                <Image
+                  src={photo.src}
+                  alt={photo.alt}
+                  fill
+                  sizes={i === 0 ? "(min-width: 1280px) 1216px, 100vw" : "(min-width: 768px) 33vw, 50vw"}
+                  loading={i === 0 ? "eager" : "lazy"}
+                  className={photo.kind === "poster" ? "object-contain" : "object-cover"}
+                />
+                <span className="sr-only">, open larger</span>
+              </a>
+              {photo.caption && <figcaption className="mt-2 text-small font-semibold text-ink">{photo.caption}</figcaption>}
+            </figure>
+          </li>
+        ))}
+      </ul>
+      <Link href={album} className={`mt-6 inline-flex min-h-11 items-center ${linkClass}`}>
+        {photos.length > shown.length ? `See all ${photos.length} photos` : "Open the photo album"}
+      </Link>
+    </div>
+  );
+}
+
 function AfterSections({ data }: { data: CelebrationViewData }) {
   return (
     <>
@@ -353,15 +395,19 @@ function AfterSections({ data }: { data: CelebrationViewData }) {
         <h2 id="photos-title" className="text-h2 font-semibold text-loyal-blue md:text-h2-lg">
           Photos from the day
         </h2>
-        <figure
-          data-placeholder="photos"
-          className="mt-8 flex aspect-[16/9] items-end overflow-hidden rounded-card bg-loyal-blue md:aspect-[21/9]"
-        >
-          <figcaption className="m-4 flex flex-wrap items-center gap-2 rounded-button bg-white px-3 py-2 text-small font-semibold text-ink">
-            Photos from the celebration will be shared here.
-            <TbaBadge>Coming soon</TbaBadge>
-          </figcaption>
-        </figure>
+        {data.photos.length > 0 ? (
+          <CelebrationPhotos photos={data.photos} album={`/gallery/${data.celebration.meeting.number}`} />
+        ) : (
+          <figure
+            data-placeholder="photos"
+            className="mt-8 flex aspect-[16/9] items-end overflow-hidden rounded-card bg-loyal-blue md:aspect-[21/9]"
+          >
+            <figcaption className="m-4 flex flex-wrap items-center gap-2 rounded-button bg-white px-3 py-2 text-small font-semibold text-ink">
+              Photos from the celebration will be shared here.
+              <TbaBadge>Coming soon</TbaBadge>
+            </figcaption>
+          </figure>
+        )}
       </Section>
 
       <LeaderMessages messages={data.celebration.leaderMessages} tone="fair" />
