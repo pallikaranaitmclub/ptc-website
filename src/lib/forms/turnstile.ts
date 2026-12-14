@@ -13,10 +13,11 @@ export const SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/si
 
 /**
  * The action each form's widget sends (data-action), checked on the server.
- * admin_login and admin_reset are the admin sign-in and reset forms; with the
- * real database Supabase Auth checks their tokens (CAPTCHA protection).
+ * admin_login and admin_reset are the admin sign-in and reset forms, and
+ * member_login the member code request; with the real database Supabase Auth
+ * checks their tokens (CAPTCHA protection).
  */
-export type TurnstileAction = "visit" | "contact" | "rsvp" | "guestbook" | "admin_login" | "admin_reset";
+export type TurnstileAction = "visit" | "contact" | "rsvp" | "guestbook" | "admin_login" | "admin_reset" | "member_login";
 
 export type TurnstileVerifier = (token: string, ip: string | null, action: TurnstileAction) => Promise<boolean>;
 

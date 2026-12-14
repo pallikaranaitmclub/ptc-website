@@ -36,6 +36,15 @@ export default async function AdminPanelLayout({ children }: { children: React.R
                     </button>
                   </form>
                 </>
+              ) : ctx.state === "needs_password" ? (
+                <>
+                  <Notice tone="error">{ADMIN_MESSAGES.needsPassword}</Notice>
+                  <form action={signOutAction}>
+                    <button type="submit" className="min-h-12 font-semibold text-loyal-blue underline underline-offset-4 hover:no-underline">
+                      Sign out and sign in with your password
+                    </button>
+                  </form>
+                </>
               ) : (
                 <Notice tone="error">{ctx.state === "not_configured" ? ADMIN_MESSAGES.notConfigured : ADMIN_MESSAGES.unavailable}</Notice>
               )}

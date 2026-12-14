@@ -165,8 +165,10 @@ declare
     'submit_contact_message', 'mark_alert_status', 'public_meeting_roles', 't360_apply_snapshot'];
   -- anon only: the T360 sync calls it with the anon key and its own secret.
   anon_only constant text[] := array['t360_apply_snapshot'];
-  -- Callable by any logged-in user; each one checks is_admin() itself.
-  allow_admin constant text[] := array['is_admin', 'admin_add_by_email', 'admin_list_admins'];
+  -- Callable by any logged-in user; each admin one checks is_admin() itself,
+  -- each member one acts only on the caller's own people row.
+  allow_admin constant text[] := array['is_admin', 'admin_add_by_email', 'admin_list_admins',
+    'member_my_profile', 'member_update_profile'];
   allow_auth text[];
   got text[];
 begin

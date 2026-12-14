@@ -13,7 +13,9 @@ export const metadata: Metadata = { title: "Sign in" };
 export default async function LoginPage({ searchParams }: PageProps<"/admin/login">) {
   const ctx = await getAdminContext();
   if (ctx.state === "admin" || ctx.state === "not_admin") redirect("/admin");
-  const signedOut = one((await searchParams).signed_out) === "1";
+  const query = await searchParams;
+  const notice =
+    one(query.password_saved) === "1" ? ADMIN_MESSAGES.passwordSaved : one(query.signed_out) === "1" ? ADMIN_MESSAGES.signedOutDone : undefined;
   // Sign-in needs the Turnstile widget: Supabase Auth checks its token (CAPTCHA protection).
   const siteKey = adminTurnstileSiteKey(process.env);
   return (
@@ -24,7 +26,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/admin/logi
         {ctx.state === "not_configured" || !siteKey ? (
           <Notice tone="error">{ADMIN_MESSAGES.notConfigured}</Notice>
         ) : (
-          <LoginForm action={signInAction} siteKey={siteKey} notice={signedOut ? ADMIN_MESSAGES.signedOutDone : undefined} />
+          <LoginForm action={signInAction} siteKey={siteKey} notice={notice} />
         )}
       </div>
     </>

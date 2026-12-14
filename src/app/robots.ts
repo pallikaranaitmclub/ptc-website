@@ -3,8 +3,8 @@ import { siteUrl } from "@/lib/site";
 
 export default function robots(): MetadataRoute.Robots {
   return {
-    // The admin pages are for club admins only (they are also noindex).
-    rules: { userAgent: "*", allow: "/", disallow: "/admin" },
+    // The admin and member pages are for signed-in people only (they are also noindex).
+    rules: { userAgent: "*", allow: "/", disallow: ["/admin", "/members"] },
     sitemap: `${siteUrl()}/sitemap.xml`,
   };
 }

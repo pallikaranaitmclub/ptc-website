@@ -71,6 +71,11 @@ export function Footer({ settings }: { settings: SiteSettings }) {
                 Privacy
               </Link>
             </li>
+            <li>
+              <Link className={linkClass} href="/members/login">
+                Member login
+              </Link>
+            </li>
           </ul>
         </div>
         <div className="mt-10 space-y-4 border-t border-white/40 pt-8 text-small">

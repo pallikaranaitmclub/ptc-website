@@ -22,7 +22,7 @@ import {
   fakeSetPassword,
   fakeUserByEmail,
 } from "./fake-auth";
-import { isRecentRecovery } from "./recovery";
+import { hasPasswordSignIn, isRecentRecovery, RECOVERY_COOKIE, RECOVERY_MAX_AGE_SECONDS, recoveryCookieKey, recoveryCookieValid, recoveryCookieValue } from "./recovery";
 import { FakeAdminData } from "./fake-data";
 import { SupabaseAdminData } from "./supabase-data";
 import type { AdminData } from "./types";
@@ -32,7 +32,10 @@ import type { AdminData } from "./types";
  * (auth-config.ts). With Supabase the session lives in cookies managed by
  * @supabase/ssr (https://supabase.com/docs/guides/auth/server-side/nextjs);
  * identity comes from auth.getClaims(), which verifies the token, never from
- * getSession(). Admin rights come from public.is_admin() through RLS.
+ * getSession(). Admin rights come from public.is_admin() through RLS, and
+ * only for a session signed in with the password (recovery.ts,
+ * hasPasswordSignIn): a member's email code signs in the same login but never
+ * opens /admin.
  */
 
 export type SignedInUser = { id: string; email: string | null };
@@ -43,6 +46,8 @@ export type AdminContext =
   /** Could not check (database or network down). Shown as a plain "try again" message. */
   | { state: "unavailable" }
   | { state: "not_admin"; user: SignedInUser }
+  /** Signed in with a member email code or a reset link, not the admin password: is_admin() is not even asked. */
+  | { state: "needs_password"; user: SignedInUser }
   | { state: "admin"; user: SignedInUser; data: AdminData };
 
 function config(): AdminAuthConfig | null {
@@ -92,10 +97,12 @@ async function readContext(): Promise<AdminContext> {
   if (cfg.kind === "fake") {
     const store = fakeStore();
     if (!store) return { state: "not_configured" };
-    const user = fakeSessionUser(cfg.signingKey, (await cookies()).get(FAKE_SESSION_COOKIE)?.value);
-    if (!user) return { state: "signed_out" };
-    const data = new FakeAdminData(store, user.id, () => serverNow());
+    const session = fakeSession(cfg.signingKey, (await cookies()).get(FAKE_SESSION_COOKIE)?.value);
+    if (!session) return { state: "signed_out" };
+    const { user } = session;
     const signedIn = { id: user.id, email: user.email };
+    if (!hasPasswordSignIn(session)) return { state: "needs_password", user: signedIn };
+    const data = new FakeAdminData(store, user.id, () => serverNow());
     return (await data.isAdmin()) ? { state: "admin", user: signedIn, data } : { state: "not_admin", user: signedIn };
   }
 
@@ -105,8 +112,9 @@ async function readContext(): Promise<AdminContext> {
     const sub = claims?.claims?.sub;
     if (error || typeof sub !== "string") return { state: "signed_out" };
     const email = typeof claims?.claims?.email === "string" ? claims.claims.email : null;
-    const data = new SupabaseAdminData(supabase, sub);
     const user = { id: sub, email };
+    if (!hasPasswordSignIn(claims?.claims as { amr?: unknown } | undefined)) return { state: "needs_password", user };
+    const data = new SupabaseAdminData(supabase, sub);
     return (await data.isAdmin()) ? { state: "admin", user, data } : { state: "not_admin", user };
   } catch {
     formLog("error", "admin_check_failed", {});
@@ -242,45 +250,79 @@ export async function confirmRecovery(params: { tokenHash: string | null; type: 
       sameSite: "lax",
       path: "/",
     });
+    await setRecoveryCookie(user.id, serverNow().getTime());
     return true;
   }
   try {
     const supabase = await supabaseForRequest(cfg);
+    let userId: unknown = null;
     if (params.tokenHash && params.type === "recovery") {
-      const { error } = await supabase.auth.verifyOtp({ type: "recovery", token_hash: params.tokenHash });
-      return !error;
+      const { data, error } = await supabase.auth.verifyOtp({ type: "recovery", token_hash: params.tokenHash });
+      if (!error) userId = data?.user?.id;
+    } else if (params.code) {
+      const { data, error } = await supabase.auth.exchangeCodeForSession(params.code);
+      if (!error) userId = data?.user?.id;
     }
-    if (params.code) {
-      const { error } = await supabase.auth.exchangeCodeForSession(params.code);
-      return !error;
-    }
+    if (typeof userId !== "string") return false;
+    await setRecoveryCookie(userId, Date.now());
+    return true;
   } catch {
     formLog("warn", "admin_recovery_failed", {});
   }
   return false;
 }
 
+/** HttpOnly, SameSite Lax, Secure in production, only sent to /admin, gone after 15 minutes. */
+function recoveryCookieOptions(maxAge: number) {
+  return { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/admin", maxAge } as const;
+}
+
+/** After a reset link worked: the signed cookie that /admin/reset needs (recovery.ts). */
+async function setRecoveryCookie(userId: string, nowMs: number): Promise<void> {
+  const key = recoveryCookieKey(process.env);
+  if (!key) {
+    formLog("error", "admin_recovery_cookie_no_secret", {});
+    return;
+  }
+  (await cookies()).set(RECOVERY_COOKIE, recoveryCookieValue(key, userId, nowMs), recoveryCookieOptions(RECOVERY_MAX_AGE_SECONDS));
+}
+
+async function clearRecoveryCookie(): Promise<void> {
+  (await cookies()).set(RECOVERY_COOKIE, "", recoveryCookieOptions(0));
+}
+
+async function hasRecoveryCookie(key: string, userId: string, nowMs: number): Promise<boolean> {
+  return recoveryCookieValid(key, (await cookies()).get(RECOVERY_COOKIE)?.value, userId, nowMs);
+}
+
 export type RecoveryState = "ok" | "expired" | "signed_out" | "unavailable";
 
 /**
  * May this session choose a new password? Only a sign-in from a reset link
- * in the last 15 minutes may (recovery.ts). A normal signed-in session may
- * not: an admin who wants a new password uses "Forgot password".
+ * in the last 15 minutes may (recovery.ts): the amr says so, and the signed
+ * cookie /admin/auth/confirm set for this user is there. A member's email
+ * code gives the same amr "otp" but no cookie. A normal signed-in session may
+ * not either: an admin who wants a new password uses "Forgot password".
  */
 export async function recoverySessionState(): Promise<RecoveryState> {
   await connection(); // per request, never prerendered
   const cfg = config();
   if (!cfg) return "unavailable";
+  const key = recoveryCookieKey(process.env);
+  if (!key) return "unavailable";
   if (cfg.kind === "fake") {
     const session = fakeSession(cfg.signingKey, (await cookies()).get(FAKE_SESSION_COOKIE)?.value);
     if (!session) return "signed_out";
-    return isRecentRecovery(session, serverNow().getTime()) ? "ok" : "expired";
+    const now = serverNow().getTime();
+    return isRecentRecovery(session, now) && (await hasRecoveryCookie(key, session.user.id, now)) ? "ok" : "expired";
   }
   try {
     const supabase = await supabaseForRequest(cfg);
     const { data, error } = await supabase.auth.getClaims();
-    if (error || typeof data?.claims?.sub !== "string") return "signed_out";
-    return isRecentRecovery(data.claims as { amr?: unknown }, Date.now()) ? "ok" : "expired";
+    const sub = data?.claims?.sub;
+    if (error || typeof sub !== "string") return "signed_out";
+    const now = Date.now();
+    return isRecentRecovery(data?.claims as { amr?: unknown } | undefined, now) && (await hasRecoveryCookie(key, sub, now)) ? "ok" : "expired";
   } catch {
     return "unavailable";
   }
@@ -288,7 +330,12 @@ export async function recoverySessionState(): Promise<RecoveryState> {
 
 export type UpdatePasswordResult = "ok" | "signed_out" | "expired" | "weak" | "same" | "unavailable";
 
-/** Sets a new password for whoever opened a reset link in the last 15 minutes (also a non-admin: it is their own login). */
+/**
+ * Sets a new password for whoever opened a reset link in the last 15 minutes
+ * (also a non-admin: it is their own login), then uses up the reset cookie.
+ * The caller then signs the person out: the reset session is not a password
+ * sign-in, so it does not open /admin.
+ */
 export async function updatePassword(password: string): Promise<UpdatePasswordResult> {
   const cfg = config();
   if (!cfg) return "unavailable";
@@ -298,12 +345,16 @@ export async function updatePassword(password: string): Promise<UpdatePasswordRe
     const user = fakeSessionUser(cfg.signingKey, (await cookies()).get(FAKE_SESSION_COOKIE)?.value);
     if (!user) return "signed_out";
     fakeSetPassword(user.id, password);
+    await clearRecoveryCookie();
     return "ok";
   }
   try {
     const supabase = await supabaseForRequest(cfg);
     const { error } = await supabase.auth.updateUser({ password });
-    if (!error) return "ok";
+    if (!error) {
+      await clearRecoveryCookie();
+      return "ok";
+    }
     if (error.code === "same_password") return "same";
     if (error.code === "weak_password") return "weak";
     return "unavailable";

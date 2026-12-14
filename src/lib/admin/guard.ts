@@ -17,6 +17,8 @@ export async function adminGate(): Promise<AdminGate> {
       return { ok: true, user: ctx.user, data: ctx.data };
     case "not_admin":
       return { ok: false, message: ADMIN_MESSAGES.notAdmin };
+    case "needs_password":
+      return { ok: false, message: ADMIN_MESSAGES.needsPassword };
     case "signed_out":
       return { ok: false, message: ADMIN_MESSAGES.signedOut };
     case "not_configured":

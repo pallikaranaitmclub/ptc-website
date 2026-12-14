@@ -36,4 +36,12 @@ export const FAKE_UNCONFIRMED: FakeUser = {
   emailConfirmed: false,
 };
 
-export const FAKE_USERS: readonly FakeUser[] = [FAKE_ADMIN, FAKE_MEMBER, FAKE_HELPER, FAKE_UNCONFIRMED];
+/** A member whose login is linked to a people row (people.auth_user_id) in the test seeds: signs in at /members/login. */
+export const FAKE_PROFILE_MEMBER: FakeUser = {
+  id: "ad000000-0000-4000-8000-000000000005",
+  email: "member.profile@example.com",
+  password: "test-profile-password",
+  emailConfirmed: true,
+};
+
+export const FAKE_USERS: readonly FakeUser[] = [FAKE_ADMIN, FAKE_MEMBER, FAKE_HELPER, FAKE_UNCONFIRMED, FAKE_PROFILE_MEMBER];

@@ -3,7 +3,8 @@ import { FAKE_ADMIN, FAKE_HELPER, FAKE_MEMBER } from "../src/lib/admin/fake-user
 import { ADMIN_MESSAGES } from "../src/lib/admin/messages";
 import { ADMIN_URL, SEED_GUESTS, SEED_MESSAGE, SEED_WISHES } from "./admin-seed";
 import { signIn } from "./admin-helpers";
-import { readStore, waitForTurnstile } from "./forms-helpers";
+import { readStore, TEST_ENV, waitForTurnstile } from "./forms-helpers";
+import { FAKE_SESSION_COOKIE, fakeRecoveryToken, fakeSessionValue } from "../src/lib/admin/fake-auth";
 
 test.use({ baseURL: ADMIN_URL });
 
@@ -108,6 +109,8 @@ test.describe("A3 sign in, sign out and password reset", () => {
     await page.getByLabel("New password", { exact: true }).fill(fresh);
     await page.getByLabel("New password again").fill(fresh);
     await page.getByRole("button", { name: "Save my new password" }).click();
+    // the reset session is ended and the sign-in page says the password is saved
+    await page.waitForURL((url) => url.pathname === "/admin/login");
     await expect(page.getByRole("status")).toContainText("Your new password is saved");
     await context.clearCookies();
     await signIn(page, { email: FAKE_HELPER.email, password: fresh });
@@ -137,6 +140,41 @@ test.describe("A3 sign in, sign out and password reset", () => {
     await page.goto("/admin/auth/confirm?token_hash=forged.token&type=recovery");
     expect(new URL(page.url()).pathname).toBe("/admin/reset");
     await expect(page.getByRole("main").getByRole("alert")).toContainText("expired");
+  });
+});
+
+test.describe("A12 a member email-code session and the reset link (review fixes 1 and 2)", () => {
+  // The fake session cookie as the member login sets it (method otp); no Turnstile widget needed.
+  const FAKE_KEY = `ptc-fake-admin-session:${TEST_ENV.FORMS_GATE_SECRET}`;
+
+  test("an admin signed in with a member email code gets 'sign in with your admin password', not the admin pages, and cannot set a password", async ({ page, context }) => {
+    await context.addCookies([
+      { name: FAKE_SESSION_COOKIE, value: fakeSessionValue(FAKE_KEY, FAKE_ADMIN.id, "otp", new Date()), url: ADMIN_URL, httpOnly: true, sameSite: "Lax" },
+    ]);
+    for (const path of ["/admin", "/admin/guests"]) {
+      await page.goto(path);
+      await expect(page.getByRole("main").getByRole("alert")).toContainText(ADMIN_MESSAGES.needsPassword);
+      await expect(page.getByRole("navigation", { name: "Admin" })).toHaveCount(0);
+      const html = await page.content();
+      for (const s of SECRETS) expect(html, `${path} leaks "${s}"`).not.toContain(s);
+    }
+    await page.goto("/admin/reset");
+    await expect(page.getByRole("main").getByRole("alert")).toContainText(ADMIN_MESSAGES.linkExpired);
+    await expect(page.getByLabel("New password", { exact: true })).toHaveCount(0);
+  });
+
+  test("a real reset link opens the new password form; saving signs out and opens the sign-in page with a note", async ({ page }) => {
+    await page.goto(`/admin/auth/confirm?token_hash=${encodeURIComponent(fakeRecoveryToken(FAKE_KEY, FAKE_HELPER.id))}&type=recovery`);
+    expect(new URL(page.url()).pathname).toBe("/admin/reset");
+    const fresh = `new-pass-${Date.now()}`;
+    await page.getByLabel("New password", { exact: true }).fill(fresh);
+    await page.getByLabel("New password again").fill(fresh);
+    await page.getByRole("button", { name: "Save my new password" }).click();
+    await page.waitForURL((url) => url.pathname === "/admin/login");
+    await expect(page.getByRole("status")).toContainText(ADMIN_MESSAGES.passwordSaved);
+    // the reset cookie is used up: the reset page refuses now
+    await page.goto("/admin/reset");
+    await expect(page.getByRole("main").getByRole("alert")).toContainText(ADMIN_MESSAGES.linkExpired);
   });
 });
 

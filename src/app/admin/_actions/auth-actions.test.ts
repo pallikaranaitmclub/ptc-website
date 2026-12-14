@@ -62,3 +62,20 @@ describe("a new password needs a fresh reset link (fix 3)", () => {
     }
   });
 });
+
+describe("after a new password is saved (review fix 1)", () => {
+  it("signs the reset session out and opens the sign-in page with a note, so the password works there", async () => {
+    await expect(setNewPasswordAction(IDLE, form({ password: "a-new-password-1", password_again: "a-new-password-1" }))).rejects.toThrow(
+      "redirect:/admin/login?password_saved=1",
+    );
+    expect(auth.updatePassword).toHaveBeenCalledWith("a-new-password-1");
+    expect(auth.signOut).toHaveBeenCalled();
+  });
+
+  it("a refused password does not sign out", async () => {
+    auth.updatePassword.mockResolvedValueOnce("weak");
+    const r = await setNewPasswordAction(IDLE, form({ password: "a-new-password-1", password_again: "a-new-password-1" }));
+    expect(r.status).toBe("error");
+    expect(auth.signOut).not.toHaveBeenCalled();
+  });
+});
