@@ -93,7 +93,8 @@ declare
     'rsvps',               $q$insert into public.rsvps (meeting_id, full_name, phone, attendee_type, party_size, consent_at) values ('12000000-0000-4000-8000-000000000150', 'Admin Rsvp', '+91 00000 00021', 'member', 1, now()) returning id::text$q$,
     'contact_messages',    $q$insert into public.contact_messages (full_name, message, consent_at) values ('Admin Contact', 'Note', now()) returning id::text$q$,
     't360_meetings',       $q$insert into public.t360_meetings (t360_meeting_id, meeting_date) values ('e3600000-0000-4000-8000-0000000000a1', '2099-04-05') returning t360_meeting_id::text$q$,
-    'meeting_roles',       $q$insert into public.meeting_roles (t360_role_id, t360_meeting_id, role_name, status) values ('e3610000-0000-4000-8000-0000000000a1', 'e3600000-0000-4000-8000-000000000001', 'Timer', 'open') returning id::text$q$
+    'meeting_roles',       $q$insert into public.meeting_roles (t360_role_id, t360_meeting_id, role_name, status) values ('e3610000-0000-4000-8000-0000000000a1', 'e3600000-0000-4000-8000-000000000001', 'Timer', 'open') returning id::text$q$,
+    'meeting_role_slots',  $q$insert into public.meeting_role_slots (meeting_id, role_name) values ('12000000-0000-4000-8000-000000000150', 'Admin Slot') returning id::text$q$
   );
 begin
   for r in select c2.relname
@@ -162,13 +163,15 @@ declare
     'public_awards', 'public_photos', 'public_milestones', 'public_testimonials',
     'public_newsletters', 'public_faqs', 'public_guestbook', 'public_celebration',
     'submit_guest_registration', 'submit_rsvp', 'submit_guestbook_entry',
-    'submit_contact_message', 'mark_alert_status', 'public_meeting_roles', 't360_apply_snapshot'];
+    'submit_contact_message', 'mark_alert_status', 'public_meeting_roles', 't360_apply_snapshot',
+    'public_meeting_slots'];
   -- anon only: the T360 sync calls it with the anon key and its own secret.
   anon_only constant text[] := array['t360_apply_snapshot'];
   -- Callable by any logged-in user; each admin one checks is_admin() itself,
   -- each member one acts only on the caller's own people row.
   allow_admin constant text[] := array['is_admin', 'admin_add_by_email', 'admin_list_admins',
-    'member_my_profile', 'member_update_profile'];
+    'member_my_profile', 'member_update_profile',
+    'member_book_role', 'member_withdraw_role', 'member_update_role_details', 'member_my_roles'];
   allow_auth text[];
   got text[];
 begin
