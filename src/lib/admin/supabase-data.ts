@@ -2,7 +2,9 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { MEDIA_LIMITS } from "@/lib/media/files";
 import { joinPath } from "@/lib/media/paths";
+import { cleanRoleText } from "@/lib/roles/roles";
 import { agendaFromJson } from "./fake-data";
+import { holderColumns, newSlotNames } from "./role-slots";
 import {
   AdminError,
   type AdminAward,
@@ -39,6 +41,9 @@ import {
   type T360Meeting,
   type T360SyncSummary,
   type AdminMeetingRole,
+  type AdminRoleSlot,
+  type RoleBooking,
+  type SlotHolder,
   type Wish,
 } from "./types";
 
@@ -63,6 +68,8 @@ export function toAdminError(error: PgError): AdminError {
   if (code === "42501" || code === "PGRST301" || code === "PGRST302") return new AdminError("not_allowed");
   if (code === "23505" && /photos_one_published_poster/.test(message)) return new AdminError("duplicate", "poster");
   if (code === "23505" && /t360_name/.test(`${message} ${error?.details ?? ""}`)) return new AdminError("duplicate", "t360_name");
+  if (code === "23505" && /meeting_role_slots_name_key/.test(message)) return new AdminError("duplicate", "role_name");
+  if (code === "PT409" && message === "site_bookings_exist") return new AdminError("invalid", "site_bookings_exist");
   if (code === "23505") return new AdminError("duplicate", /number/.test(`${message} ${error?.details ?? ""}`) ? "number" : null);
   if (code === "23503") return new AdminError("not_found", "reference");
   if (code === "PT409") return new AdminError("public_file");
@@ -202,6 +209,47 @@ const T360_MEETING_COLUMNS = "t360_meeting_id, meeting_date, t360_number, start_
 const MEETING_ROLE_COLUMNS = "id, t360_role_id, t360_meeting_id, role_name, classification, status, t360_name, person_id, people(full_name)";
 
 const iso = (v: string) => new Date(Date.parse(v)).toISOString();
+
+const SLOT_COLUMNS =
+  "id, meeting_id, role_name, person_id, guest_name, speech_title, pathways_path, pathways_level, project, minutes_min, minutes_max, word, idiom, quote, theme, people(full_name)";
+type SlotRow = {
+  id: string;
+  meeting_id: string;
+  role_name: string;
+  person_id: string | null;
+  guest_name: string | null;
+  speech_title: string | null;
+  pathways_path: string | null;
+  pathways_level: number | null;
+  project: string | null;
+  minutes_min: number | null;
+  minutes_max: number | null;
+  word: string | null;
+  idiom: string | null;
+  quote: string | null;
+  theme: string | null;
+  people: { full_name: string } | null;
+};
+const toSlot = (r: SlotRow): AdminRoleSlot => ({
+  id: r.id,
+  meetingId: r.meeting_id,
+  roleName: r.role_name,
+  personId: r.person_id,
+  personName: r.people?.full_name ?? null,
+  guestName: r.guest_name,
+  details: {
+    speechTitle: r.speech_title,
+    pathwaysPath: r.pathways_path,
+    pathwaysLevel: r.pathways_level,
+    project: r.project,
+    minutesMin: r.minutes_min,
+    minutesMax: r.minutes_max,
+    word: r.word,
+    idiom: r.idiom,
+    quote: r.quote,
+    theme: r.theme,
+  },
+});
 
 const toWish = (w: WishRow): Wish => ({
   id: w.id,
@@ -668,6 +716,43 @@ export class SupabaseAdminData implements AdminData {
       personId: r.person_id,
       personName: r.people?.full_name ?? null,
     }));
+  }
+
+  async roleSlots(meetingId: string): Promise<{ roleBooking: RoleBooking; slots: AdminRoleSlot[] }> {
+    const [meeting, slots] = await Promise.all([
+      this.db.from("meetings").select("role_booking").eq("id", meetingId).maybeSingle(),
+      this.db.from("meeting_role_slots").select(SLOT_COLUMNS).eq("meeting_id", meetingId).order("created_at").order("role_name").limit(LIST_LIMIT),
+    ]);
+    const m = check(meeting) as { role_booking: RoleBooking } | null;
+    return { roleBooking: m?.role_booking ?? "t360", slots: (check(slots) as unknown as SlotRow[]).map(toSlot) };
+  }
+
+  async addRoleSlots(meetingId: string, names: string[]): Promise<void> {
+    const { slots } = await this.roleSlots(meetingId);
+    const todo = newSlotNames(slots.map((s) => s.roleName), names);
+    if (todo.length === 0) return;
+    check(await this.db.from("meeting_role_slots").insert(todo.map((role_name) => ({ meeting_id: meetingId, role_name }))));
+  }
+
+  async renameRoleSlot(id: string, name: string): Promise<void> {
+    const rows = check(await this.db.from("meeting_role_slots").update({ role_name: cleanRoleText(name) }).eq("id", id).select("id")) as { id: string }[];
+    if (rows.length === 0) throw new AdminError("not_found");
+  }
+
+  async removeRoleSlot(id: string): Promise<void> {
+    const rows = check(await this.db.from("meeting_role_slots").delete().eq("id", id).is("person_id", null).is("guest_name", null).select("id")) as { id: string }[];
+    if (rows.length === 0) throw new AdminError("invalid", "slot_booked");
+  }
+
+  async assignRoleSlot(id: string, holder: SlotHolder): Promise<void> {
+    const values = holderColumns(holder);
+    const rows = check(await this.db.from("meeting_role_slots").update(values).eq("id", id).select("id")) as { id: string }[];
+    if (rows.length === 0) throw new AdminError("not_found");
+  }
+
+  async setRoleBooking(meetingId: string, mode: RoleBooking): Promise<void> {
+    const rows = check(await this.db.from("meetings").update({ role_booking: mode }).eq("id", meetingId).select("id")) as { id: string }[];
+    if (rows.length === 0) throw new AdminError("not_found");
   }
 
   async t360SyncSummary(): Promise<T360SyncSummary> {

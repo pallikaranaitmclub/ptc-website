@@ -10,7 +10,7 @@ import type { PublicReader } from "@/lib/forms/reader";
 const reader = vi.hoisted(() => ({ current: null as PublicReader | null }));
 vi.mock("@/lib/forms/reader", () => ({ publicReader: () => reader.current }));
 
-import { getMeetingRoles, meetingRolesFromDoor } from "./roles";
+import { getMeetingRoles, getMeetingSlots, meetingRolesFromDoor, meetingSlotsFromDoor } from "./roles";
 
 const row = (over: Partial<MeetingRoleDoorRow> = {}): MeetingRoleDoorRow => ({
   role_name: "Timer",
@@ -91,5 +91,31 @@ describe("getMeetingRoles", () => {
   it("is empty when the door answers with nothing", async () => {
     reader.current = stubReader(null);
     expect(await getMeetingRoles(104)).toEqual([]);
+  });
+});
+
+describe("meetingSlotsFromDoor and getMeetingSlots (website booking)", () => {
+  const slot = { slot_id: "0f1e2d3c-4b5a-4968-8776-655443322110", role_name: "Timer", status: "booked", display_name: "Asha Example" };
+
+  it("keeps good rows, drops malformed ones, and never a name on an open slot", () => {
+    expect(
+      meetingSlotsFromDoor([
+        slot,
+        { ...slot, slot_id: "not-a-uuid" },
+        { ...slot, role_name: " " },
+        { ...slot, status: "held" },
+        { ...slot, status: "open", display_name: "Leak" },
+        null,
+      ]),
+    ).toEqual([slot, { ...slot, status: "open", display_name: null }]);
+  });
+
+  it("reads public_meeting_slots for that number, and is empty when the read fails", async () => {
+    const stub = { publicMeetingSlots: vi.fn(async () => [slot]) } as unknown as PublicReader;
+    reader.current = stub;
+    expect(await getMeetingSlots(106)).toEqual([slot]);
+    expect(stub.publicMeetingSlots).toHaveBeenCalledWith(106);
+    reader.current = { publicMeetingSlots: vi.fn(async () => Promise.reject(new Error("no such function"))) } as unknown as PublicReader;
+    expect(await getMeetingSlots(106)).toEqual([]);
   });
 });

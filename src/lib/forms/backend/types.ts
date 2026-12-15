@@ -234,6 +234,18 @@ export type MeetingRoleDoorRow = {
   last_synced_at: string | null;
 };
 
+/**
+ * One row of public_meeting_slots(p_number) (20261216090000_site_role_booking.sql):
+ * a slot of a published meeting booked on the website. display_name is the
+ * person's site name only with consent, "Guest" for a guest typed by ExCom.
+ */
+export type SlotDoorRow = {
+  slot_id: string;
+  role_name: string;
+  status: "open" | "booked";
+  display_name: string | null;
+};
+
 /** Every door the site calls: the form doors above plus the celebration and guestbook doors. */
 export interface DoorsBackend extends FormsBackend {
   /** Returns the new RSVP id. Throws DoorError, including PT400 rsvp_closed. */
@@ -257,6 +269,8 @@ export interface DoorsBackend extends FormsBackend {
   publicNewsletters(): Promise<NewsletterDoorRow[]>;
   /** The role board's rows for a published meeting; empty when the meeting or its T360 match is missing or not one to one. */
   publicMeetingRoles(number: number): Promise<MeetingRoleDoorRow[]>;
+  /** The slots of a published meeting booked on the website; empty for any other meeting. */
+  publicMeetingSlots(number: number): Promise<SlotDoorRow[]>;
 }
 
 /** PT403 gate, PT400 input, PT429 rate limit; UNKNOWN for anything else (network, PostgREST). */
