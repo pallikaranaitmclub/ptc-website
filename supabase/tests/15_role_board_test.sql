@@ -408,7 +408,7 @@ begin
   audit_before := (select count(*) from public.audit_log);
 
   res := tests.rb_call(tests.rb_secret(), tests.rb_snap());
-  perform tests.ok(res = '{"ok": true, "meetings": 2, "roles": 5, "deleted": 0, "linked": 2}'::jsonb,
+  perform tests.ok(res = '{"ok": true, "meetings": 2, "roles": 5, "deleted": 0, "linked": 2, "created": 1}'::jsonb,
                    'DB18 a valid snapshot is applied and counted', res::text);
   select * into run from public.t360_sync_runs order by id desc limit 1;
   perform tests.ok(run.outcome = 'ok' and run.meetings = 2 and run.roles = 5 and run.error_code is null,
@@ -442,7 +442,9 @@ begin
                                       where x.t360_meeting_id = 'e3600000-0000-4000-8000-000000000001')
                                  || (select to_jsonb(t)::text from public.t360_meetings t where t.t360_meeting_id = 'e3600000-0000-4000-8000-000000000001'),
                    'DB18 a meeting not in the snapshot and its roles are untouched');
-  perform tests.ok((select count(*) from public.audit_log) = audit_before + 7
+  -- 7 for T360 meetings and roles, 1 for site meeting #160 added by the sync
+  -- (#161 has no number in T360, so no site meeting; see 19_sync_creates_meetings_test.sql)
+  perform tests.ok((select count(*) from public.audit_log) = audit_before + 8
                and (select count(*) from public.audit_log where actor is null and action = 'insert'
                       and table_name in ('t360_meetings', 'meeting_roles')
                       and row_id in ('e3600000-0000-4000-8000-000000000011', 'e3600000-0000-4000-8000-000000000012')) = 2,
@@ -458,7 +460,7 @@ begin
   audit_before := (select count(*) from public.audit_log);
   upd := (select max(updated_at) from public.meeting_roles);
   res := tests.rb_call(tests.rb_secret(), tests.rb_snap());
-  perform tests.ok(res = '{"ok": true, "meetings": 2, "roles": 5, "deleted": 0, "linked": 2}'::jsonb,
+  perform tests.ok(res = '{"ok": true, "meetings": 2, "roles": 5, "deleted": 0, "linked": 2, "created": 0}'::jsonb,
                    'DB18 the same snapshot again is ok', res::text);
   perform tests.ok((select count(*) from public.audit_log) = audit_before,
                    'DB18 the same snapshot again writes no audit rows',
@@ -482,7 +484,7 @@ begin
   snap := tests.rb_role(snap, 0, 0, 'status', '"open"');
   audit_before := (select count(*) from public.audit_log);
   res := tests.rb_call(tests.rb_secret(), snap);
-  perform tests.ok(res = '{"ok": true, "meetings": 1, "roles": 2, "deleted": 1, "linked": 0}'::jsonb,
+  perform tests.ok(res = '{"ok": true, "meetings": 1, "roles": 2, "deleted": 1, "linked": 0, "created": 0}'::jsonb,
                    'DB18 a smaller snapshot is applied and counted', res::text);
   perform tests.ok(not exists (select 1 from public.meeting_roles where t360_role_id = 'e3610000-0000-4000-8000-000000000013'),
                    'DB18 a role gone from a meeting in the snapshot is deleted');
@@ -527,7 +529,7 @@ declare s text := tests.rb_state(); res jsonb; run record;
 begin
   res := tests.rb_call(tests.rb_secret(), '{"meetings":[]}');
   select * into run from public.t360_sync_runs order by id desc limit 1;
-  perform tests.ok(res = '{"ok": true, "meetings": 0, "roles": 0, "deleted": 0, "linked": 0}'::jsonb
+  perform tests.ok(res = '{"ok": true, "meetings": 0, "roles": 0, "deleted": 0, "linked": 0, "created": 0}'::jsonb
                and run.outcome = 'ok' and run.meetings = 0 and run.roles = 0,
                    'DB18 an empty meetings array is ok and logged', res::text);
   perform tests.ok(tests.rb_state() = s, 'DB18 an empty meetings array changes nothing');
@@ -550,8 +552,10 @@ end $$;
 
 -- ---------------------------------------------------------------------
 -- (f) The read door. State now: the base snapshot applied (M1 2099-03-08,
--- M2 2099-03-15). Site meetings are added below.
+-- M2 2099-03-15). Site meetings are added below. The sync added site
+-- meeting #160 by itself; it is removed so this section sets its own.
 -- ---------------------------------------------------------------------
+delete from public.meetings where number = 160;
 insert into public.meetings (id, number, title, starts_at, ends_at, status) values
   -- 16:00 India time on 8 Mar
   ('12000000-0000-4000-8000-000000000160', 160, 'Meeting 160', '2099-03-08 10:30+00', '2099-03-08 12:30+00', 'published'),

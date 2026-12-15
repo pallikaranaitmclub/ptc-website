@@ -15,6 +15,11 @@ How it works:
 3. No T360 text is ever pasted into SQL, a command line or a chat message. The script prints counts and short error
    codes only, never the secret or a name.
 
+New meetings: when T360 has an upcoming meeting (with a number and a start time) that the site does not have, the
+sync adds it as a published site meeting called "Meeting #N", with T360's date and times. It skips a meeting when the
+site already has that number, or any meeting (even a draft) on that India date. It never changes or deletes a site
+meeting, so admins can set the title, theme and chief guest afterwards and the sync leaves them alone.
+
 Admins see the last successful update on the **Meetings** screen, and a warning there and on the Dashboard when the
 latest scheduled run is more than an hour late with no successful run since. Calls with a wrong secret (outcome
 `unauthorized`) never count as a run there: see Troubleshooting.
@@ -103,7 +108,7 @@ Rollout checklist (before the scheduled sync is switched on):
 
 | Exit | Line | Meaning |
 | --- | --- | --- |
-| 0 | `ok meetings=N roles=N deleted=N linked=N` | Applied |
+| 0 | `ok meetings=N roles=N deleted=N linked=N created=N` | Applied. `created` is the number of site meetings the sync added |
 | 0 | `dry-run meetings=N roles=N open=N booked=N` | Dry run, nothing sent |
 | 1 | `refused <code>` | The snapshot broke a limit (checked before sending, nothing sent) or the door refused it (nothing changed) |
 | 1 | `failed <code>` | Settings missing (`missing_env`), no answer (`network`), an HTTP error (`http_500`), or an answer that is not the door's (`bad_response`) |
