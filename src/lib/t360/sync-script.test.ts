@@ -287,7 +287,7 @@ describe("main: dry run and posting to the write door", () => {
   });
 
   it("posts the snapshot to t360_apply_snapshot with the anon key and the secret, and prints the door's counts only", async () => {
-    const t = io(json(200, { ok: true, meetings: 2, roles: 6, deleted: 1, linked: 1 }));
+    const t = io(json(200, { ok: true, meetings: 2, roles: 6, deleted: 1, linked: 1, created: 1 }));
     expect(await main([goodFolder()], env, t.io)).toBe(0);
     expect(t.fetch).toHaveBeenCalledTimes(1);
     const [url, init] = t.fetch.mock.calls[0] as unknown as [string, RequestInit];
@@ -298,7 +298,7 @@ describe("main: dry run and posting to the write door", () => {
     expect(init.redirect).toBe("error");
     const body = JSON.parse(String(init.body));
     expect(body).toEqual({ p_secret: SECRET, p_snapshot: buildSnapshot(upcomingResult(), rolesFor) });
-    expect(t.out).toEqual(["ok meetings=2 roles=6 deleted=1 linked=1"]);
+    expect(t.out).toEqual(["ok meetings=2 roles=6 deleted=1 linked=1 created=1"]);
     expect(t.out.join("\n")).not.toContain(SECRET);
     expect(t.out.join("\n")).not.toContain("Invented");
   });

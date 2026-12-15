@@ -332,7 +332,7 @@ export async function main(argv, env, io = {}) {
     return 1;
   }
   if (isObject(body) && body.ok === true) {
-    log(`ok meetings=${count(body.meetings)} roles=${count(body.roles)} deleted=${count(body.deleted)} linked=${count(body.linked)}`);
+    log(`ok meetings=${count(body.meetings)} roles=${count(body.roles)} deleted=${count(body.deleted)} linked=${count(body.linked)} created=${count(body.created)}`);
     return 0;
   }
   const code = isObject(body) && typeof body.error === "string" && ERROR_CODE.test(body.error) ? body.error : "bad_response";
