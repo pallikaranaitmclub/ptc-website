@@ -10,7 +10,7 @@ Supabase Postgres. Migrations live in `supabase/migrations` (forward only, appli
 | people | members, alumni, guests of honour, with four consent flags (all off by default) and an optional `t360_name` (admin only) | admins; masked via read doors |
 | admin_users | who is an admin (`user_id` = Supabase Auth user) | admins |
 | officer_terms | ExCom roles per term, e.g. `2026-27`, with an optional `note` (up to 400 characters) | admins; `public_excom()` |
-| meetings | number, title, theme, times, draft/published, kind, agenda, recap | admins; read doors |
+| meetings | number, title, theme, times, draft/published, kind, agenda, recap, `role_booking` (`t360` or `site`) | admins; read doors |
 | meeting_guests | chief guests and leaders of a meeting, with an optional `message` (up to 1000 characters) | admins; `public_celebration()`, `public_meeting()` |
 | awards | meeting, contest and Pathways awards | admins; `public_awards()` |
 | photos | storage path, caption, alt text, consent_confirmed, published, kind (poster, group, winner or moment; default moment) | admins; `public_photos()`, the poster via `public_meetings()` and `public_meeting()` |
@@ -24,6 +24,7 @@ Supabase Postgres. Migrations live in `supabase/migrations` (forward only, appli
 | contact_messages | contact form messages | admins only; written by a door |
 | t360_meetings | T360 meetings copied by the sync: T360 id, India date, T360 number, start and end time, agenda link | admins; `public_meeting_roles()`; written by `t360_apply_snapshot` |
 | meeting_roles | roles of each T360 meeting: T360 role id, name, classification, open or booked, raw T360 name, linked person | admins; `public_meeting_roles()` (masked); written by `t360_apply_snapshot` |
+| meeting_role_slots | roles of a meeting booked on the website: name, the member or guest who has it, and the speech, Grammarian or Toastmaster details | admins; members through the `member_*` functions; `public_meeting_slots()` (masked) |
 | t360_sync_runs | one row per sync call: time, outcome (`ok`, `refused`, `unauthorized`), counts, error code; never names | admins read only; only `t360_apply_snapshot` writes; no audit trigger |
 | audit_log | who changed which row or storage file and which columns (never the values) | admins read; only triggers write |
 | private.form_rate_limits | form, ip_hash, time | nobody through the API |
@@ -81,6 +82,27 @@ The read door `public_meeting_roles(p_number)` returns `role_name`, `classificat
 
 To set the sync secret, follow "Setting the gate secret" below with the name `t360_sync` in place of `form_gate`. The raw secret lives only in the sync job's environment (`T360_SYNC_SECRET`).
 
+## Role booking on the website
+
+Migration `20261216090000_site_role_booking.sql` (role booking, slice 1). An admin switches one meeting at a time from T360 to booking on the website; members then book, withdraw and add details on the meeting's page.
+
+- `meetings.role_booking`: `t360` (default; every existing meeting) or `site`. Switching a meeting back to `t360` while any of its slots has a holder is refused with `PT409` `site_bookings_exist` (trigger `private.guard_role_booking_switch`).
+- `meeting_role_slots`: `meeting_id` (deleted with its meeting), `role_name` (1 to 80 characters, unique per meeting ignoring case and extra spaces, index `meeting_role_slots_name_key`), and at most one holder: `person_id` (set null if the person is deleted) or `guest_name` (1 to 100). Details: `speech_title`, `pathways_path`, `project`, `idiom`, `quote`, `theme` (up to 150 each), `word` (up to 50), `pathways_level` (1 to 5), `minutes_min` and `minutes_max` (1 to 60, min not above max). An open slot has no details, and a change of holder clears them (trigger `private.slot_holder_change`). No control characters and none of the hiding format characters in any text. RLS with `admin_all`; every change writes `audit_log`.
+- The kind of a slot comes from its name (`private.slot_kind`): Prepared Speaker, Ice Breaker, Educational Speaker and Keynote Speaker slots are `speech` (title, path, level, project, minutes), Grammarian is `grammarian` (word, idiom, quote), Toastmaster of the Day is `tmod` (theme), Table Topics Speaker slots are `table_topics`. Table Topics Speaker slots and every other role have no details.
+
+Member functions (SECURITY DEFINER, empty `search_path`, execute for `authenticated` only). Each finds the caller's person by `people.auth_user_id`; no login: `42501`; a login with no person: `PT404` `no_linked_person`. Only published `site` meetings count.
+
+| Function | Does | Errors |
+|---|---|---|
+| member_book_role(p_slot_id) | gives the open slot to the caller; booking your own slot again does nothing. Locks the meeting row, so two members booking at once cannot both win | `PT404` `slot_not_found`, `PT409` `meeting_started` (now ≥ `starts_at`), `PT409` `just_taken`, `PT409` `already_has_role` (the caller already has a role in the meeting; Table Topics Speaker slots only count among themselves, so one of those may be held besides one other role) |
+| member_withdraw_role(p_slot_id) | makes the caller's slot open again and clears its details | `PT404` `slot_not_found`, `PT403` `not_your_role`, `PT409` `meeting_started`, `PT409` `withdraw_closed` (within 24 hours of `starts_at`) |
+| member_update_role_details(p_slot_id, speech_title, pathways_path, pathways_level, project, minutes_min, minutes_max, word, idiom, quote, theme) | saves the details of the caller's own slot until the start; empty text is stored as null | `PT404`, `PT403` `not_your_role`, `PT409` `meeting_started`, `PT400` `invalid_input` with the field in `detail` (too long, control characters, level or minutes out of range, or a field that does not belong to the slot's kind: `detail` `speech`, `grammarian` or `theme`) |
+| member_my_roles() | the caller's slots in upcoming (not yet ended) published `site` meetings, soonest first, with their details | |
+
+Admins change slots directly through the table (RLS `admin_all`), so they can assign a person or a guest, clear or rename at any time, even after the start and past the one-role rule.
+
+The read door `public_meeting_slots(p_number)` returns `slot_id`, `role_name`, `status` (`open` or `booked`) and `display_name` for a published `site` meeting: the person's `full_name` only with `consent_profile`, `Guest` for a guest (never the guest's name), else null. `public_meeting_roles(p_number)` (replaced in place, same rights) now returns rows only for meetings with `role_booking` = `t360`, so a site meeting never shows T360's copy.
+
 ## Storage
 
 Buckets: `public-media` (anyone with the URL can fetch a file) and `private-media` (admins only). Only admins upload, move, delete or list files; every upload, move and delete in either bucket adds an `audit_log` row (`table_name` = `storage.objects`, `row_id` = `<bucket>/<file>`).
@@ -121,7 +143,9 @@ Visitors (role `anon`) have no rights on any table. Everything they see or send 
 | public_faqs() | anon, authenticated | published FAQs |
 | public_guestbook(p_limit, p_offset) | anon, authenticated | approved wishes, newest first, limit 1 to 100 |
 | public_celebration() | anon, authenticated | jsonb: next (or latest) published milestone meeting, agenda, public chief guests with their `message` |
-| public_meeting_roles(p_number) | anon, authenticated | the T360 roles of one published meeting, names masked by consent; see "Role board" |
+| public_meeting_roles(p_number) | anon, authenticated | the T360 roles of one published `t360` meeting, names masked by consent; see "Role board" |
+| public_meeting_slots(p_number) | anon, authenticated | the website roles of one published `site` meeting, names masked by consent, guests as `Guest`; see "Role booking on the website" |
+| member_book_role, member_withdraw_role, member_update_role_details, member_my_roles | authenticated (a linked member) | see "Role booking on the website" |
 | submit_guest_registration, submit_rsvp, submit_guestbook_entry, submit_contact_message | the Next.js server only (needs the gate secret) | new row id |
 | t360_apply_snapshot(p_secret, p_snapshot) | anon only (the T360 sync; needs the sync secret); not authenticated | jsonb `{"ok":...}`; see "Role board" |
 | mark_alert_status(gate, form, id, 'sent' or 'failed') | the Next.js server only | true if the row exists |
@@ -155,7 +179,7 @@ Admins cannot read `auth.users` through the API, so two functions in `public` re
 
 ## Consent masking
 
-A person appears in any read door only when `consent_profile` is on. Their photo path is returned only when `consent_photo` is on, phone only when `consent_phone` is on, email only when `consent_email` is on; otherwise the field is null. A photo needs `consent_confirmed` and `published`, whatever its kind. A meeting's `poster_path` and `poster_alt_text` (in `public_meetings()` and `public_meeting()`) are null unless its poster photo (`kind` = `poster`) has `consent_confirmed`, is published and its file is in `public-media`. A testimonial needs its own `consent`, `published` and a public person. Awards and chief guests show only public people; a chief guest's `message` and an officer's `note` show only with their public person. The guestbook returns only `approved` entries and never has phone or email. Settings appear only when `is_public` is on. Unpublished meetings, milestones, newsletters and FAQs never appear. A meeting role's `display_name` (in `public_meeting_roles()`) is the person's name only for a booked role linked to a public person; a T360 name (`people.t360_name`, `meeting_roles.t360_name`) is never returned.
+A person appears in any read door only when `consent_profile` is on. Their photo path is returned only when `consent_photo` is on, phone only when `consent_phone` is on, email only when `consent_email` is on; otherwise the field is null. A photo needs `consent_confirmed` and `published`, whatever its kind. A meeting's `poster_path` and `poster_alt_text` (in `public_meetings()` and `public_meeting()`) are null unless its poster photo (`kind` = `poster`) has `consent_confirmed`, is published and its file is in `public-media`. A testimonial needs its own `consent`, `published` and a public person. Awards and chief guests show only public people; a chief guest's `message` and an officer's `note` show only with their public person. The guestbook returns only `approved` entries and never has phone or email. Settings appear only when `is_public` is on. Unpublished meetings, milestones, newsletters and FAQs never appear. A meeting role's `display_name` (in `public_meeting_roles()`) is the person's name only for a booked role linked to a public person; a T360 name (`people.t360_name`, `meeting_roles.t360_name`) is never returned. A website role's `display_name` (in `public_meeting_slots()`) follows the same rule, and a guest's name is never returned.
 
 ## Setting the gate secret
 

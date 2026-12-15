@@ -51,6 +51,17 @@ Members book roles in T360. The website copies them five times a day (8 AM, 11 A
 4. A red warning "The T360 update is late" means the copy stopped. The website keeps showing the last copy. Tell the person who looks after the website.
 5. "N calls with a wrong secret in the last hour" alone is no cause for alarm: anyone with the website's public key can make such calls, and they change nothing. It matters only together with the red warning.
 
+## Roles booked on the website
+Members keep using T360 through December 2026. You can switch one meeting at a time to booking on the website; every other meeting stays on T360.
+1. Open **Meetings** and tap the meeting. Under **Roles booked on the website**, tap **Set up roles from the template**. It adds the 38 usual roles (Toastmaster of the Day, speakers, evaluators, Table Topics Speakers and so on). Tapping it again only adds roles that are missing.
+2. Fix the list: **Add a role** (for example "Evaluator 6"), or open **Change** on a role to rename it or remove it. Two roles in one meeting cannot have the same name. Only an open role can be removed; clear it first.
+3. Tap **Book on website**. From now on the meeting's page shows the roles with a **Book** button for signed-in members, and T360's copy of that meeting is no longer shown. The T360 update never changes these roles.
+4. Members book one role per meeting (they may also take one Table Topics Speaker slot). They can withdraw until 24 hours before the start; after that the page says "Ask the VPE". Nobody books or withdraws on the website after the start.
+5. You can always change a role, even late or after the start: open **Change**, pick a person under **Who has this role** and tap **Assign**, or pick "A guest", type the guest's name and tap **Assign**. The website shows a guest as "Guest", never the name. **Clear** makes the role open again. You may give a member a second role here; the one-role rule is only for members booking themselves.
+6. A member's name shows on the page only while **Show this person on the website** is on; otherwise the role says "Booked".
+7. To tell the club, use **Share open roles on WhatsApp** on the meeting's page. The website sends no emails.
+8. **Switch back to T360** works only when no role of the meeting is booked. If any is, clear them first (tell those members), then switch back.
+
 ## Change contact details
 1. Open **Settings**. Change the meeting day and time, the venue, the contact person and phone, or the **President's message** (it shows only with the President's name and their consent switch on; the photo comes from People: the President of the newest ExCom term, spelt the same as the name here, when **Show this person on the website** and **Show their photo** are on).
 2. Write phone numbers with the country code, for example +91 90000 00000.
