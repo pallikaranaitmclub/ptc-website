@@ -44,4 +44,12 @@ export const FAKE_PROFILE_MEMBER: FakeUser = {
   emailConfirmed: true,
 };
 
-export const FAKE_USERS: readonly FakeUser[] = [FAKE_ADMIN, FAKE_MEMBER, FAKE_HELPER, FAKE_UNCONFIRMED, FAKE_PROFILE_MEMBER];
+/** A second linked member for the role booking browser tests, so their sign-in codes never mix with FAKE_PROFILE_MEMBER's. */
+export const FAKE_BOOKING_MEMBER: FakeUser = {
+  id: "ad000000-0000-4000-8000-000000000006",
+  email: "booking.member@example.com",
+  password: "test-booking-password",
+  emailConfirmed: true,
+};
+
+export const FAKE_USERS: readonly FakeUser[] = [FAKE_ADMIN, FAKE_MEMBER, FAKE_HELPER, FAKE_UNCONFIRMED, FAKE_PROFILE_MEMBER, FAKE_BOOKING_MEMBER];

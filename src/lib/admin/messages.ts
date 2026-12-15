@@ -35,8 +35,11 @@ export function adminErrorMessage(error: unknown): string {
       if (error.detail === "number") return "Another meeting already has this number. Use a different number.";
       if (error.detail === "poster") return ONE_POSTER;
       if (error.detail === "t360_name") return T360_NAME_TAKEN;
+      if (error.detail === "role_name") return "This meeting already has a role with that name.";
       return "That is already saved.";
     case "invalid":
+      if (error.detail === "slot_booked") return "Only an open role can be removed. Clear it first.";
+      if (error.detail === "site_bookings_exist") return "Roles are booked on the website for this meeting. Clear those bookings first, then switch back to T360.";
       return "The database did not accept something in this form. Please check the values and try again.";
     case "last_admin":
       return "You cannot remove the last admin. Add another admin first.";

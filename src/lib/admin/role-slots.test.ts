@@ -138,3 +138,25 @@ describe("admin role slot errors from the database", () => {
     ]);
   });
 });
+
+describe("admin slot list", () => {
+  it("groups slots like the public board and says who holds each", async () => {
+    const { adminSlotGroups, slotHolderText } = await import("./role-slots");
+    const slot = (id: string, roleName: string, over: Partial<{ personId: string; personName: string; guestName: string }> = {}) => ({
+      id,
+      meetingId: M,
+      roleName,
+      personId: over.personId ?? null,
+      personName: over.personName ?? null,
+      guestName: over.guestName ?? null,
+      details: { speechTitle: null, pathwaysPath: null, pathwaysLevel: null, project: null, minutesMin: null, minutesMax: null, word: null, idiom: null, quote: null, theme: null },
+    });
+    const groups = adminSlotGroups([slot("a", "Table Topics Speaker 1"), slot("b", "Timer", { guestName: "Visitor Example" }), slot("c", "Toastmaster of the Day", { personId: P1, personName: "Slot Testperson" })]);
+    expect(groups.map((g) => [g.label, g.slots.map((s) => s.id)])).toEqual([
+      ["Key roles", ["c"]],
+      ["TAG and support", ["b"]],
+      ["Other roles", ["a"]],
+    ]);
+    expect(groups.flatMap((g) => g.slots.map(slotHolderText))).toEqual(["Booked: Slot Testperson", 'Guest: Visitor Example (the website shows "Guest")', "Open"]);
+  });
+});
