@@ -81,7 +81,7 @@ describe("admin role slots on the fake", () => {
     ]);
     await admin.assignRoleSlot(timer.id, null);
     expect((await doors.publicMeetingSlots(106)).find((s) => s.role_name === "Timer")?.status).toBe("open");
-    expect(await refusal(admin.assignRoleSlot(timer.id, { guestName: "Bad‮name" }))).toBe("invalid");
+    expect(await refusal(admin.assignRoleSlot(timer.id, { guestName: "Bad\u202ename" }))).toBe("invalid");
   });
 
   it("switches to website booking; back to T360 only without bookings", async () => {

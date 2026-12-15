@@ -91,7 +91,7 @@ export const DETAIL_FIELDS: Record<Exclude<SlotKind, null | "table_topics">, rea
 
 // The database refuses these in any detail: control characters and the
 // format characters that hide or reorder text.
-const BAD_CHARS = /[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]/;
+const BAD_CHARS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/;
 
 export type DetailsResult = { ok: true; details: RoleDetails } | { ok: false; fieldErrors: Record<string, string> };
 

@@ -110,7 +110,7 @@ select tests.throws($$insert into public.meeting_role_slots (meeting_id, role_na
                     'DB23 one slot name per meeting, ignoring case and spaces');
 select tests.throws($$update public.meeting_role_slots set person_id = tests.sb_person_a(), guest_name = 'Visitor Example' where id = tests.sb(2)$$, '23514',
                     'DB23 a slot is held by a person or a guest, not both');
-select tests.throws($$update public.meeting_role_slots set guest_name = E'Bad​name' where id = tests.sb(2)$$, '23514',
+select tests.throws($$update public.meeting_role_slots set guest_name = E'Bad\u200bname' where id = tests.sb(2)$$, '23514',
                     'DB23 a guest name with a format character is refused');
 select tests.throws($$update public.meeting_role_slots set speech_title = 'Open slot title' where id = tests.sb(2)$$, '23514',
                     'DB23 an open slot holds no details');
@@ -302,7 +302,7 @@ select tests.throws($$select public.member_update_role_details(tests.sb(1), 'T',
                     'PT400', 'DB23 zero minutes are refused', 'invalid_input');
 select tests.throws($$select public.member_update_role_details(tests.sb(1), repeat('x', 151), null, null, null, null, null, null, null, null, null)$$,
                     'PT400', 'DB23 a title over 150 characters is refused', 'invalid_input');
-select tests.throws($$select public.member_update_role_details(tests.sb(1), E'Bad‮title', null, null, null, null, null, null, null, null, null)$$,
+select tests.throws($$select public.member_update_role_details(tests.sb(1), E'Bad\u202etitle', null, null, null, null, null, null, null, null, null)$$,
                     'PT400', 'DB23 a format character is refused', 'invalid_input');
 select tests.throws($$select public.member_update_role_details(tests.sb(1), 'T', null, null, null, null, null, 'word', null, null, null)$$,
                     'PT400', 'DB23 a speaker cannot set the word of the day', 'invalid_input');

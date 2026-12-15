@@ -59,21 +59,21 @@ create table if not exists public.meeting_role_slots (
   meeting_id      uuid not null references public.meetings (id) on delete cascade,
   role_name       text not null
                   check (char_length(btrim(role_name)) between 1 and 80
-                         and role_name !~ '[\u0001-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]'),
+                         and role_name !~ '[\u0001-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]'),
   person_id       uuid references public.people (id) on delete set null,
   guest_name      text
                   check (char_length(btrim(guest_name)) between 1 and 100
-                         and guest_name !~ '[\u0001-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]'),
-  speech_title    text check (char_length(speech_title) <= 150 and speech_title !~ '[\u0001-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]'),
-  pathways_path   text check (char_length(pathways_path) <= 150 and pathways_path !~ '[\u0001-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]'),
+                         and guest_name !~ '[\u0001-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]'),
+  speech_title    text check (char_length(speech_title) <= 150 and speech_title !~ '[\u0001-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]'),
+  pathways_path   text check (char_length(pathways_path) <= 150 and pathways_path !~ '[\u0001-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]'),
   pathways_level  integer check (pathways_level between 1 and 5),
-  project         text check (char_length(project) <= 150 and project !~ '[\u0001-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]'),
+  project         text check (char_length(project) <= 150 and project !~ '[\u0001-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]'),
   minutes_min     integer check (minutes_min between 1 and 60),
   minutes_max     integer check (minutes_max between 1 and 60),
-  word            text check (char_length(word) <= 50 and word !~ '[\u0001-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]'),
-  idiom           text check (char_length(idiom) <= 150 and idiom !~ '[\u0001-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]'),
-  quote           text check (char_length(quote) <= 150 and quote !~ '[\u0001-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]'),
-  theme           text check (char_length(theme) <= 150 and theme !~ '[\u0001-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]'),
+  word            text check (char_length(word) <= 50 and word !~ '[\u0001-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]'),
+  idiom           text check (char_length(idiom) <= 150 and idiom !~ '[\u0001-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]'),
+  quote           text check (char_length(quote) <= 150 and quote !~ '[\u0001-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]'),
+  theme           text check (char_length(theme) <= 150 and theme !~ '[\u0001-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]'),
   created_at      timestamptz not null default now(),
   updated_at      timestamptz not null default now(),
   constraint meeting_role_slots_one_holder check (person_id is null or guest_name is null),
@@ -202,7 +202,7 @@ begin
     from public.meeting_role_slots s
     join public.meetings m on m.id = s.meeting_id
    where s.id = p_slot_id and m.status = 'published' and m.role_booking = 'site'
-     for update of m;
+     for no key update of m;
   if v_meeting.id is null then
     raise exception 'slot_not_found' using errcode = 'PT404';
   end if;
@@ -252,7 +252,7 @@ begin
     from public.meeting_role_slots s
     join public.meetings m on m.id = s.meeting_id
    where s.id = p_slot_id and m.status = 'published' and m.role_booking = 'site'
-     for update of m;
+     for no key update of m;
   if v_row.id is null then
     raise exception 'slot_not_found' using errcode = 'PT404';
   end if;
@@ -283,7 +283,7 @@ as $$
 declare
   v text := nullif(pg_catalog.btrim(pg_catalog.regexp_replace(p_value, '[ \t\r\n]+', ' ', 'g')), '');
 begin
-  if v ~ '[\u0001-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]' or pg_catalog.char_length(v) > p_max then
+  if v ~ '[\u0001-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]' or pg_catalog.char_length(v) > p_max then
     raise exception 'invalid_input' using errcode = 'PT400', detail = p_field;
   end if;
   return v;

@@ -62,7 +62,7 @@ describe("validateRoleDetails", () => {
   });
 
   it("refuses long text, control characters, a bad level and minutes out of order", () => {
-    const r = validateRoleDetails("speech", { speech_title: "x".repeat(ROLE_DETAIL_LIMITS.text + 1), pathways_path: "Bad‮path", pathways_level: "6", minutes_min: "8", minutes_max: "6" });
+    const r = validateRoleDetails("speech", { speech_title: "x".repeat(ROLE_DETAIL_LIMITS.text + 1), pathways_path: "Bad\u202epath", pathways_level: "6", minutes_min: "8", minutes_max: "6" });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(Object.keys(r.fieldErrors).sort()).toEqual(["minutes_max", "pathways_level", "pathways_path", "speech_title"]);
     const g = validateRoleDetails("grammarian", { word: "w".repeat(51), idiom: "Break the ice", quote: "" });
