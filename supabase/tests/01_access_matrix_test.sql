@@ -164,7 +164,7 @@ declare
     'public_newsletters', 'public_faqs', 'public_guestbook', 'public_celebration',
     'submit_guest_registration', 'submit_rsvp', 'submit_guestbook_entry',
     'submit_contact_message', 'mark_alert_status', 'public_meeting_roles', 't360_apply_snapshot',
-    'public_meeting_slots'];
+    'public_meeting_slots', 'public_meeting_agenda'];
   -- anon only: the T360 sync calls it with the anon key and its own secret.
   anon_only constant text[] := array['t360_apply_snapshot'];
   -- Callable by any logged-in user; each admin one checks is_admin() itself,
