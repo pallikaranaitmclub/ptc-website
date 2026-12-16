@@ -1,10 +1,13 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Notice } from "@/components/admin/ui";
+import { Notice, cardClass, linkClass } from "@/components/admin/ui";
 import { ProfileForm } from "@/components/members/ProfileForm";
 import { buttonClasses } from "@/components/ui/Button";
 import { getMemberContext } from "@/lib/members/auth";
+import { formatInIndia } from "@/lib/datetime";
 import { MEMBER_MESSAGES } from "@/lib/members/messages";
+import type { MemberData } from "@/lib/members/types";
 import { saveProfileAction, signOutMemberAction } from "./actions";
 
 export const metadata: Metadata = { title: "My profile" };
@@ -19,6 +22,37 @@ function SignOut() {
   );
 }
 
+/** The member's own roles in meetings booked on the website, soonest first (member_my_roles). */
+async function MyUpcomingRoles({ data }: { data: MemberData }) {
+  const roles = await data.myRoles().catch(() => null);
+  return (
+    <section aria-labelledby="my-roles" className={`${cardClass} mt-8 space-y-3`} data-testid="my-roles">
+      <h2 id="my-roles" className="text-h3 font-semibold text-loyal-blue">
+        My upcoming roles
+      </h2>
+      {roles === null ? (
+        <p>{MEMBER_MESSAGES.unavailable}</p>
+      ) : roles.length === 0 ? (
+        <p className="text-ink-soft">No roles booked on the website yet. Open a meeting page to book one.</p>
+      ) : (
+        <ul className="divide-y divide-cool-gray">
+          {roles.map((r) => (
+            <li key={r.slotId} className="py-3">
+              <Link href={`/meetings/${r.meetingNumber}`} className={`${linkClass} inline-flex min-h-11 items-center`}>
+                Meeting #{r.meetingNumber}, {formatInIndia(r.startsAt, "shortDate")}
+              </Link>
+              <p>
+                {r.roleName}
+                {r.details.speechTitle && <span className="text-ink-soft">: {r.details.speechTitle}</span>}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 /** My profile: the signed-in member's own row only (the proxy also sends signed-out visitors to the login page). */
 export default async function MyProfilePage() {
   const ctx = await getMemberContext();
@@ -29,6 +63,7 @@ export default async function MyProfilePage() {
       {ctx.state === "member" ? (
         <>
           <p className="mt-4 text-ink-soft">Choose what the club website shows about you. Saved changes are on the website at once.</p>
+          <MyUpcomingRoles data={ctx.data} />
           <div className="mt-8">
             <ProfileForm profile={ctx.profile} action={saveProfileAction} />
           </div>

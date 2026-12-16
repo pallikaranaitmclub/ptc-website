@@ -1,6 +1,7 @@
-import type { FakePersonRow, FakeStore } from "@/lib/forms/backend/fake";
+import type { FakePersonRow, FakeRoleSlotRow, FakeStore } from "@/lib/forms/backend/fake";
 import { publicFileExists } from "@/lib/media/fake-storage";
-import { MEMBER_BIO_MAX, MemberError, type MemberData, type MemberProfile, type MemberProfileInput } from "./types";
+import { blockedByOneRole, slotKind, WITHDRAW_CLOSES_BEFORE_MS, type RoleDetails } from "@/lib/roles/site-booking";
+import { MEMBER_BIO_MAX, MemberError, type MemberData, type MemberProfile, type MemberProfileInput, type MyRole } from "./types";
 
 /**
  * The member's own profile on the fake store, for tests and local runs only
@@ -12,6 +13,30 @@ import { MEMBER_BIO_MAX, MemberError, type MemberData, type MemberProfile, type 
  * change adds an audit row (column names only) with the member as actor.
  */
 const COLUMNS = ["bio", "consent_profile", "consent_photo", "consent_phone", "consent_email"] as const;
+
+/** meeting_role_slots detail columns, in table order, and the RoleDetails key of each. */
+const DETAIL_COLUMNS = [
+  ["speech_title", "speechTitle"],
+  ["pathways_path", "pathwaysPath"],
+  ["pathways_level", "pathwaysLevel"],
+  ["project", "project"],
+  ["minutes_min", "minutesMin"],
+  ["minutes_max", "minutesMax"],
+  ["word", "word"],
+  ["idiom", "idiom"],
+  ["quote", "quote"],
+  ["theme", "theme"],
+] as const;
+type DetailColumn = (typeof DETAIL_COLUMNS)[number][0];
+
+// As private.slot_detail_text: spaces collapse, blank is none; control or format characters, or too long, is invalid.
+const BAD_CHARS = /[\u0001-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/;
+function detailText(value: string | null, max: number): string | null {
+  const v = value === null ? null : value.replace(/[ \t\r\n]+/g, " ").trim() || null;
+  if (v !== null && (BAD_CHARS.test(v) || [...v].length > max)) throw new MemberError("invalid");
+  return v;
+}
+const between = (n: number | null, lo: number, hi: number) => n === null || (Number.isInteger(n) && n >= lo && n <= hi);
 
 export class FakeMemberData implements MemberData {
   constructor(
@@ -61,6 +86,100 @@ export class FakeMemberData implements MemberData {
     if (changed.length === 0) return;
     Object.assign(p, next);
     this.store.state.audit_log.push({ actor: this.userId, table_name: "people", row_id: p.id, action: "update", changed_columns: [...changed], at: this.now().toISOString() });
+    this.store.persist();
+  }
+
+  // Role booking on the website, as the member_* functions of 20261216090000_site_role_booking.sql.
+
+  private person(): FakePersonRow {
+    const p = this.own();
+    if (!p) throw new MemberError("not_linked");
+    return p;
+  }
+
+  /** The slot and its meeting, only for a published meeting booked on the website. */
+  private siteSlot(slotId: string) {
+    const slot = this.store.state.meeting_role_slots.find((x) => x.id === slotId);
+    const meeting = slot && this.store.state.meetings.find((m) => m.id === slot.meeting_id && m.status === "published" && m.role_booking === "site");
+    if (!slot || !meeting) throw new MemberError("slot_not_found");
+    return { slot, startsAt: Date.parse(meeting.starts_at) };
+  }
+
+  private auditSlot(slot: FakeRoleSlotRow, columns: string[]): void {
+    if (columns.length === 0) return;
+    this.store.state.audit_log.push({ actor: this.userId, table_name: "meeting_role_slots", row_id: slot.id, action: "update", changed_columns: columns, at: this.now().toISOString() });
+  }
+
+  async myRoles(): Promise<MyRole[]> {
+    const p = this.own();
+    if (!p) return [];
+    const now = this.now().getTime();
+    const { meetings, meeting_role_slots } = this.store.state;
+    return meeting_role_slots
+      .flatMap((s) => {
+        const m = meetings.find((x) => x.id === s.meeting_id);
+        if (s.person_id !== p.id || !m || m.status !== "published" || m.role_booking !== "site" || Date.parse(m.ends_at ?? m.starts_at) <= now) return [];
+        const details = Object.fromEntries(DETAIL_COLUMNS.map(([col, key]) => [key, s[col] ?? null])) as RoleDetails;
+        return [{ slotId: s.id, meetingNumber: m.number, startsAt: new Date(m.starts_at).toISOString(), roleName: s.role_name, details }];
+      })
+      .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt) || (a.roleName < b.roleName ? -1 : a.roleName > b.roleName ? 1 : 0));
+  }
+
+  async bookRole(slotId: string): Promise<void> {
+    const p = this.person();
+    const { slot, startsAt } = this.siteSlot(slotId);
+    if (this.now().getTime() >= startsAt) throw new MemberError("meeting_started");
+    if (slot.person_id === p.id) return;
+    if (slot.person_id !== null || slot.guest_name !== null) throw new MemberError("just_taken");
+    const held = this.store.state.meeting_role_slots.filter((x) => x.meeting_id === slot.meeting_id && x.person_id === p.id).map((x) => x.role_name);
+    if (blockedByOneRole(slot.role_name, held)) throw new MemberError("already_has_role");
+    slot.person_id = p.id;
+    this.auditSlot(slot, ["person_id"]);
+    this.store.persist();
+  }
+
+  async withdrawRole(slotId: string): Promise<void> {
+    const p = this.person();
+    const { slot, startsAt } = this.siteSlot(slotId);
+    if (slot.person_id !== p.id) throw new MemberError("not_your_role");
+    const now = this.now().getTime();
+    if (now >= startsAt) throw new MemberError("meeting_started");
+    if (now >= startsAt - WITHDRAW_CLOSES_BEFORE_MS) throw new MemberError("withdraw_closed");
+    // the slot_holder_change trigger clears the details with the holder
+    const cleared = DETAIL_COLUMNS.map(([col]) => col).filter((col) => (slot[col] ?? null) !== null);
+    for (const col of cleared) slot[col] = null;
+    slot.person_id = null;
+    this.auditSlot(slot, ["person_id", ...cleared]);
+    this.store.persist();
+  }
+
+  async updateRoleDetails(slotId: string, d: RoleDetails): Promise<void> {
+    const p = this.person();
+    const { slot, startsAt } = this.siteSlot(slotId);
+    if (slot.person_id !== p.id) throw new MemberError("not_your_role");
+    if (this.now().getTime() >= startsAt) throw new MemberError("meeting_started");
+    const next: Record<DetailColumn, string | number | null> = {
+      speech_title: detailText(d.speechTitle, 150),
+      pathways_path: detailText(d.pathwaysPath, 150),
+      pathways_level: d.pathwaysLevel,
+      project: detailText(d.project, 150),
+      minutes_min: d.minutesMin,
+      minutes_max: d.minutesMax,
+      word: detailText(d.word, 50),
+      idiom: detailText(d.idiom, 150),
+      quote: detailText(d.quote, 150),
+      theme: detailText(d.theme, 150),
+    };
+    if (!between(d.pathwaysLevel, 1, 5) || !between(d.minutesMin, 1, 60) || !between(d.minutesMax, 1, 60)) throw new MemberError("invalid");
+    if (d.minutesMin !== null && d.minutesMax !== null && d.minutesMin > d.minutesMax) throw new MemberError("invalid");
+    const kind = slotKind(slot.role_name);
+    const set = (cols: DetailColumn[]) => cols.some((c) => next[c] !== null);
+    if (kind !== "speech" && set(["speech_title", "pathways_path", "pathways_level", "project", "minutes_min", "minutes_max"])) throw new MemberError("invalid");
+    if (kind !== "grammarian" && set(["word", "idiom", "quote"])) throw new MemberError("invalid");
+    if (kind !== "tmod" && set(["theme"])) throw new MemberError("invalid");
+    const changed = DETAIL_COLUMNS.map(([col]) => col).filter((col) => (slot[col] ?? null) !== next[col]);
+    Object.assign(slot, next);
+    this.auditSlot(slot, changed);
     this.store.persist();
   }
 }

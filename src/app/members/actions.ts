@@ -5,12 +5,13 @@ import { redirect } from "next/navigation";
 import { done, failed, type AdminActionState } from "@/lib/admin/action-state";
 import { signOut } from "@/lib/admin/auth";
 import { refreshPublic } from "@/lib/admin/revalidate";
-import { isEmail } from "@/lib/admin/validate";
+import { isEmail, isUuid } from "@/lib/admin/validate";
 import { CONTENT_TAGS } from "@/lib/content/cache";
 import type { MemberLoginState } from "@/lib/members/login-state";
 import { getMemberContextForAction, requestMemberCode, verifyMemberCode } from "@/lib/members/auth";
 import { MEMBER_MESSAGES, memberErrorMessage } from "@/lib/members/messages";
-import { isMemberError, MEMBER_BIO_MAX } from "@/lib/members/types";
+import { isMemberError, MEMBER_BIO_MAX, type MemberData } from "@/lib/members/types";
+import { slotKind, validateRoleDetails } from "@/lib/roles/site-booking";
 
 /** Member sign-in with an emailed code, My profile save and sign out. There is no sign-up. */
 
@@ -105,4 +106,72 @@ export async function saveProfileAction(_prev: AdminActionState, fd: FormData): 
 export async function signOutMemberAction(): Promise<void> {
   await signOut();
   redirect("/members/login?signed_out=1");
+}
+
+// Role booking on the website ------------------------------------------------
+
+/** The signed-in member's data and the slot from the form, or the message to show. */
+async function memberSlot(fd: FormData): Promise<{ data: MemberData; slotId: string } | AdminActionState> {
+  const ctx = await getMemberContextForAction();
+  if (ctx.state === "signed_out") return failed(MEMBER_MESSAGES.signedOut);
+  if (ctx.state === "not_linked") return failed(MEMBER_MESSAGES.notLinked);
+  if (ctx.state !== "member") return failed(MEMBER_MESSAGES.unavailable);
+  const slotId = text(fd, "slot_id").trim();
+  if (!isUuid(slotId)) return failed(MEMBER_MESSAGES.slotNotFound);
+  return { data: ctx.data, slotId };
+}
+
+/** A booking change shows on the meeting page and My profile at once. */
+function refreshBookings(): void {
+  refreshPublic(CONTENT_TAGS.meetings);
+  revalidatePath("/members");
+}
+
+/** Book an open slot (member_book_role checks the meeting, the one-role rule and that it is still open). */
+export async function bookRoleAction(_prev: AdminActionState, fd: FormData): Promise<AdminActionState> {
+  const m = await memberSlot(fd);
+  if ("status" in m) return m;
+  try {
+    await m.data.bookRole(m.slotId);
+  } catch (e) {
+    return failed(memberErrorMessage(e));
+  }
+  refreshBookings();
+  return done(MEMBER_MESSAGES.booked);
+}
+
+/** Give back your own slot, until 24 hours before the meeting. */
+export async function withdrawRoleAction(_prev: AdminActionState, fd: FormData): Promise<AdminActionState> {
+  const m = await memberSlot(fd);
+  if ("status" in m) return m;
+  try {
+    await m.data.withdrawRole(m.slotId);
+  } catch (e) {
+    return failed(memberErrorMessage(e));
+  }
+  refreshBookings();
+  return done(MEMBER_MESSAGES.withdrawn);
+}
+
+/** The details of your own role: only the fields its kind of role has are read. */
+export async function saveRoleDetailsAction(_prev: AdminActionState, fd: FormData): Promise<AdminActionState> {
+  const m = await memberSlot(fd);
+  if ("status" in m) return m;
+  let roleName: string | undefined;
+  try {
+    roleName = (await m.data.myRoles()).find((r) => r.slotId === m.slotId)?.roleName;
+  } catch (e) {
+    return failed(memberErrorMessage(e));
+  }
+  if (roleName === undefined) return failed(MEMBER_MESSAGES.notYourRole);
+  const raw = Object.fromEntries([...fd.entries()].flatMap(([k, v]) => (typeof v === "string" ? [[k, v]] : [])));
+  const checked = validateRoleDetails(slotKind(roleName), raw);
+  if (!checked.ok) return failed(MEMBER_MESSAGES.checkForm, checked.fieldErrors);
+  try {
+    await m.data.updateRoleDetails(m.slotId, checked.details);
+  } catch (e) {
+    return failed(memberErrorMessage(e));
+  }
+  refreshBookings();
+  return done(MEMBER_MESSAGES.detailsSaved);
 }

@@ -5,14 +5,17 @@ import { AddLeaderForm, AwardForm } from "@/components/admin/ClubForms";
 import { PhotoUploader } from "@/components/admin/GalleryForms";
 import { MeetingForm } from "@/components/admin/MeetingForm";
 import { PhotoList } from "@/components/admin/PhotoList";
+import { RoleSlotsPanel } from "@/components/admin/RoleSlots";
 import { T360RolesPanel } from "@/components/admin/T360";
 import { Notice, PageHeading, cardClass, linkClass } from "@/components/admin/ui";
 import { matchT360 } from "@/lib/admin/role-board";
+import { adminSlotGroups } from "@/lib/admin/role-slots";
 import { utcToIndia } from "@/lib/admin/times";
 import { serverNow } from "@/lib/test-clock";
 import { isUuid } from "@/lib/admin/validate";
 import { saveAward } from "../../../_actions/club";
 import { addLeader, saveMeeting } from "../../../_actions/meetings";
+import { roleSlotAction } from "../../../_actions/role-slots";
 import { adminPageData, one, photoPreviews, readT360, readT360Roles } from "../../../_lib";
 
 export const metadata: Metadata = { title: "Edit meeting" };
@@ -22,13 +25,14 @@ export default async function EditMeetingPage({ params, searchParams }: PageProp
   if (!admin) return null;
   const { id } = await params;
   if (!isUuid(id)) notFound();
-  const [meeting, guests, people, allAwards, photos, t360] = await Promise.all([
+  const [meeting, guests, people, allAwards, photos, t360, siteRoles] = await Promise.all([
     admin.data.getMeeting(id),
     admin.data.listMeetingGuests(id),
     admin.data.listPeople(),
     admin.data.listAwards(),
     admin.data.listPhotos(id),
     readT360(admin.data),
+    admin.data.roleSlots(id).catch(() => null),
   ]);
   if (!meeting) notFound();
   // Roles from T360: the T360 meeting on this meeting's India date (AC8)
@@ -97,6 +101,20 @@ export default async function EditMeetingPage({ params, searchParams }: PageProp
           guests,
         }}
       />
+
+      {siteRoles ? (
+        <RoleSlotsPanel
+          meetingId={meeting.id}
+          meetingNumber={meeting.number}
+          published={meeting.status === "published"}
+          roleBooking={siteRoles.roleBooking}
+          groups={adminSlotGroups(siteRoles.slots)}
+          people={people.map((p) => ({ id: p.id, fullName: p.fullName }))}
+          action={roleSlotAction}
+        />
+      ) : (
+        <Notice tone="info">The roles booked on the website could not be read right now. Please reload the page.</Notice>
+      )}
 
       <T360RolesPanel match={t360Roles === null ? null : t360Match} roles={t360Roles ?? []} summary={t360.summary} now={serverNow()} />
 

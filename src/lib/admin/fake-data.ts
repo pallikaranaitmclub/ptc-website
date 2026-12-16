@@ -1,4 +1,7 @@
 import type { FakeMeetingRow, FakeNewsletterRow, FakePersonRow, FakePhotoRow, FakeState, FakeStore } from "@/lib/forms/backend/fake";
+import { cleanRoleText } from "@/lib/roles/roles";
+import { EMPTY_DETAILS, slotNameKey, type RoleDetails } from "@/lib/roles/site-booking";
+import { holderColumns, newSlotNames } from "./role-slots";
 import { PHOTO_KINDS } from "@/lib/forms/backend/types";
 import { MEDIA_LIMITS } from "@/lib/media/files";
 import { fakeSignedReadUrl, fakeUploadUrl, findObject, publicFileAllowed, publicFileExists } from "@/lib/media/fake-storage";
@@ -39,10 +42,29 @@ import {
   type Rsvp,
   type Setting,
   type AdminMeetingRole,
+  type AdminRoleSlot,
+  type RoleBooking,
+  type SlotHolder,
   type T360Meeting,
   type T360SyncSummary,
   type Wish,
 } from "./types";
+
+/** RoleDetails key to its meeting_role_slots column. */
+const SLOT_DETAIL_COLUMN = {
+  speechTitle: "speech_title",
+  pathwaysPath: "pathways_path",
+  pathwaysLevel: "pathways_level",
+  project: "project",
+  minutesMin: "minutes_min",
+  minutesMax: "minutes_max",
+  word: "word",
+  idiom: "idiom",
+  quote: "quote",
+  theme: "theme",
+} as const satisfies Record<keyof RoleDetails, string>;
+// meeting_role_slots text checks: no control characters, no bidi or zero-width format characters
+const SLOT_TEXT_CONTROL = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/;
 
 /** The role board tables in the fake store (row types in fake.ts), for seed files. */
 export type RoleBoardFakeTables = Pick<FakeState, "t360_meetings" | "meeting_roles" | "t360_sync_runs">;
@@ -235,6 +257,9 @@ export class FakeAdminData implements AdminData {
       agenda: structuredClone(input.agenda),
       recap: input.recap,
     };
+    // role_booking is changed only by setRoleBooking
+    const before = id === null ? undefined : this.s.meetings.find((m) => m.id === id);
+    if (before?.role_booking) row.role_booking = before.role_booking;
     if (id === null) {
       this.s.meetings.push(row);
       this.audit("meetings", row.id, "insert", Object.keys(row));
@@ -347,6 +372,94 @@ export class FakeAdminData implements AdminData {
         personId: r.person_id,
         personName: r.person_id === null ? null : this.personName(r.person_id),
       }));
+  }
+
+  async roleSlots(meetingId: string): Promise<{ roleBooking: RoleBooking; slots: AdminRoleSlot[] }> {
+    const meeting = this.rows(this.s.meetings).find((m) => m.id === meetingId);
+    const slots = this.rows(this.s.meeting_role_slots)
+      .filter((r) => r.meeting_id === meetingId)
+      .map((r) => ({
+        id: r.id,
+        meetingId: r.meeting_id,
+        roleName: r.role_name,
+        personId: r.person_id,
+        personName: r.person_id === null ? null : this.personName(r.person_id),
+        guestName: r.guest_name,
+        details: Object.fromEntries(Object.entries(EMPTY_DETAILS).map(([k]) => [k, r[SLOT_DETAIL_COLUMN[k as keyof RoleDetails]] ?? null])) as RoleDetails,
+      }));
+    return { roleBooking: meeting?.role_booking ?? "t360", slots };
+  }
+
+  async addRoleSlots(meetingId: string, names: string[]): Promise<void> {
+    this.mustBeAdmin();
+    if (!this.s.meetings.some((m) => m.id === meetingId)) throw new AdminError("not_found", "reference");
+    const existing = this.s.meeting_role_slots.filter((r) => r.meeting_id === meetingId).map((r) => r.role_name);
+    for (const role_name of newSlotNames(existing, names)) {
+      if ([...role_name].length > 80) throw new AdminError("invalid");
+      const row = { id: this.newId(), meeting_id: meetingId, role_name, person_id: null, guest_name: null };
+      this.s.meeting_role_slots.push(row);
+      this.audit("meeting_role_slots", row.id, "insert", ["id", "meeting_id", "role_name"]);
+    }
+    this.save();
+  }
+
+  private slot(id: string) {
+    this.mustBeAdmin();
+    const row = this.s.meeting_role_slots.find((r) => r.id === id);
+    if (!row) throw new AdminError("not_found");
+    return row;
+  }
+
+  async renameRoleSlot(id: string, name: string): Promise<void> {
+    const row = this.slot(id);
+    const role_name = cleanRoleText(name);
+    if (role_name === "" || [...role_name].length > 80 || SLOT_TEXT_CONTROL.test(name.replace(/\s/g, " "))) throw new AdminError("invalid");
+    if (this.s.meeting_role_slots.some((r) => r.meeting_id === row.meeting_id && r.id !== id && slotNameKey(r.role_name) === slotNameKey(role_name))) {
+      throw new AdminError("duplicate", "role_name");
+    }
+    if (row.role_name === role_name) return;
+    row.role_name = role_name;
+    this.audit("meeting_role_slots", id, "update", ["role_name"]);
+    this.save();
+  }
+
+  async removeRoleSlot(id: string): Promise<void> {
+    const row = this.slot(id);
+    if (row.person_id !== null || row.guest_name !== null) throw new AdminError("invalid", "slot_booked");
+    this.s.meeting_role_slots = this.s.meeting_role_slots.filter((r) => r.id !== id);
+    this.audit("meeting_role_slots", id, "delete", ["id", "meeting_id", "role_name"]);
+    this.save();
+  }
+
+  async assignRoleSlot(id: string, holder: SlotHolder): Promise<void> {
+    const row = this.slot(id);
+    const next = holderColumns(holder);
+    if (next.guest_name !== null && (next.guest_name === "" || [...next.guest_name].length > 100 || SLOT_TEXT_CONTROL.test(next.guest_name))) {
+      throw new AdminError("invalid");
+    }
+    if (next.person_id !== null && !this.s.people.some((p) => p.id === next.person_id)) throw new AdminError("not_found", "reference");
+    if (row.person_id === next.person_id && row.guest_name === next.guest_name) return;
+    // the slot_holder_change trigger: a new holder starts with no details
+    const changed = (["person_id", "guest_name"] as const).filter((c) => row[c] !== next[c]);
+    const cleared = Object.values(SLOT_DETAIL_COLUMN).filter((c) => (row[c] ?? null) !== null);
+    for (const c of cleared) row[c] = null;
+    Object.assign(row, next);
+    this.audit("meeting_role_slots", id, "update", [...changed, ...cleared]);
+    this.save();
+  }
+
+  async setRoleBooking(meetingId: string, mode: RoleBooking): Promise<void> {
+    this.mustBeAdmin();
+    const m = this.s.meetings.find((x) => x.id === meetingId);
+    if (!m) throw new AdminError("not_found");
+    const current = m.role_booking ?? "t360";
+    if (current === mode) return;
+    if (mode === "t360" && this.s.meeting_role_slots.some((r) => r.meeting_id === meetingId && (r.person_id !== null || r.guest_name !== null))) {
+      throw new AdminError("invalid", "site_bookings_exist");
+    }
+    m.role_booking = mode;
+    this.audit("meetings", meetingId, "update", ["role_booking"]);
+    this.save();
   }
 
   async t360SyncSummary(): Promise<T360SyncSummary> {

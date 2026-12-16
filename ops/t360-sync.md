@@ -20,6 +20,12 @@ sync adds it as a published site meeting called "Meeting #N", with T360's date a
 site already has that number, or any meeting (even a draft) on that India date. It never changes or deletes a site
 meeting, so admins can set the title, theme and chief guest afterwards and the sync leaves them alone.
 
+Meetings booked on the website (role booking, slice 1): an admin can switch one meeting to "Book on website"
+(`meetings.role_booking` = `site`). The sync keeps copying T360's roles for that date as before, but it never touches
+the website's roles (`meeting_role_slots`), and the public page stops showing T360's copy for that meeting
+(`public_meeting_roles` returns nothing for a `site` meeting). Every other meeting stays on T360. Nothing changes
+in the routine, the script or the schedule.
+
 Admins see the last successful update on the **Meetings** screen, and a warning there and on the Dashboard when the
 latest scheduled run is more than an hour late with no successful run since. Calls with a wrong secret (outcome
 `unauthorized`) never count as a run there: see Troubleshooting.

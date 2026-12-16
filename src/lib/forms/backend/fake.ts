@@ -25,6 +25,7 @@ import {
   type GuestRegistrationArgs,
   type MarkAlertArgs,
   type MeetingRoleDoorRow,
+  type SlotDoorRow,
   type RsvpArgs,
 } from "./types";
 
@@ -99,6 +100,8 @@ export type FakeMeetingRow = {
   venue_override: string | null;
   agenda: unknown;
   recap?: string | null;
+  /** Where members book roles (20261216090000_site_role_booking.sql); missing means t360. */
+  role_booking?: "t360" | "site";
 };
 
 export type FakePersonRow = {
@@ -265,6 +268,25 @@ export type FakeMeetingRoleRow = {
   person_id: string | null;
 };
 
+/** public.meeting_role_slots: a role slot of a website-booked meeting (20261216090000_site_role_booking.sql). */
+export type FakeRoleSlotRow = {
+  id: string;
+  meeting_id: string;
+  role_name: string;
+  person_id: string | null;
+  guest_name: string | null;
+  speech_title?: string | null;
+  pathways_path?: string | null;
+  pathways_level?: number | null;
+  project?: string | null;
+  minutes_min?: number | null;
+  minutes_max?: number | null;
+  word?: string | null;
+  idiom?: string | null;
+  quote?: string | null;
+  theme?: string | null;
+};
+
 /** The T360 sync log: one row per run, good or refused. */
 export type FakeT360SyncRunRow = {
   id: number;
@@ -300,6 +322,7 @@ export type FakeState = {
   t360_meetings: FakeT360MeetingRow[];
   meeting_roles: FakeMeetingRoleRow[];
   t360_sync_runs: FakeT360SyncRunRow[];
+  meeting_role_slots: FakeRoleSlotRow[];
 };
 
 export function emptyFakeState(): FakeState {
@@ -328,6 +351,7 @@ export function emptyFakeState(): FakeState {
     t360_meetings: [],
     meeting_roles: [],
     t360_sync_runs: [],
+    meeting_role_slots: [],
   };
 }
 
@@ -787,7 +811,8 @@ export class FakeFormsBackend implements DoorsBackend {
   async publicMeetingRoles(number: number): Promise<MeetingRoleDoorRow[]> {
     const { meetings, t360_meetings, meeting_roles, t360_sync_runs } = this.store.state;
     const meeting = meetings.find((m) => m.status === "published" && m.number === number);
-    if (!meeting) return [];
+    // A meeting booked on the website never shows the T360 copy.
+    if (!meeting || meeting.role_booking === "site") return [];
     const day = indiaDate(new Date(meeting.starts_at));
     if (meetings.filter((m) => m.status === "published" && indiaDate(new Date(m.starts_at)) === day).length !== 1) return [];
     const matches = t360_meetings.filter((t) => t.meeting_date === day);
@@ -804,6 +829,25 @@ export class FakeFormsBackend implements DoorsBackend {
         display_name: r.status === "booked" && r.person_id !== null ? (this.publicPerson(r.person_id)?.full_name ?? null) : null,
         agenda_url: t360.agenda_url,
         last_synced_at: synced,
+      }));
+  }
+
+  /**
+   * As public_meeting_slots(p_number): every slot of a published meeting
+   * booked on the website. A person's name only with consent_profile,
+   * "Guest" for a guest typed by ExCom.
+   */
+  async publicMeetingSlots(number: number): Promise<SlotDoorRow[]> {
+    const meeting = this.store.state.meetings.find((m) => m.status === "published" && m.number === number && m.role_booking === "site");
+    if (!meeting) return [];
+    return this.store.state.meeting_role_slots
+      .filter((s) => s.meeting_id === meeting.id)
+      .sort((a, b) => byText(a.role_name, b.role_name) || byText(a.id, b.id))
+      .map((s) => ({
+        slot_id: s.id,
+        role_name: s.role_name,
+        status: s.person_id !== null || s.guest_name !== null ? "booked" : "open",
+        display_name: s.guest_name !== null ? "Guest" : s.person_id !== null ? (this.publicPerson(s.person_id)?.full_name ?? null) : null,
       }));
   }
 

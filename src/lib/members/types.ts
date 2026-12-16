@@ -1,3 +1,5 @@
+import type { RoleDetails } from "@/lib/roles/site-booking";
+
 /**
  * A member's own profile (people row linked by auth_user_id), as the
  * database functions member_my_profile() and member_update_profile() give
@@ -27,6 +29,16 @@ export type MemberProfileInput = {
   consentEmail: boolean;
 };
 
+/** One of the member's own upcoming roles in a meeting booked on the website (member_my_roles()). */
+export type MyRole = {
+  slotId: string;
+  meetingNumber: number;
+  /** ISO UTC */
+  startsAt: string;
+  roleName: string;
+  details: RoleDetails;
+};
+
 /** The bio limit of the people table (char_length(bio) <= 2000). */
 export const MEMBER_BIO_MAX = 2000;
 
@@ -34,15 +46,37 @@ export interface MemberData {
   /** The caller's own profile, or null when the login is not linked to a person. */
   myProfile(): Promise<MemberProfile | null>;
   updateMyProfile(input: MemberProfileInput): Promise<void>;
+  /** The member's own roles in website-booked meetings that have not ended, soonest first. */
+  myRoles(): Promise<MyRole[]>;
+  /** member_book_role: books an open slot for the member. */
+  bookRole(slotId: string): Promise<void>;
+  /** member_withdraw_role: gives back the member's own slot. */
+  withdrawRole(slotId: string): Promise<void>;
+  /** member_update_role_details: the details of the member's own slot (only those its kind of role has). */
+  updateRoleDetails(slotId: string, details: RoleDetails): Promise<void>;
 }
 
 /**
+ * Role booking (20261216090000_site_role_booking.sql): slot_not_found (PT404,
+ * also a meeting not booked on the website), just_taken, already_has_role,
+ * meeting_started, withdraw_closed (PT409), not_your_role (PT403).
  * not_linked: PT404 no_linked_person. public_photo: photo or profile consent
  * cannot go off while the photo file is in public-media (PT409, or the check
  * people_public_photo_needs_consent). invalid: a check failed (PT400, 23514).
  * signed_out: no valid session. unavailable: anything else.
  */
-export type MemberErrorCode = "not_linked" | "public_photo" | "invalid" | "signed_out" | "unavailable";
+export type MemberErrorCode =
+  | "not_linked"
+  | "public_photo"
+  | "invalid"
+  | "signed_out"
+  | "unavailable"
+  | "slot_not_found"
+  | "just_taken"
+  | "already_has_role"
+  | "meeting_started"
+  | "withdraw_closed"
+  | "not_your_role";
 
 export class MemberError extends Error {
   constructor(public readonly code: MemberErrorCode) {

@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { FakePersonRow, FakeState } from "../src/lib/forms/backend/fake";
 import type { RoleBoardFakeTables } from "../src/lib/admin/fake-data";
-import { FAKE_PROFILE_MEMBER } from "../src/lib/admin/fake-users";
+import { FAKE_BOOKING_MEMBER, FAKE_PROFILE_MEMBER } from "../src/lib/admin/fake-users";
 import { makePng } from "./image-fixtures";
 
 /**
@@ -74,6 +74,41 @@ export const SEED_MEMBER = {
   award: "Member Login Award Test",
 } as const;
 
+/**
+ * Role booking on the website (slice 1): Meeting #98 (a low number, so the
+ * next number the admin form suggests stays 105), published and switched
+ * to "Book on website", far after the fixed clock. Toastmaster of the Day is
+ * booked by a person who shows on the website, Evaluator 1 by one who does
+ * not (the board says "Booked"), Grammarian by a guest; three roles are open.
+ * The booking member (FAKE_BOOKING_MEMBER) is linked and holds no role yet.
+ */
+export const SEED_BOOKING = {
+  meetingId: id(90),
+  number: 98,
+  startsAt: "2027-01-10T10:30:00.000Z",
+  member: { personId: id(91), name: "Bala Bookingtest", email: FAKE_BOOKING_MEMBER.email },
+  hidden: { personId: id(92), name: "Hidden Holder Test" },
+  slot: (n: number) => `5e7e2e00-0000-4000-8000-${String(n).padStart(12, "0")}`,
+} as const;
+
+function bookingSlots() {
+  const slot = (n: number, role_name: string, holder: { person_id?: string; guest_name?: string } = {}) => ({
+    id: SEED_BOOKING.slot(n),
+    meeting_id: SEED_BOOKING.meetingId,
+    role_name,
+    person_id: holder.person_id ?? null,
+    guest_name: holder.guest_name ?? null,
+  });
+  return [
+    slot(1, "Toastmaster of the Day", { person_id: SEED_T360.linked.personId }),
+    slot(2, "Prepared Speaker 3"),
+    slot(3, "Evaluator 1", { person_id: SEED_BOOKING.hidden.personId }),
+    slot(4, "Grammarian", { guest_name: "Guest Grammarian Test" }),
+    slot(5, "Timer"),
+    slot(6, "Table Topics Speaker 1"),
+  ];
+}
+
 const rolePerson = (personId: string, fullName: string, t360Name: string | null): FakePersonRow & { t360_name: string | null } => ({
   id: personId,
   full_name: fullName,
@@ -123,6 +158,7 @@ function roleBoardSeed(): RoleBoardFakeTables {
 export function adminSeedState(): Partial<FakeState> & RoleBoardFakeTables {
   return {
     ...roleBoardSeed(),
+    meeting_role_slots: bookingSlots(),
     guest_registrations: SEED_GUESTS.map((g, i) => ({
       id: id(1 + i),
       full_name: g.name,
@@ -240,6 +276,8 @@ export function adminSeedState(): Partial<FakeState> & RoleBoardFakeTables {
         kind: "member",
         auth_user_id: FAKE_PROFILE_MEMBER.id,
       },
+      { ...rolePerson(SEED_BOOKING.member.personId, SEED_BOOKING.member.name, null), auth_user_id: FAKE_BOOKING_MEMBER.id },
+      { ...rolePerson(SEED_BOOKING.hidden.personId, SEED_BOOKING.hidden.name, null), consent_profile: false },
     ],
     storage_objects: [
       (() => {
@@ -268,6 +306,20 @@ export function adminSeedState(): Partial<FakeState> & RoleBoardFakeTables {
         venue_override: null,
         agenda: [],
         recap: null,
+      },
+      {
+        id: SEED_BOOKING.meetingId,
+        number: SEED_BOOKING.number,
+        title: `Meeting #${SEED_BOOKING.number}`,
+        theme: "Test Theme Booking",
+        starts_at: SEED_BOOKING.startsAt,
+        ends_at: "2027-01-10T12:30:00.000Z",
+        status: "published",
+        kind: "regular",
+        venue_override: null,
+        agenda: [],
+        recap: null,
+        role_booking: "site",
       },
     ],
     awards: [

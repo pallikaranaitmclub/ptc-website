@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { MemberError, type MemberData, type MemberProfile, type MemberProfileInput } from "./types";
+import type { RoleDetails } from "@/lib/roles/site-booking";
+import { MemberError, type MemberData, type MemberProfile, type MemberProfileInput, type MyRole } from "./types";
 
 /**
  * The member's own profile through the two database functions, with the anon
@@ -15,8 +16,13 @@ type PgError = { code?: string; message?: string; details?: string | null } | nu
 export function toMemberError(error: PgError): MemberError {
   const code = error?.code ?? "";
   const message = error?.message ?? "";
+  if (code === "PT404" && message === "slot_not_found") return new MemberError("slot_not_found");
   if (code === "PT404") return new MemberError("not_linked");
-  if (code === "PT409") return new MemberError("public_photo");
+  if (code === "PT403" && message === "not_your_role") return new MemberError("not_your_role");
+  if (code === "PT409") {
+    for (const c of ["just_taken", "already_has_role", "meeting_started", "withdraw_closed"] as const) if (message === c) return new MemberError(c);
+    return new MemberError("public_photo");
+  }
   if (code === "23514" && /people_public_photo_needs_consent/.test(message)) return new MemberError("public_photo");
   if (code === "PT400" || code === "23514" || code === "22001") return new MemberError("invalid");
   if (code === "42501" || code === "PGRST301" || code === "PGRST302" || code === "PGRST303") return new MemberError("signed_out");
@@ -34,6 +40,23 @@ type ProfileRow = {
   consent_phone: boolean;
   consent_email: boolean;
   has_photo: boolean;
+};
+
+type MyRoleRow = {
+  slot_id: string;
+  meeting_number: number;
+  starts_at: string;
+  role_name: string;
+  speech_title: string | null;
+  pathways_path: string | null;
+  pathways_level: number | null;
+  project: string | null;
+  minutes_min: number | null;
+  minutes_max: number | null;
+  word: string | null;
+  idiom: string | null;
+  quote: string | null;
+  theme: string | null;
 };
 
 export class SupabaseMemberData implements MemberData {
@@ -65,6 +88,56 @@ export class SupabaseMemberData implements MemberData {
       p_consent_photo: input.consentPhoto,
       p_consent_phone: input.consentPhone,
       p_consent_email: input.consentEmail,
+    });
+    if (error) throw toMemberError(error);
+  }
+
+  async myRoles(): Promise<MyRole[]> {
+    const { data, error } = await this.db.rpc("member_my_roles");
+    if (error) throw toMemberError(error);
+    return ((data as MyRoleRow[] | null) ?? []).map((r) => ({
+      slotId: r.slot_id,
+      meetingNumber: r.meeting_number,
+      startsAt: new Date(r.starts_at).toISOString(),
+      roleName: r.role_name,
+      details: {
+        speechTitle: r.speech_title,
+        pathwaysPath: r.pathways_path,
+        pathwaysLevel: r.pathways_level,
+        project: r.project,
+        minutesMin: r.minutes_min,
+        minutesMax: r.minutes_max,
+        word: r.word,
+        idiom: r.idiom,
+        quote: r.quote,
+        theme: r.theme,
+      },
+    }));
+  }
+
+  async bookRole(slotId: string): Promise<void> {
+    const { error } = await this.db.rpc("member_book_role", { p_slot_id: slotId });
+    if (error) throw toMemberError(error);
+  }
+
+  async withdrawRole(slotId: string): Promise<void> {
+    const { error } = await this.db.rpc("member_withdraw_role", { p_slot_id: slotId });
+    if (error) throw toMemberError(error);
+  }
+
+  async updateRoleDetails(slotId: string, d: RoleDetails): Promise<void> {
+    const { error } = await this.db.rpc("member_update_role_details", {
+      p_slot_id: slotId,
+      p_speech_title: d.speechTitle,
+      p_pathways_path: d.pathwaysPath,
+      p_pathways_level: d.pathwaysLevel,
+      p_project: d.project,
+      p_minutes_min: d.minutesMin,
+      p_minutes_max: d.minutesMax,
+      p_word: d.word,
+      p_idiom: d.idiom,
+      p_quote: d.quote,
+      p_theme: d.theme,
     });
     if (error) throw toMemberError(error);
   }

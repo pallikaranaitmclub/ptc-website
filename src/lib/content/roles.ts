@@ -10,7 +10,7 @@
  * (meetings) refresh it at once through their tags.
  */
 import { cacheLife, cacheTag } from "next/cache";
-import type { MeetingRoleDoorRow } from "@/lib/forms/backend/types";
+import type { MeetingRoleDoorRow, SlotDoorRow } from "@/lib/forms/backend/types";
 import { CONTENT_TAGS, PUBLIC_CACHE_LIFE } from "./cache";
 import { toIsoUtc } from "./celebration";
 import { readDoor } from "./read";
@@ -55,4 +55,32 @@ export async function getMeetingRoles(number: number): Promise<MeetingRoleDoorRo
   cacheTag(CONTENT_TAGS.people, CONTENT_TAGS.meetings);
   const rows = await readDoor("meeting_roles", (r) => r.publicMeetingRoles(number));
   return meetingRolesFromDoor(rows ?? []);
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** public_meeting_slots rows with any malformed row left out; a name only on a booked slot. */
+export function meetingSlotsFromDoor(rows: readonly unknown[]): SlotDoorRow[] {
+  if (!Array.isArray(rows)) return [];
+  return rows.flatMap((raw) => {
+    if (typeof raw !== "object" || raw === null) return [];
+    const r = raw as Record<string, unknown>;
+    const slot_id = text(r.slot_id);
+    const role_name = text(r.role_name);
+    if (!slot_id || !UUID.test(slot_id) || !role_name?.trim() || (r.status !== "open" && r.status !== "booked")) return [];
+    return [{ slot_id, role_name, status: r.status, display_name: r.status === "booked" ? text(r.display_name) : null }];
+  });
+}
+
+/**
+ * The slots of a published meeting booked on the website (20261216090000_site_role_booking.sql);
+ * [] for any other meeting, or when they cannot be read. Bookings refresh it at once
+ * through the meetings tag; consent switches through the people tag.
+ */
+export async function getMeetingSlots(number: number): Promise<SlotDoorRow[]> {
+  "use cache";
+  cacheLife(PUBLIC_CACHE_LIFE);
+  cacheTag(CONTENT_TAGS.people, CONTENT_TAGS.meetings);
+  const rows = await readDoor("meeting_slots", (r) => r.publicMeetingSlots(number));
+  return meetingSlotsFromDoor(rows ?? []);
 }

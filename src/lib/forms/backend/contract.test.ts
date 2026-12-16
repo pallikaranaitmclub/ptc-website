@@ -50,7 +50,8 @@ type Call =
   | { door: "public_guestbook"; args: { p_limit: number; p_offset: number } }
   | { door: "public_celebration"; args: Record<string, never> }
   | { door: "read"; args: { fn: ReadDoor; arg?: number | null } }
-  | { door: "meeting_roles"; args: { p_number: number } };
+  | { door: "meeting_roles"; args: { p_number: number } }
+  | { door: "meeting_slots"; args: { p_number: number } };
 type ReadDoor =
   | "public_meetings"
   | "public_meeting"
@@ -109,7 +110,16 @@ const NOW = Date.now();
 const HOUR = 3_600_000;
 const at = (hours: number) => new Date(NOW + hours * HOUR).toISOString();
 const uuid = (prefix: string, n: number) => `${prefix}000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-const M = { open: uuid("c1", 100), past: uuid("c1", 90), draftMilestone: uuid("c1", 101), inProgress: uuid("c1", 99), draft: uuid("c1", 98), twin: uuid("c1", 97) };
+const M = {
+  open: uuid("c1", 100),
+  past: uuid("c1", 90),
+  draftMilestone: uuid("c1", 101),
+  inProgress: uuid("c1", 99),
+  draft: uuid("c1", 98),
+  twin: uuid("c1", 97),
+  site: uuid("c1", 96),
+  siteDraft: uuid("c1", 95),
+};
 const P = { a: uuid("c2", 1), b: uuid("c2", 2), c: uuid("c2", 3) };
 const W = [1, 2, 3, 4, 5, 6].map((n) => uuid("c3", n));
 
@@ -128,7 +138,7 @@ const PH = {
 
 // Role board: T360 meetings by India date. One for the open meeting (#100), two on the past meeting's date,
 // one on the date the in-progress meeting shares with its twin (#97), one on a draft's date, one with no site meeting.
-const T = { open: uuid("d1", 1), pastA: uuid("d1", 2), pastB: uuid("d1", 3), twinDay: uuid("d1", 4), draft: uuid("d1", 5), alone: uuid("d1", 6) };
+const T = { open: uuid("d1", 1), pastA: uuid("d1", 2), pastB: uuid("d1", 3), twinDay: uuid("d1", 4), draft: uuid("d1", 5), alone: uuid("d1", 6), site: uuid("d1", 7) };
 const AGENDA_URL = "https://app.t360.in/weblogin/pallikaranai-toastmasters-club/agenda/4321/0f1e2d3c-4b5a-4968-8776-655443322110";
 const india = (iso: string) => indiaDate(new Date(iso));
 const t360Meeting = (id: string, iso: string, n: number | null) => ({
@@ -165,6 +175,7 @@ const SEED: Pick<
   | "t360_meetings"
   | "meeting_roles"
   | "t360_sync_runs"
+  | "meeting_role_slots"
 > = {
   meetings: [
     { id: M.open, number: 100, title: "Contract Celebration", theme: null, starts_at: at(168), ends_at: at(170), status: "published", kind: "milestone", venue_override: null, agenda: [{ time: "4:00 PM", item: "Welcome" }] },
@@ -174,6 +185,9 @@ const SEED: Pick<
     { id: M.draft, number: 98, title: "Draft Regular", theme: null, starts_at: at(48), ends_at: at(50), status: "draft", kind: "regular", venue_override: null, agenda: [] },
     // Role board: a second published meeting on the in-progress meeting's India date (one second earlier).
     { id: M.twin, number: 97, title: "Same Day Twin", theme: null, starts_at: new Date(NOW - HOUR - 1000).toISOString(), ends_at: at(1), status: "published", kind: "regular", venue_override: null, agenda: [] },
+    // Role booking on the website: a published website-booked meeting (with a T360 meeting on its date too) and a draft one.
+    { id: M.site, number: 96, title: "Site Booked", theme: null, starts_at: at(240), ends_at: at(242), status: "published", kind: "regular", venue_override: null, agenda: [], role_booking: "site" },
+    { id: M.siteDraft, number: 95, title: "Site Draft", theme: null, starts_at: at(264), ends_at: at(266), status: "draft", kind: "regular", venue_override: null, agenda: [], role_booking: "site" },
   ],
   people: [
     { id: P.a, full_name: "Contract Guest A", bio: "Bio A", photo_path: "public-media/people/contract-a.jpg", phone: "+91 90000 00021", email: "a@example.com", consent_profile: true, consent_photo: true, consent_phone: false, consent_email: true },
@@ -250,6 +264,7 @@ const SEED: Pick<
     t360Meeting(T.twinDay, at(-1), 4320),
     t360Meeting(T.draft, at(48), 4322),
     { ...t360Meeting(T.alone, at(24 * 30), 4330), agenda_url: null, start_time: null, end_time: null },
+    t360Meeting(T.site, at(240), 4396),
   ],
   meeting_roles: [
     t360Role(1, T.open, "Toastmaster of the Day", "booked", "Contract T360 A", P.a, "Key roles"),
@@ -262,6 +277,7 @@ const SEED: Pick<
     t360Role(8, T.twinDay, "Ah Counter", "open", null, null),
     t360Role(9, T.draft, "Grammarian", "booked", "Contract T360 C", P.c),
     t360Role(10, T.alone, "Other Meeting Role", "booked", "Contract T360 A", P.a),
+    t360Role(11, T.site, "Timer", "booked", "Contract T360 A", P.a),
   ],
   // The newest good run counts; a refused or unauthorized run after it does not.
   t360_sync_runs: [
@@ -269,6 +285,14 @@ const SEED: Pick<
     { id: 2, ran_at: at(-2), outcome: "ok", meetings: 5, roles: 10, error_code: null },
     { id: 3, ran_at: at(-1), outcome: "refused", meetings: 0, roles: 0, error_code: "bad_agenda_url" },
     { id: 4, ran_at: at(-0.5), outcome: "unauthorized", meetings: 0, roles: 0, error_code: "bad_secret" },
+  ],
+  meeting_role_slots: [
+    { id: uuid("d4", 1), meeting_id: M.site, role_name: "Timer", person_id: null, guest_name: null },
+    { id: uuid("d4", 2), meeting_id: M.site, role_name: "Prepared Speaker 3", person_id: P.a, guest_name: null },
+    { id: uuid("d4", 3), meeting_id: M.site, role_name: "Evaluator 1", person_id: P.b, guest_name: null },
+    { id: uuid("d4", 4), meeting_id: M.site, role_name: "Grammarian", person_id: null, guest_name: "Contract Visitor" },
+    { id: uuid("d4", 5), meeting_id: M.siteDraft, role_name: "Timer", person_id: null, guest_name: null },
+    { id: uuid("d4", 6), meeting_id: M.open, role_name: "Timer", person_id: null, guest_name: null },
   ],
 };
 
@@ -371,7 +395,7 @@ const meetingRow = (m: (typeof SEED.meetings)[number]) => ({
   venue_override: m.venue_override,
   ...(m.id === M.past ? POSTER : NO_POSTER),
 });
-const PUBLISHED_MEETINGS = okJson([SEED.meetings[0], SEED.meetings[3], SEED.meetings[5], SEED.meetings[1]].map(meetingRow));
+const PUBLISHED_MEETINGS = okJson([SEED.meetings[6], SEED.meetings[0], SEED.meetings[3], SEED.meetings[5], SEED.meetings[1]].map(meetingRow));
 
 const roleRow = (role_name: string, status: "open" | "booked", display_name: string | null, classification: string | null) => ({
   role_name,
@@ -390,6 +414,8 @@ const OPEN_MEETING_ROLES = okJson([
   roleRow("Toastmaster of the Day", "booked", "Contract Guest A", "Key roles"),
 ]);
 const roles = (p_number: number): Call => ({ door: "meeting_roles", args: { p_number } });
+const slots = (p_number: number): Call => ({ door: "meeting_slots", args: { p_number } });
+const slotRow = (n: number, role_name: string, status: "open" | "booked", display_name: string | null) => ({ slot_id: uuid("d4", n), role_name, status, display_name });
 
 const AWARDS = okJson([
   { id: uuid("c5", 1), person_id: P.a, full_name: "Contract Guest A", category: "meeting_award", title: "Best Speaker", awarded_on: "2026-11-01", meeting_number: 90 },
@@ -607,6 +633,22 @@ const CASES: Case[] = [
   { name: "meeting roles: two published meetings on one India date give none to either", calls: [roles(99), roles(97)], expected: ["ok:[]", "ok:[]"] },
   { name: "meeting roles: a draft meeting gives none", calls: [roles(98)], expected: ["ok:[]"] },
   { name: "meeting roles: an unknown number gives none", calls: [roles(12345)], expected: ["ok:[]"] },
+  { name: "meeting roles: a meeting booked on the website gives none, even with a T360 meeting that day", calls: [roles(96)], expected: ["ok:[]"] },
+
+  // Role booking on the website: public_meeting_slots
+  {
+    name: "meeting slots: every slot of a website-booked meeting, a name only with consent, Guest for a guest",
+    calls: [slots(96)],
+    expected: [
+      okJson([
+        slotRow(3, "Evaluator 1", "booked", null),
+        slotRow(4, "Grammarian", "booked", "Guest"),
+        slotRow(2, "Prepared Speaker 3", "booked", "Contract Guest A"),
+        slotRow(1, "Timer", "open", null),
+      ]),
+    ],
+  },
+  { name: "meeting slots: a draft or T360 meeting gives none", calls: [slots(95), slots(100), slots(12345)], expected: ["ok:[]", "ok:[]", "ok:[]"] },
 ];
 
 // The fake -----------------------------------------------------------------
@@ -646,6 +688,8 @@ async function runFake(backend: DoorsBackend, call: Call): Promise<Outcome> {
         return okJson(await runFakeRead(backend, call.args.fn, call.args.arg ?? null));
       case "meeting_roles":
         return okJson((await backend.publicMeetingRoles(call.args.p_number)).toSorted((a, b) => (a.role_name < b.role_name ? -1 : a.role_name > b.role_name ? 1 : 0)));
+      case "meeting_slots":
+        return okJson(await backend.publicMeetingSlots(call.args.p_number));
     }
   } catch (error) {
     if (error instanceof DoorError) return [error.code, error.reason, error.detail].filter(Boolean).join(" ");
@@ -746,6 +790,9 @@ function sqlFor(call: Call, tag: string): string {
   } else if (call.door === "meeting_roles") {
     body = report(`(select coalesce(jsonb_agg(to_jsonb(g) order by g.role_name), '[]'::jsonb)::text
       from public.public_meeting_roles(${call.args.p_number}) as g)`);
+  } else if (call.door === "meeting_slots") {
+    body = report(`(select coalesce(jsonb_agg(to_jsonb(g) - 'ordinality' order by g.ordinality), '[]'::jsonb)::text
+      from public.public_meeting_slots(${call.args.p_number}) with ordinality as g)`);
   } else if (call.door === "read") {
     const arg = call.args.fn === "public_meeting" || call.args.fn === "public_photos" ? (call.args.arg ?? "null") : "";
     body = report(`(select coalesce(jsonb_agg(to_jsonb(g) - 'ordinality' order by g.ordinality), '[]'::jsonb)::text
@@ -782,6 +829,7 @@ function seedSql(): string {
     rows("testimonials", SEED.testimonials),
     rows("t360_meetings", SEED.t360_meetings),
     rows("meeting_roles", SEED.meeting_roles),
+    rows("meeting_role_slots", SEED.meeting_role_slots),
     // The id is generated; the log's schema is the migration's choice, so look it up.
     ...SEED.t360_sync_runs.map(
       (r) => `do $s$ begin execute format('insert into %I.t360_sync_runs (ran_at, outcome, meetings, roles, error_code) values (%L, %L, %s, %s, %L)',

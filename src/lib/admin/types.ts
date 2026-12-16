@@ -5,6 +5,8 @@
  * Column names and limits follow supabase/migrations.
  */
 
+import type { RoleDetails } from "@/lib/roles/site-booking";
+
 export type GuestbookStatus = "pending" | "approved" | "rejected";
 export type MeetingKind = "regular" | "milestone" | "contest";
 export type MeetingStatus = "draft" | "published";
@@ -128,6 +130,24 @@ export type AdminMeetingRole = {
   personId: string | null;
   personName: string | null;
 };
+
+/** meetings.role_booking: where members book a meeting's roles (20261216090000_site_role_booking.sql). */
+export type RoleBooking = "t360" | "site";
+
+/** public.meeting_role_slots with the person's site name. Open when personId and guestName are both null. */
+export type AdminRoleSlot = {
+  id: string;
+  meetingId: string;
+  roleName: string;
+  personId: string | null;
+  personName: string | null;
+  /** A guest's name as ExCom typed it; the website shows only "Guest". */
+  guestName: string | null;
+  details: RoleDetails;
+};
+
+/** Who an admin puts in a slot: a person, a guest by name, or nobody (clear). */
+export type SlotHolder = { personId: string } | { guestName: string } | null;
 
 /** The newest rows of public.t360_sync_runs (counts and codes only, never names). */
 export type T360SyncSummary = {
@@ -299,6 +319,20 @@ export interface AdminData {
   listMeetingRoles(t360MeetingIds: readonly string[]): Promise<AdminMeetingRole[]>;
   /** The newest successful run, the newest real run and the wrong-secret calls of the last hour in public.t360_sync_runs. */
   t360SyncSummary(): Promise<T360SyncSummary>;
+
+  // Role booking on the website (members book through their own functions) ----------------------
+  /** The meeting's role_booking and its slots (insertion order; the screens group them). */
+  roleSlots(meetingId: string): Promise<{ roleBooking: RoleBooking; slots: AdminRoleSlot[] }>;
+  /** Adds these slots, leaving out names the meeting already has (case and spaces ignored). */
+  addRoleSlots(meetingId: string, names: string[]): Promise<void>;
+  /** A name the meeting already has: duplicate with detail role_name. */
+  renameRoleSlot(id: string, name: string): Promise<void>;
+  /** Only an open slot; a booked one is invalid with detail slot_booked. */
+  removeRoleSlot(id: string): Promise<void>;
+  /** Puts a person or a guest in the slot, or clears it. A new holder starts with no details. */
+  assignRoleSlot(id: string, holder: SlotHolder): Promise<void>;
+  /** Back to t360 with bookings: invalid with detail site_bookings_exist. */
+  setRoleBooking(meetingId: string, mode: RoleBooking): Promise<void>;
 
   listSettings(): Promise<Setting[]>;
   saveSettings(rows: Setting[]): Promise<void>;

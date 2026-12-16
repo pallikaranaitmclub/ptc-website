@@ -21,6 +21,16 @@ export const MEMBER_MESSAGES = {
     "Your bio, phone and email choices are saved. Your photo is on the website, so photo and profile could not be switched off. Ask ExCom to take the photo down, then switch them off here.",
   publicPhoto: "Your photo is on the website, so photo and profile can't be switched off here yet. Ask ExCom to take the photo down first, then try again.",
   invalid: "Something in the form was not accepted. Please check it and try again.",
+  // Role booking on the website
+  booked: "Booked. The role is yours.",
+  withdrawn: "Withdrawn. The role is open again.",
+  detailsSaved: "Saved. Your role details are updated.",
+  slotNotFound: "This role can't be booked on the website. Ask the VPE.",
+  justTaken: "Just taken. Someone booked this role a moment ago. Please pick another one.",
+  alreadyHasRole: "You already have a role in this meeting",
+  meetingStarted: "This meeting has started, so roles can't be changed here. Ask the VPE.",
+  withdrawClosed: "The meeting is less than 24 hours away, so you can't withdraw here. Ask the VPE.",
+  notYourRole: "That role isn't yours, so you can't change it.",
 } as const;
 
 const BY_CODE: Record<MemberErrorCode, string> = {
@@ -29,6 +39,12 @@ const BY_CODE: Record<MemberErrorCode, string> = {
   invalid: MEMBER_MESSAGES.invalid,
   signed_out: MEMBER_MESSAGES.signedOut,
   unavailable: MEMBER_MESSAGES.unavailable,
+  slot_not_found: MEMBER_MESSAGES.slotNotFound,
+  just_taken: MEMBER_MESSAGES.justTaken,
+  already_has_role: MEMBER_MESSAGES.alreadyHasRole,
+  meeting_started: MEMBER_MESSAGES.meetingStarted,
+  withdraw_closed: MEMBER_MESSAGES.withdrawClosed,
+  not_your_role: MEMBER_MESSAGES.notYourRole,
 };
 
 export function memberErrorMessage(error: unknown): string {

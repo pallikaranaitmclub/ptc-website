@@ -68,6 +68,6 @@ export function meetingWhen(meeting: { startsAt: string; endsAt: string }): stri
 }
 
 /** "Share open roles on WhatsApp": the roles call (open roles only, never a name) as an api.whatsapp.com link (AC6). */
-export function rolesShareUrl(args: { meeting: { number: number; startsAt: string; endsAt: string }; pageUrl: string; roles: readonly BoardRole[] }): string {
-  return whatsappSendUrl(rolesCallText({ meetingNumber: args.meeting.number, when: meetingWhen(args.meeting), pageUrl: args.pageUrl, roles: args.roles }));
+export function rolesShareUrl(args: { meeting: { number: number; startsAt: string; endsAt: string }; pageUrl: string; roles: readonly BoardRole[]; bookOn?: "t360" | "site" }): string {
+  return whatsappSendUrl(rolesCallText({ meetingNumber: args.meeting.number, when: meetingWhen(args.meeting), pageUrl: args.pageUrl, roles: args.roles, bookOn: args.bookOn }));
 }

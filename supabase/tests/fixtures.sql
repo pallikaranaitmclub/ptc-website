@@ -117,3 +117,8 @@ insert into public.meeting_roles (id, t360_role_id, t360_meeting_id, role_name, 
 
 insert into public.t360_sync_runs (ran_at, outcome, meetings, roles) values
   (now() - interval '1 hour', 'ok', 1, 2);
+
+-- Role booking on the website (20261216090000_site_role_booking.sql): one
+-- open slot on meeting 150 (which stays on T360 booking).
+insert into public.meeting_role_slots (id, meeting_id, role_name) values
+  ('d5200000-0000-4000-8000-000000000001', '12000000-0000-4000-8000-000000000150', 'Timer');
