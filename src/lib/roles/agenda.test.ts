@@ -76,6 +76,14 @@ describe("buildAgenda", () => {
     for (const key of ["evaluations", "timer_report", "voting", "awards"]) expect(at(after, key) - at(before, key)).toBe(5 * 60_000);
   });
 
+  it("skips a segment whose minutes are not a whole number from 1 to 120 (a cleared box while editing)", () => {
+    const slots = [slot("Educational Speaker", "Kavi Example")];
+    const plan: AgendaPlan = { segments: effectiveSegments(null).map((s) => (s.key === "table_topics" ? { ...s, minutes: Number.NaN } : s)), pairings: [] };
+    const agenda = buildAgenda({ startsAt: STARTS, slots, plan });
+    expect(item(agenda, "table_topics")).toBeUndefined();
+    expect(item(agenda, "evaluations")).toBeDefined();
+  });
+
   it("scenario 3: Prepared Speaker 1 is paired with Evaluator 1, with the speech details", () => {
     const ps1 = slot("Prepared Speaker 1", "Asha Example", true, {
       speechTitle: "The Long Road",

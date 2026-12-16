@@ -139,7 +139,7 @@ export function AgendaEditor({
                     <input value={s.title} maxLength={AGENDA_LIMITS.title} onChange={(e) => update(i, { title: e.target.value })} className={`mt-2 ${inputBase} ${inputBorder}`} />
                   </label>
                   <label className="block font-semibold">
-                    Who<span className="sr-only"> for {title}</span> <span className="font-normal text-ink-soft">(optional)</span>
+                    Who<span className="sr-only"> for {title}</span> <span className="font-normal text-ink-soft">(optional, public)</span>
                     <input value={s.who ?? ""} maxLength={AGENDA_LIMITS.who} onChange={(e) => update(i, { who: e.target.value || null })} className={`mt-2 ${inputBase} ${inputBorder}`} />
                   </label>
                 </div>
@@ -188,7 +188,7 @@ export function AgendaEditor({
             <input value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} maxLength={AGENDA_LIMITS.title} className={`mt-2 ${inputBase} ${inputBorder}`} />
           </label>
           <label className="block font-semibold">
-            Who <span className="font-normal text-ink-soft">(optional)</span>
+            Who <span className="font-normal text-ink-soft">(optional, shown on the public agenda: use a name only if that person agreed)</span>
             <input value={draft.who} onChange={(e) => setDraft({ ...draft, who: e.target.value })} maxLength={AGENDA_LIMITS.who} className={`mt-2 ${inputBase} ${inputBorder}`} />
           </label>
           <label className="block font-semibold">

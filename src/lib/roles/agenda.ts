@@ -263,7 +263,8 @@ export function buildAgenda(args: { startsAt: string; theme?: string | null; slo
   let cursor = Date.parse(args.startsAt);
   const items: AgendaItem[] = [];
   for (const seg of effectiveSegments(args.plan)) {
-    if (!segmentShown(seg, slots)) continue;
+    const minutesOk = Number.isInteger(seg.minutes) && seg.minutes >= AGENDA_LIMITS.minutesMin && seg.minutes <= AGENDA_LIMITS.minutesMax;
+    if (!minutesOk || !segmentShown(seg, slots)) continue;
     let people: AgendaPerson[] = [];
     let notes: AgendaNote[] = [];
     let segSpeeches: Speech[] = [];
