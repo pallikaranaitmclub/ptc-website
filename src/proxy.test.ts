@@ -177,3 +177,26 @@ describe("A4 /members: signed out goes to the member login page", () => {
     expect(config.matcher).toEqual(expect.arrayContaining(["/members", "/members/:path*"]));
   });
 });
+
+describe("the agenda page's 404 (meeting agenda, scenario 6)", () => {
+  it("a published meeting booked in T360 has no agenda page; one booked on the website goes on", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (url.endsWith("/rpc/public_meetings")) return Response.json([{ number: 204 }, { number: 206 }]);
+        if (url.endsWith("/rpc/public_meeting_agenda")) {
+          const { p_number } = JSON.parse(String(init?.body)) as { p_number: number };
+          return Response.json(p_number === 206 ? { number: 206, title: "Meeting #206", theme: null, starts_at: "2027-03-07T10:15:00+00:00", ends_at: null, plan: null, slots: [] } : null);
+        }
+        return new Response("not found", { status: 404 });
+      }),
+    );
+    const rewrite = async (path: string) => (await proxy(new NextRequest(`http://localhost:3000${path}`))).headers.get("x-middleware-rewrite") ?? "";
+    expect(await rewrite("/meetings/204/agenda")).toContain("/_not-found-meeting");
+    expect(await rewrite("/meetings/206/agenda")).toBe("");
+    expect(await rewrite("/meetings/204")).toBe("");
+    const { config } = await import("./proxy");
+    expect(config.matcher).toContain("/meetings/:number/agenda");
+  });
+});

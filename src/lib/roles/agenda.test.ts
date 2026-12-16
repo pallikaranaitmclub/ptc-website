@@ -6,10 +6,14 @@ import {
   buildAgenda,
   effectiveSegments,
   parseAgendaPlan,
+  segmentShown,
+  segmentTimes,
   speakerSlots,
+  storedPlan,
   evaluatorSlots,
   type AgendaPlan,
   type AgendaSlot,
+  type PlanSegment,
 } from "./agenda";
 import { EMPTY_DETAILS, type RoleDetails } from "./site-booking";
 
@@ -196,6 +200,34 @@ describe("buildAgenda", () => {
   });
 });
 
+describe("storedPlan and segmentShown", () => {
+  it("a plan that is just the template is stored as no plan (the template)", () => {
+    expect(storedPlan({ segments: effectiveSegments(null), pairings: [] })).toBeNull();
+    expect(storedPlan({ segments: [], pairings: [] })).toBeNull();
+    const changed: AgendaPlan = { segments: effectiveSegments(null).map((s) => (s.key === "voting" ? { ...s, hidden: true } : s)), pairings: [] };
+    expect(storedPlan(changed)).toEqual(changed);
+    const paired: AgendaPlan = { segments: effectiveSegments(null), pairings: [{ speaker: "a", evaluator: "b" }] };
+    expect(storedPlan(paired)).toEqual({ segments: [], pairings: paired.pairings });
+  });
+
+  it("gives each editor row its times, or null when it does not show", () => {
+    const segs: PlanSegment[] = [
+      { key: "meet_greet", minutes: 15, hidden: false },
+      { key: "voting", minutes: 10, hidden: true },
+      { key: "awards", minutes: 0, hidden: false },
+      { key: "call_to_order", minutes: 5, hidden: false },
+    ];
+    expect(segmentTimes(STARTS, segs, [])).toEqual([{ startsAt: iso("15:45"), endsAt: iso("16:00") }, null, null, { startsAt: iso("16:00"), endsAt: iso("16:05") }]);
+  });
+
+  it("says whether a segment shows: not when hidden, Educational / Keynote only when booked", () => {
+    expect(segmentShown({ key: "voting", minutes: 10, hidden: true }, [])).toBe(false);
+    expect(segmentShown({ key: "educational", minutes: 10, hidden: false }, [slot("Educational Speaker")])).toBe(false);
+    expect(segmentShown({ key: "educational", minutes: 10, hidden: false }, [slot("Educational Speaker", "Kavi Example")])).toBe(true);
+    expect(segmentShown({ key: "custom", title: "Club business", who: null, minutes: 5, hidden: false }, [])).toBe(true);
+  });
+});
+
 describe("parseAgendaPlan", () => {
   const custom = { key: "custom", title: " Club   business ", who: "", minutes: 5, hidden: false };
   it("accepts a good plan, trimming custom text, blank who is none", () => {
@@ -213,7 +245,7 @@ describe("parseAgendaPlan", () => {
     ["a template segment twice", { segments: [{ key: "awards", minutes: 5, hidden: false }, { key: "awards", minutes: 5, hidden: false }], pairings: [] }],
     ["a blank custom title", { segments: [{ ...custom, title: "  " }], pairings: [] }],
     ["a custom title over 80", { segments: [{ ...custom, title: "t".repeat(81) }], pairings: [] }],
-    ["a format character", { segments: [{ ...custom, title: "Bad‮title" }], pairings: [] }],
+    ["a format character", { segments: [{ ...custom, title: "Bad\u202etitle" }], pairings: [] }],
     ["a pairing that is not a slot id", { segments: [], pairings: [{ speaker: "x", evaluator: "y" }] }],
     ["no pairings", { segments: [] }],
     ["41 segments", { segments: Array.from({ length: 41 }, (_, i) => ({ ...custom, title: `Item ${i}` })), pairings: [] }],

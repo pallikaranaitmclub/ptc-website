@@ -105,11 +105,46 @@ export function effectiveSegments(plan: AgendaPlan | null): PlanSegment[] {
   return [...plan.segments.map((s) => ({ ...s })), ...AGENDA_TEMPLATE.filter((s) => !have.has(s.key)).map((s) => fromTemplate(s.key))];
 }
 
+/**
+ * What to store for this plan: null when it is the template and has no
+ * pairings; segments [] when only the pairings differ from the template.
+ */
+export function storedPlan(plan: AgendaPlan): AgendaPlan | null {
+  const sameAsTemplate = JSON.stringify(effectiveSegments(plan)) === JSON.stringify(effectiveSegments(null));
+  if (sameAsTemplate && plan.pairings.length === 0) return null;
+  return { segments: sameAsTemplate ? [] : plan.segments, pairings: plan.pairings };
+}
+
 const SPEAKER = /^(?:(prepared speaker)|ice ?breaker(?: speech)?)(?: (\d{1,2}))?$/;
 const EVALUATOR = /^evaluator(?: (\d{1,2}))?$/;
 const EDUCATIONAL = /^(educational speaker|keynote speakers?)(?: \d{1,2})?$/;
 
 const numberOf = (m: RegExpExecArray, group: number) => Number(m[group] ?? 0);
+
+/** Whether a segment shows on the agenda: not when hidden; Educational / Keynote only when one of its roles is booked. */
+export function segmentShown(seg: PlanSegment, slots: readonly Pick<AgendaSlot, "roleName" | "booked">[]): boolean {
+  if (seg.hidden) return false;
+  return seg.key !== "educational" || slots.some((s) => s.booked && EDUCATIONAL.test(slotNameKey(s.roleName)));
+}
+
+/**
+ * The clock times of each segment in this order (ISO UTC), or null for one
+ * that does not show or has minutes outside 1 to 120 (it takes no time).
+ */
+export function segmentTimes(startsAt: string, segments: readonly PlanSegment[], slots: readonly Pick<AgendaSlot, "roleName" | "booked">[]): ({ startsAt: string; endsAt: string } | null)[] {
+  const out: ({ startsAt: string; endsAt: string } | null)[] = [];
+  let cursor = Date.parse(startsAt);
+  for (const s of segments) {
+    const ok = Number.isInteger(s.minutes) && s.minutes >= AGENDA_LIMITS.minutesMin && s.minutes <= AGENDA_LIMITS.minutesMax;
+    if (!ok || !segmentShown(s, slots)) {
+      out.push(null);
+      continue;
+    }
+    out.push({ startsAt: new Date(cursor).toISOString(), endsAt: new Date(cursor + s.minutes * 60_000).toISOString() });
+    cursor += s.minutes * 60_000;
+  }
+  return out;
+}
 
 /** Prepared Speaker slots by number, then Ice Breaker slots by number (open ones too). */
 export function speakerSlots<T extends Pick<AgendaSlot, "roleName">>(slots: readonly T[]): T[] {
@@ -228,8 +263,7 @@ export function buildAgenda(args: { startsAt: string; theme?: string | null; slo
   let cursor = Date.parse(args.startsAt);
   const items: AgendaItem[] = [];
   for (const seg of effectiveSegments(args.plan)) {
-    if (seg.hidden) continue;
-    if (seg.key === "educational" && educational.length === 0) continue;
+    if (!segmentShown(seg, slots)) continue;
     let people: AgendaPerson[] = [];
     let notes: AgendaNote[] = [];
     let segSpeeches: Speech[] = [];
@@ -284,7 +318,7 @@ export const agendaTimeText = (item: Pick<AgendaItem, "startsAt" | "endsAt">) =>
 
 // The database refuses these in any text: control characters and the format
 // characters that hide or reorder text.
-const BAD_CHARS = /[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]/;
+const BAD_CHARS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/;
 const SLOT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export type PlanResult = { ok: true; plan: AgendaPlan | null } | { ok: false; part: "plan" | "segments" | "pairings" };

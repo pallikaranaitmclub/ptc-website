@@ -91,6 +91,42 @@ export const SEED_BOOKING = {
   slot: (n: number) => `5e7e2e00-0000-4000-8000-${String(n).padStart(12, "0")}`,
 } as const;
 
+/**
+ * Meeting agenda from booked roles: Meeting #97 (a low number, like #98),
+ * booked on the website, starting 3:45 PM India time on Sunday 17 Jan 2027.
+ * Prepared Speaker 1 is held by a person who does not show on the website
+ * (with speech details), Evaluator 1 by one who does; the Educational
+ * Speaker is open, so that segment is hidden.
+ */
+export const SEED_AGENDA = {
+  meetingId: id(95),
+  number: 97,
+  startsAt: "2027-01-17T10:15:00.000Z",
+  speaker: { personId: id(93), name: "Hidden Speaker Agendatest" },
+  evaluator: { personId: id(94), name: "Shown Evaluator Agendatest" },
+  speech: { title: "The Quiet Lake Agenda", path: "Presentation Mastery", level: 2, project: "Ice Breaker" },
+  slot: (n: number) => `a6e7da00-0000-4000-8000-${String(n).padStart(12, "0")}`,
+} as const;
+
+function agendaSlots() {
+  const slot = (n: number, role_name: string, person_id: string | null = null) => ({ id: SEED_AGENDA.slot(n), meeting_id: SEED_AGENDA.meetingId, role_name, person_id, guest_name: null });
+  return [
+    slot(1, "Sergeant at Arms"),
+    {
+      ...slot(2, "Prepared Speaker 1", SEED_AGENDA.speaker.personId),
+      speech_title: SEED_AGENDA.speech.title,
+      pathways_path: SEED_AGENDA.speech.path,
+      pathways_level: SEED_AGENDA.speech.level,
+      project: SEED_AGENDA.speech.project,
+      minutes_min: 5,
+      minutes_max: 7,
+    },
+    slot(3, "Evaluator 1", SEED_AGENDA.evaluator.personId),
+    slot(4, "Educational Speaker"),
+    slot(5, "Table Topics Master"),
+  ];
+}
+
 function bookingSlots() {
   const slot = (n: number, role_name: string, holder: { person_id?: string; guest_name?: string } = {}) => ({
     id: SEED_BOOKING.slot(n),
@@ -158,7 +194,7 @@ function roleBoardSeed(): RoleBoardFakeTables {
 export function adminSeedState(): Partial<FakeState> & RoleBoardFakeTables {
   return {
     ...roleBoardSeed(),
-    meeting_role_slots: bookingSlots(),
+    meeting_role_slots: [...bookingSlots(), ...agendaSlots()],
     guest_registrations: SEED_GUESTS.map((g, i) => ({
       id: id(1 + i),
       full_name: g.name,
@@ -278,6 +314,8 @@ export function adminSeedState(): Partial<FakeState> & RoleBoardFakeTables {
       },
       { ...rolePerson(SEED_BOOKING.member.personId, SEED_BOOKING.member.name, null), auth_user_id: FAKE_BOOKING_MEMBER.id },
       { ...rolePerson(SEED_BOOKING.hidden.personId, SEED_BOOKING.hidden.name, null), consent_profile: false },
+      { ...rolePerson(SEED_AGENDA.speaker.personId, SEED_AGENDA.speaker.name, null), consent_profile: false },
+      rolePerson(SEED_AGENDA.evaluator.personId, SEED_AGENDA.evaluator.name, null),
     ],
     storage_objects: [
       (() => {
@@ -314,6 +352,20 @@ export function adminSeedState(): Partial<FakeState> & RoleBoardFakeTables {
         theme: "Test Theme Booking",
         starts_at: SEED_BOOKING.startsAt,
         ends_at: "2027-01-10T12:30:00.000Z",
+        status: "published",
+        kind: "regular",
+        venue_override: null,
+        agenda: [],
+        recap: null,
+        role_booking: "site",
+      },
+      {
+        id: SEED_AGENDA.meetingId,
+        number: SEED_AGENDA.number,
+        title: `Meeting #${SEED_AGENDA.number}`,
+        theme: null,
+        starts_at: SEED_AGENDA.startsAt,
+        ends_at: "2027-01-17T12:15:00.000Z",
         status: "published",
         kind: "regular",
         venue_override: null,
