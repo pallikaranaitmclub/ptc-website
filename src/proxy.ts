@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { isAdminPublicPath, readAdminAuthConfig, sessionCookieOptions } from "@/lib/admin/auth-config";
 import { FAKE_SESSION_COOKIE, fakeSessionUser } from "@/lib/admin/fake-auth";
 import { meetings as seedMeetings } from "@/content/seed";
-import { meetingGate, parseMeetingNumber } from "@/lib/content/meeting-gate";
+import { meetingGate, numberCheck, parseMeetingNumber } from "@/lib/content/meeting-gate";
 import { publicReader } from "@/lib/forms/reader";
 import { TABLE_TOPICS } from "@/content/table-topics";
 import { topicNumberFrom } from "@/lib/table-topics/practice";
@@ -16,10 +16,18 @@ const isPublishedMeeting = meetingGate(async () => {
   return rows.length > 0 ? rows.map((r) => r.number) : seedMeetings.map((m) => m.number);
 });
 
+/** Whether a published meeting is booked on the website, so it has an agenda page (public_meeting_agenda). */
+const hasSiteAgenda = numberCheck(async (number) => {
+  const reader = publicReader();
+  if (!reader) throw new Error("no reader");
+  return (await reader.publicMeetingAgenda(number)) !== null;
+});
+
 /**
- * /meetings/<n> and /gallery/<n>: an unknown or draft number gets the site's 404 page with a
- * real 404 status (see src/lib/content/meeting-gate.ts). Rewriting to a path
- * with no route renders app/not-found.tsx with status 404. Anything else goes on.
+ * /meetings/<n>, /meetings/<n>/agenda and /gallery/<n>: an unknown or draft number gets the
+ * site's 404 page with a real 404 status (see src/lib/content/meeting-gate.ts). The agenda page
+ * of a meeting booked in T360 is not found too. Rewriting to a path with no route renders
+ * app/not-found.tsx with status 404. Anything else goes on.
  */
 async function meetingProxy(request: NextRequest): Promise<NextResponse> {
   // Never decoded: a meeting number is plain digits, so anything else (including
@@ -29,6 +37,9 @@ async function meetingProxy(request: NextRequest): Promise<NextResponse> {
   const number = parseMeetingNumber(segment);
   const published = number === null ? false : await isPublishedMeeting(number);
   if (published === false) return NextResponse.rewrite(new URL("/_not-found-meeting", request.url));
+  if (number !== null && request.nextUrl.pathname.endsWith("/agenda") && (await hasSiteAgenda(number)) === false) {
+    return NextResponse.rewrite(new URL("/_not-found-meeting", request.url));
+  }
   return NextResponse.next();
 }
 
@@ -118,5 +129,5 @@ function noStore(response: NextResponse): NextResponse {
 }
 
 export const config = {
-  matcher: ["/admin", "/admin/:path*", "/members", "/members/:path*", "/meetings/:number", "/gallery/:number", "/table-topics/:topic"],
+  matcher: ["/admin", "/admin/:path*", "/members", "/members/:path*", "/meetings/:number", "/meetings/:number/agenda", "/gallery/:number", "/table-topics/:topic"],
 };

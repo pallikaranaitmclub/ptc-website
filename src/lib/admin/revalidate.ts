@@ -12,13 +12,14 @@ import { BEFORE_CHARTER_PATH } from "@/lib/content/album-paths";
  */
 const RECAPS = "/meetings/[number]";
 const ALBUMS = "/gallery/[number]";
+const AGENDAS = "/meetings/[number]/agenda";
 
 const PAGES_BY_TAG: Record<ContentTag, string[]> = {
   [CONTENT_TAGS.settings]: ["/", "/visit", "/contact", "/privacy", "/100", "/guestbook"],
-  [CONTENT_TAGS.meetings]: ["/", "/100", "/meetings", RECAPS, "/journey", "/wall-of-fame", "/gallery", ALBUMS],
+  [CONTENT_TAGS.meetings]: ["/", "/100", "/meetings", RECAPS, AGENDAS, "/journey", "/wall-of-fame", "/gallery", ALBUMS],
   [CONTENT_TAGS.guestbook]: ["/guestbook", "/100"],
   [CONTENT_TAGS.testimonials]: ["/", "/testimonials"],
-  [CONTENT_TAGS.people]: ["/", "/100", "/wall-of-fame", "/testimonials", "/excom", RECAPS],
+  [CONTENT_TAGS.people]: ["/", "/100", "/wall-of-fame", "/testimonials", "/excom", RECAPS, AGENDAS],
   [CONTENT_TAGS.awards]: ["/wall-of-fame", RECAPS],
   [CONTENT_TAGS.milestones]: ["/journey"],
   [CONTENT_TAGS.faqs]: ["/new-to-toastmasters"],

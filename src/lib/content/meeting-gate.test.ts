@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { meetingGate, parseMeetingNumber } from "./meeting-gate";
+import { meetingGate, numberCheck, parseMeetingNumber } from "./meeting-gate";
 
 describe("parseMeetingNumber", () => {
   it("accepts plain meeting numbers only", () => {
@@ -112,5 +112,38 @@ describe("R2 meetingGate does not let unknown numbers reach the database on ever
     expect(await gate(105)).toBe(true);
     for (let i = 0; i < 10; i++) expect(await gate(105)).toBe(true);
     expect(list).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("numberCheck (the agenda page of a T360 meeting is a real 404)", () => {
+  it("keeps each number's answer for the time given, then asks again", async () => {
+    let site = new Set([106]);
+    const check = vi.fn(async (n: number) => site.has(n));
+    let t = 0;
+    const isSite = numberCheck(check, { ttlMs: 60_000, now: () => t });
+    expect(await isSite(106)).toBe(true);
+    expect(await isSite(105)).toBe(false);
+    expect(await isSite(106)).toBe(true);
+    expect(check).toHaveBeenCalledTimes(2);
+    site = new Set([105]);
+    t = 60_000;
+    expect(await isSite(105)).toBe(true);
+    expect(await isSite(106)).toBe(false);
+  });
+
+  it("a failed check is null (the page decides) and is not kept; it keeps at most maxEntries numbers", async () => {
+    let fail = true;
+    const check = vi.fn(async (n: number) => {
+      if (fail) throw new Error("down");
+      return n > 0;
+    });
+    const isSite = numberCheck(check, { maxEntries: 2, now: () => 0 });
+    expect(await isSite(1)).toBeNull();
+    fail = false;
+    expect(await isSite(1)).toBe(true);
+    await isSite(2);
+    await isSite(3);
+    await isSite(1);
+    expect(check).toHaveBeenCalledTimes(5);
   });
 });

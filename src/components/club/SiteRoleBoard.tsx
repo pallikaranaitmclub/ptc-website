@@ -24,6 +24,8 @@ type Props = {
   startsAt: string;
   /** "Share open roles on WhatsApp" (rolesShareUrl with bookOn "site"). */
   shareUrl: string;
+  /** The meeting's agenda page, built from these slots (/meetings/<n>/agenda). */
+  agendaHref: string;
   viewer: BoardViewer;
   tone?: "white" | "fair";
 };
@@ -35,7 +37,7 @@ type Props = {
  * edits the details of their own; within 24 hours of the start Withdraw becomes
  * "Ask the VPE". The database checks every rule again.
  */
-export function SiteRoleBoard({ groups, startsAt, shareUrl, viewer, tone = "fair" }: Props) {
+export function SiteRoleBoard({ groups, startsAt, shareUrl, agendaHref, viewer, tone = "fair" }: Props) {
   const mine = viewer.kind === "member" ? viewer.mine : [];
   const held = mine.map((r) => r.roleName);
   return (
@@ -117,6 +119,9 @@ export function SiteRoleBoard({ groups, startsAt, shareUrl, viewer, tone = "fair
           ))}
         </div>
         <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+          <Link href={agendaHref} className={buttonClasses("primary")}>
+            See the agenda
+          </Link>
           <a href={shareUrl} className={buttonClasses("secondary")}>
             Share open roles on WhatsApp
           </a>

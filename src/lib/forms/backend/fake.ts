@@ -26,6 +26,7 @@ import {
   type MarkAlertArgs,
   type MeetingRoleDoorRow,
   type SlotDoorRow,
+  type MeetingAgendaDoor,
   type RsvpArgs,
 } from "./types";
 
@@ -102,6 +103,8 @@ export type FakeMeetingRow = {
   recap?: string | null;
   /** Where members book roles (20261216090000_site_role_booking.sql); missing means t360. */
   role_booking?: "t360" | "site";
+  /** Agenda changes (20261217090000_meeting_agenda.sql); missing or null means the template. */
+  agenda_plan?: unknown;
 };
 
 export type FakePersonRow = {
@@ -849,6 +852,34 @@ export class FakeFormsBackend implements DoorsBackend {
         status: s.person_id !== null || s.guest_name !== null ? "booked" : "open",
         display_name: s.guest_name !== null ? "Guest" : s.person_id !== null ? (this.publicPerson(s.person_id)?.full_name ?? null) : null,
       }));
+  }
+
+  /**
+   * As public_meeting_agenda(p_number): a published meeting booked on the
+   * website with its agenda plan and every slot with its details, names
+   * masked as in publicMeetingSlots; null for any other meeting.
+   */
+  async publicMeetingAgenda(number: number): Promise<MeetingAgendaDoor | null> {
+    const m = this.store.state.meetings.find((x) => x.status === "published" && x.number === number && x.role_booking === "site");
+    if (!m) return null;
+    const masked = new Map((await this.publicMeetingSlots(number)).map((r) => [r.slot_id, r]));
+    const slots = this.store.state.meeting_role_slots
+      .filter((s) => s.meeting_id === m.id)
+      .sort((a, b) => byText(a.role_name, b.role_name) || byText(a.id, b.id))
+      .map((s) => ({
+        ...masked.get(s.id)!,
+        speech_title: s.speech_title ?? null,
+        pathways_path: s.pathways_path ?? null,
+        pathways_level: s.pathways_level ?? null,
+        project: s.project ?? null,
+        minutes_min: s.minutes_min ?? null,
+        minutes_max: s.minutes_max ?? null,
+        word: s.word ?? null,
+        idiom: s.idiom ?? null,
+        quote: s.quote ?? null,
+        theme: s.theme ?? null,
+      }));
+    return { number: m.number, title: m.title, theme: m.theme, starts_at: m.starts_at, ends_at: m.ends_at, plan: structuredClone(m.agenda_plan ?? null), slots };
   }
 
   async publicCelebration(): Promise<CelebrationJson | null> {

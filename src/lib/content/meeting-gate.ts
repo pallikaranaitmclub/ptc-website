@@ -76,3 +76,30 @@ export function meetingGate(listNumbers: () => Promise<number[]>, options: Meeti
     return cache!.numbers.has(number);
   };
 }
+
+export type NumberCheckOptions = { ttlMs?: number; maxEntries?: number; now?: () => number };
+
+/**
+ * A yes or no about one meeting number, kept for `ttlMs` (the public pages'
+ * minute) per number, at most `maxEntries` numbers (the oldest go first). A
+ * failed check answers null and is not kept. Used behind the meeting gate,
+ * so only published numbers ever reach it.
+ */
+export function numberCheck(check: (number: number) => Promise<boolean>, options: NumberCheckOptions = {}): (number: number) => Promise<boolean | null> {
+  const { ttlMs = 60_000, maxEntries = 500, now = Date.now } = options;
+  const kept = new Map<number, { at: number; answer: boolean }>();
+  return async (number) => {
+    const hit = kept.get(number);
+    if (hit && now() - hit.at < ttlMs) return hit.answer;
+    let answer: boolean;
+    try {
+      answer = await check(number);
+    } catch {
+      return null;
+    }
+    kept.delete(number);
+    kept.set(number, { at: now(), answer });
+    while (kept.size > maxEntries) kept.delete(kept.keys().next().value!);
+    return answer;
+  };
+}

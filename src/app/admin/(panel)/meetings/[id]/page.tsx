@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { AgendaEditor, CopyText } from "@/components/admin/AgendaEditor";
 import { AddLeaderForm, AwardForm } from "@/components/admin/ClubForms";
 import { PhotoUploader } from "@/components/admin/GalleryForms";
 import { MeetingForm } from "@/components/admin/MeetingForm";
@@ -8,12 +9,16 @@ import { PhotoList } from "@/components/admin/PhotoList";
 import { RoleSlotsPanel } from "@/components/admin/RoleSlots";
 import { T360RolesPanel } from "@/components/admin/T360";
 import { Notice, PageHeading, cardClass, linkClass } from "@/components/admin/ui";
+import { adminAgendaSlots } from "@/lib/admin/agenda";
 import { matchT360 } from "@/lib/admin/role-board";
 import { adminSlotGroups } from "@/lib/admin/role-slots";
 import { utcToIndia } from "@/lib/admin/times";
 import { serverNow } from "@/lib/test-clock";
 import { isUuid } from "@/lib/admin/validate";
+import { agendaShareText, buildAgenda } from "@/lib/roles/agenda";
+import { siteUrl } from "@/lib/site";
 import { saveAward } from "../../../_actions/club";
+import { agendaAction } from "../../../_actions/agenda";
 import { addLeader, saveMeeting } from "../../../_actions/meetings";
 import { roleSlotAction } from "../../../_actions/role-slots";
 import { adminPageData, one, photoPreviews, readT360, readT360Roles } from "../../../_lib";
@@ -34,6 +39,7 @@ export default async function EditMeetingPage({ params, searchParams }: PageProp
     readT360(admin.data),
     admin.data.roleSlots(id).catch(() => null),
   ]);
+  const agendaPlan = siteRoles?.roleBooking === "site" ? await admin.data.getAgendaPlan(id).catch(() => undefined) : undefined;
   if (!meeting) notFound();
   // Roles from T360: the T360 meeting on this meeting's India date (AC8)
   const t360Match = t360.meetings ? matchT360(meeting.startsAt, t360.meetings) : null;
@@ -47,6 +53,15 @@ export default async function EditMeetingPage({ params, searchParams }: PageProp
   const addedLeader = leaderId && isUuid(leaderId) ? people.find((p) => p.id === leaderId) : undefined;
   const awards = allAwards.filter((a) => a.meetingId === meeting.id);
   const personOptions = people.map((p) => ({ id: p.id, fullName: p.fullName, isPublic: p.consentProfile }));
+  // The agenda's copy texts, built here from admin data: WhatsApp with full names (the member group), LinkedIn with public names only.
+  const agendaTexts =
+    siteRoles && agendaPlan !== undefined
+      ? (["whatsapp", "linkedin"] as const).map((format) => {
+          const slots = adminAgendaSlots(siteRoles.slots, people, format === "whatsapp" ? "full" : "public");
+          const agenda = buildAgenda({ startsAt: meeting.startsAt, theme: meeting.theme, slots, plan: agendaPlan });
+          return agendaShareText({ meetingNumber: meeting.number, startsAt: meeting.startsAt, theme: meeting.theme, agenda, pageUrl: `${siteUrl()}/meetings/${meeting.number}/agenda`, format });
+        })
+      : null;
   const start = utcToIndia(meeting.startsAt);
   const end = meeting.endsAt ? utcToIndia(meeting.endsAt) : null;
 
@@ -115,6 +130,28 @@ export default async function EditMeetingPage({ params, searchParams }: PageProp
       ) : (
         <Notice tone="info">The roles booked on the website could not be read right now. Please reload the page.</Notice>
       )}
+
+      {siteRoles?.roleBooking === "site" &&
+        (agendaPlan === undefined || !agendaTexts ? (
+          <Notice tone="info">The agenda could not be read right now. Please reload the page.</Notice>
+        ) : (
+          <>
+            <AgendaEditor
+              meetingId={meeting.id}
+              meetingNumber={meeting.number}
+              published={meeting.status === "published"}
+              startsAt={meeting.startsAt}
+              theme={meeting.theme}
+              slots={adminAgendaSlots(siteRoles.slots, people, "full")}
+              plan={agendaPlan}
+              action={agendaAction}
+            />
+            <div className="grid gap-6 md:grid-cols-2" aria-label="Agenda texts to paste">
+              <CopyText id="copy-whatsapp" label="Copy for WhatsApp" hint="For the members' WhatsApp group: full names of everyone booked, guests too. From the saved agenda." text={agendaTexts[0]} />
+              <CopyText id="copy-linkedin" label="Copy for LinkedIn" hint={'For a public post: a name only when "Show this person on the website" is on; guests show as Guest.'} text={agendaTexts[1]} />
+            </div>
+          </>
+        ))}
 
       <T360RolesPanel match={t360Roles === null ? null : t360Match} roles={t360Roles ?? []} summary={t360.summary} now={serverNow()} />
 

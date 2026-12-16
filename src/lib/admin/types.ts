@@ -5,6 +5,7 @@
  * Column names and limits follow supabase/migrations.
  */
 
+import type { AgendaPlan } from "@/lib/roles/agenda";
 import type { RoleDetails } from "@/lib/roles/site-booking";
 
 export type GuestbookStatus = "pending" | "approved" | "rejected";
@@ -333,6 +334,10 @@ export interface AdminData {
   assignRoleSlot(id: string, holder: SlotHolder): Promise<void>;
   /** Back to t360 with bookings: invalid with detail site_bookings_exist. */
   setRoleBooking(meetingId: string, mode: RoleBooking): Promise<void>;
+  /** meetings.agenda_plan (20261217090000_meeting_agenda.sql); null is the template. */
+  getAgendaPlan(meetingId: string): Promise<AgendaPlan | null>;
+  /** Saves the meeting's agenda changes, or null to go back to the template. A refused plan is invalid with detail plan, segments or pairings. */
+  saveAgendaPlan(meetingId: string, plan: AgendaPlan | null): Promise<void>;
 
   listSettings(): Promise<Setting[]>;
   saveSettings(rows: Setting[]): Promise<void>;

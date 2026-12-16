@@ -11,7 +11,7 @@ import { MainNav } from "./MainNav";
  */
 export function Header({ clubName }: { clubName: string }) {
   return (
-    <header className="sticky top-0 z-40 border-b border-cool-gray bg-white">
+    <header className="sticky top-0 z-40 border-b border-cool-gray bg-white print:static">
       <Container className="relative flex items-center justify-between gap-4 py-4">
         <Link href="/" className="flex min-w-0 items-center gap-4 rounded-button">
           <Image

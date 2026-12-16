@@ -19,7 +19,7 @@ export function Footer({ settings }: { settings: SiteSettings }) {
   }
   const linkClass = "inline-flex min-h-11 items-center font-semibold text-white underline underline-offset-4 hover:no-underline";
   return (
-    <footer className="bg-loyal-blue text-white">
+    <footer className="bg-loyal-blue text-white print:bg-white print:text-ink">
       <Container className="py-14 md:py-16">
         <div className="flex flex-col gap-8 lg:flex-row lg:items-start lg:justify-between">
           <div className="flex flex-col gap-6 sm:flex-row sm:items-center">
@@ -29,7 +29,7 @@ export function Footer({ settings }: { settings: SiteSettings }) {
               width={96}
               height={Math.round((96 * LOGO.white.height) / LOGO.white.width)}
               unoptimized
-              className="h-auto w-24 shrink-0"
+              className="h-auto w-24 shrink-0 print:hidden"
             />
             <div>
               <p className="font-heading text-h3 font-semibold">{club.name}</p>
@@ -39,7 +39,7 @@ export function Footer({ settings }: { settings: SiteSettings }) {
               </p>
             </div>
           </div>
-          <ul className="grid grid-cols-2 gap-x-6 gap-y-1 md:max-w-md" aria-label="Club pages">
+          <ul className="grid grid-cols-2 gap-x-6 gap-y-1 md:max-w-md print:hidden" aria-label="Club pages">
             {[...NAV_ITEMS.slice(1), ...MORE_ITEMS].map((item) => (
               <li key={item.href}>
                 <Link className={linkClass} href={item.href}>
@@ -48,7 +48,7 @@ export function Footer({ settings }: { settings: SiteSettings }) {
               </li>
             ))}
           </ul>
-          <ul className="flex shrink-0 flex-col items-start gap-1" aria-label="Useful links">
+          <ul className="flex shrink-0 flex-col items-start gap-1 print:hidden" aria-label="Useful links">
             <li>
               <a className={`${linkClass} whitespace-nowrap`} href={links.toastmasters}>
                 Toastmasters International
@@ -78,7 +78,7 @@ export function Footer({ settings }: { settings: SiteSettings }) {
             </li>
           </ul>
         </div>
-        <div className="mt-10 space-y-4 border-t border-white/40 pt-8 text-small">
+        <div className="mt-10 space-y-4 border-t border-white/40 pt-8 text-small print:border-cool-gray">
           {FOOTER_STATEMENTS.map((statement) => (
             <p key={statement.slice(0, 40)}>{statement}</p>
           ))}

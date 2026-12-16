@@ -213,8 +213,19 @@ export default async function MeetingPage({ params }: PageProps<"/meetings/[numb
       </Section>
 
       {siteRoles ? (
-        <Suspense fallback={<SiteRoleBoard groups={siteRoles.groups} meetingNumber={meeting.number} startsAt={meeting.startsAt} shareUrl={siteRoles.shareUrl} viewer={{ kind: "pending" }} />}>
-          <SiteRoleBoardLive groups={siteRoles.groups} meetingNumber={meeting.number} startsAt={meeting.startsAt} shareUrl={siteRoles.shareUrl} />
+        <Suspense
+          fallback={
+            <SiteRoleBoard
+              groups={siteRoles.groups}
+              meetingNumber={meeting.number}
+              startsAt={meeting.startsAt}
+              shareUrl={siteRoles.shareUrl}
+              agendaHref={`/meetings/${meeting.number}/agenda`}
+              viewer={{ kind: "pending" }}
+            />
+          }
+        >
+          <SiteRoleBoardLive groups={siteRoles.groups} meetingNumber={meeting.number} startsAt={meeting.startsAt} shareUrl={siteRoles.shareUrl} agendaHref={`/meetings/${meeting.number}/agenda`} />
         </Suspense>
       ) : (
         roles && <RoleBoard board={roles.board} synced={roles.synced} shareUrl={roles.shareUrl} tone="fair" />
