@@ -62,6 +62,15 @@ Members keep using T360 through December 2026. You can switch one meeting at a t
 7. To tell the club, use **Share open roles on WhatsApp** on the meeting's page. The website sends no emails.
 8. **Switch back to T360** works only when no role of the meeting is booked. If any is, clear them first (tell those members), then switch back.
 
+## Meeting agenda
+A meeting booked on the website gets an agenda page at `/meetings/<number>/agenda`, linked from its roles with **See the agenda**. It follows the bookings by itself: when someone books, withdraws or is assigned, the agenda changes. There is no publish step. Clock times start at the meeting's start time, in India time. A role nobody has booked shows "Open". The page shows a member's name only while **Show this person on the website** is on; otherwise it says "Member". A guest always shows as "Guest". Anyone can print the page with **Print the agenda**. Nothing is emailed or posted for you.
+1. Open **Meetings** and tap the meeting. Under **Agenda**, change the minutes of any segment, move it with **Up** and **Down**, untick **Show** to hide it, or **Add a segment** with a title, an optional person or note, and minutes. Tap **Save agenda**. The times below each segment change as you edit.
+2. The Educational or Keynote segment shows only when someone has that role.
+3. Speeches are paired with evaluators in order: the first booked speaker (Prepared Speakers, then Ice Breakers) with Evaluator 1, and so on. To change a pair, choose another evaluator under **Speakers and evaluators** and tap **Save agenda**.
+4. **Reset to template** goes back to the usual 17 segments and the order pairing.
+5. **Copy for WhatsApp** copies the agenda with full names, for the club group. **Copy for LinkedIn** copies it with only the names of people who said yes to the website, and "Member" for the rest. If copying does not work on your phone, open **Show the text** and copy it by hand.
+6. Every change is kept in the change log.
+
 ## Change contact details
 1. Open **Settings**. Change the meeting day and time, the venue, the contact person and phone, or the **President's message** (it shows only with the President's name and their consent switch on; the photo comes from People: the President of the newest ExCom term, spelt the same as the name here, when **Show this person on the website** and **Show their photo** are on).
 2. Write phone numbers with the country code, for example +91 90000 00000.
