@@ -54,7 +54,7 @@ as $$
     when p_value is null or p_value = 'null'::jsonb then p_optional
     when pg_catalog.jsonb_typeof(p_value) <> 'string' then false
     else pg_catalog.char_length(pg_catalog.btrim(p_value #>> '{}')) between (case when p_optional then 0 else 1 end) and p_max
-         and (p_value #>> '{}') !~ '[\u0001-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]'
+         and (p_value #>> '{}') !~ '[\u0001-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]'
   end;
 $$;
 revoke all on function private.agenda_text_ok(jsonb, integer, boolean) from public;

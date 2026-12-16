@@ -205,7 +205,7 @@ begin
       ('{"segments":[{"key":"custom","minutes":5,"hidden":false}],"pairings":[]}', 'segments', 'a custom segment with no title'),
       ('{"segments":[{"key":"custom","title":"  ","minutes":5,"hidden":false}],"pairings":[]}', 'segments', 'a custom segment with a blank title'),
       (jsonb_build_object('segments', jsonb_build_array(jsonb_build_object('key', 'custom', 'title', repeat('t', 81), 'minutes', 5, 'hidden', false)), 'pairings', '[]'::jsonb), 'segments', 'a custom title over 80 characters'),
-      (jsonb_build_object('segments', jsonb_build_array(jsonb_build_object('key', 'custom', 'title', E'Bad‮title', 'minutes', 5, 'hidden', false)), 'pairings', '[]'::jsonb), 'segments', 'a custom title with a format character'),
+      (jsonb_build_object('segments', jsonb_build_array(jsonb_build_object('key', 'custom', 'title', E'Bad\u202etitle', 'minutes', 5, 'hidden', false)), 'pairings', '[]'::jsonb), 'segments', 'a custom title with a format character'),
       (jsonb_build_object('segments', jsonb_build_array(jsonb_build_object('key', 'custom', 'title', 'Fine', 'who', E'Line\nbreak', 'minutes', 5, 'hidden', false)), 'pairings', '[]'::jsonb), 'segments', 'a who text with a control character'),
       (jsonb_build_object('segments', (select jsonb_agg(jsonb_build_object('key', 'custom', 'title', 'Item ' || i, 'minutes', 1, 'hidden', false)) from generate_series(1, 41) i), 'pairings', '[]'::jsonb), 'segments', 'more than 40 segments')
     ) v(p, detail, name)
