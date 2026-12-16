@@ -21,6 +21,9 @@
  * T360 roles only for a published meeting matched one to one by India date,
  * the site name only with consent, never the T360 name, and the time of the
  * newest good sync run.
+ * The meeting agenda (20261217090000_meeting_agenda.sql) adds
+ * public_meeting_agenda: a published website-booked meeting's agenda plan
+ * and every slot with its details, names masked as in public_meeting_slots.
  */
 import { spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
@@ -51,7 +54,8 @@ type Call =
   | { door: "public_celebration"; args: Record<string, never> }
   | { door: "read"; args: { fn: ReadDoor; arg?: number | null } }
   | { door: "meeting_roles"; args: { p_number: number } }
-  | { door: "meeting_slots"; args: { p_number: number } };
+  | { door: "meeting_slots"; args: { p_number: number } }
+  | { door: "meeting_agenda"; args: { p_number: number } };
 type ReadDoor =
   | "public_meetings"
   | "public_meeting"
@@ -160,6 +164,9 @@ const t360Role = (n: number, meeting: string, role_name: string, status: "open" 
   person_id,
 });
 
+// The agenda changes of the website-booked meeting (no pairings: they need its slots to exist first).
+const SITE_PLAN = { segments: [{ key: "custom", title: "Club business", who: "Secretary", minutes: 5, hidden: false }], pairings: [] };
+
 const SEED: Pick<
   FakeState,
   | "meetings"
@@ -186,7 +193,7 @@ const SEED: Pick<
     // Role board: a second published meeting on the in-progress meeting's India date (one second earlier).
     { id: M.twin, number: 97, title: "Same Day Twin", theme: null, starts_at: new Date(NOW - HOUR - 1000).toISOString(), ends_at: at(1), status: "published", kind: "regular", venue_override: null, agenda: [] },
     // Role booking on the website: a published website-booked meeting (with a T360 meeting on its date too) and a draft one.
-    { id: M.site, number: 96, title: "Site Booked", theme: null, starts_at: at(240), ends_at: at(242), status: "published", kind: "regular", venue_override: null, agenda: [], role_booking: "site" },
+    { id: M.site, number: 96, title: "Site Booked", theme: null, starts_at: at(240), ends_at: at(242), status: "published", kind: "regular", venue_override: null, agenda: [], role_booking: "site", agenda_plan: SITE_PLAN },
     { id: M.siteDraft, number: 95, title: "Site Draft", theme: null, starts_at: at(264), ends_at: at(266), status: "draft", kind: "regular", venue_override: null, agenda: [], role_booking: "site" },
   ],
   people: [
@@ -288,7 +295,7 @@ const SEED: Pick<
   ],
   meeting_role_slots: [
     { id: uuid("d4", 1), meeting_id: M.site, role_name: "Timer", person_id: null, guest_name: null },
-    { id: uuid("d4", 2), meeting_id: M.site, role_name: "Prepared Speaker 3", person_id: P.a, guest_name: null },
+    { id: uuid("d4", 2), meeting_id: M.site, role_name: "Prepared Speaker 3", person_id: P.a, guest_name: null, speech_title: "Contract Speech", pathways_level: 3, minutes_min: 5, minutes_max: 7 },
     { id: uuid("d4", 3), meeting_id: M.site, role_name: "Evaluator 1", person_id: P.b, guest_name: null },
     { id: uuid("d4", 4), meeting_id: M.site, role_name: "Grammarian", person_id: null, guest_name: "Contract Visitor" },
     { id: uuid("d4", 5), meeting_id: M.siteDraft, role_name: "Timer", person_id: null, guest_name: null },
@@ -416,6 +423,13 @@ const OPEN_MEETING_ROLES = okJson([
 const roles = (p_number: number): Call => ({ door: "meeting_roles", args: { p_number } });
 const slots = (p_number: number): Call => ({ door: "meeting_slots", args: { p_number } });
 const slotRow = (n: number, role_name: string, status: "open" | "booked", display_name: string | null) => ({ slot_id: uuid("d4", n), role_name, status, display_name });
+const agenda = (p_number: number): Call => ({ door: "meeting_agenda", args: { p_number } });
+const NO_DETAILS: Record<string, string | number | null> = { speech_title: null, pathways_path: null, pathways_level: null, project: null, minutes_min: null, minutes_max: null, word: null, idiom: null, quote: null, theme: null };
+const agendaSlot = (n: number, role_name: string, status: "open" | "booked", display_name: string | null, details: Partial<typeof NO_DETAILS> = {}) => ({
+  ...slotRow(n, role_name, status, display_name),
+  ...NO_DETAILS,
+  ...details,
+});
 
 const AWARDS = okJson([
   { id: uuid("c5", 1), person_id: P.a, full_name: "Contract Guest A", category: "meeting_award", title: "Best Speaker", awarded_on: "2026-11-01", meeting_number: 90 },
@@ -649,6 +663,29 @@ const CASES: Case[] = [
     ],
   },
   { name: "meeting slots: a draft or T360 meeting gives none", calls: [slots(95), slots(100), slots(12345)], expected: ["ok:[]", "ok:[]", "ok:[]"] },
+
+  // Meeting agenda: public_meeting_agenda
+  {
+    name: "meeting agenda: the plan and every slot with its details, a name only with consent, Guest for a guest",
+    calls: [agenda(96)],
+    expected: [
+      okJson({
+        number: 96,
+        title: "Site Booked",
+        theme: null,
+        starts_at: at(240),
+        ends_at: at(242),
+        plan: SITE_PLAN,
+        slots: [
+          agendaSlot(3, "Evaluator 1", "booked", null),
+          agendaSlot(4, "Grammarian", "booked", "Guest"),
+          agendaSlot(2, "Prepared Speaker 3", "booked", "Contract Guest A", { speech_title: "Contract Speech", pathways_level: 3, minutes_min: 5, minutes_max: 7 }),
+          agendaSlot(1, "Timer", "open", null),
+        ],
+      }),
+    ],
+  },
+  { name: "meeting agenda: a draft, T360 or unknown meeting gives none", calls: [agenda(95), agenda(100), agenda(12345)], expected: ["ok:null", "ok:null", "ok:null"] },
 ];
 
 // The fake -----------------------------------------------------------------
@@ -690,6 +727,8 @@ async function runFake(backend: DoorsBackend, call: Call): Promise<Outcome> {
         return okJson((await backend.publicMeetingRoles(call.args.p_number)).toSorted((a, b) => (a.role_name < b.role_name ? -1 : a.role_name > b.role_name ? 1 : 0)));
       case "meeting_slots":
         return okJson(await backend.publicMeetingSlots(call.args.p_number));
+      case "meeting_agenda":
+        return okJson(await backend.publicMeetingAgenda(call.args.p_number));
     }
   } catch (error) {
     if (error instanceof DoorError) return [error.code, error.reason, error.detail].filter(Boolean).join(" ");
@@ -793,6 +832,8 @@ function sqlFor(call: Call, tag: string): string {
   } else if (call.door === "meeting_slots") {
     body = report(`(select coalesce(jsonb_agg(to_jsonb(g) - 'ordinality' order by g.ordinality), '[]'::jsonb)::text
       from public.public_meeting_slots(${call.args.p_number}) with ordinality as g)`);
+  } else if (call.door === "meeting_agenda") {
+    body = report(`coalesce(public.public_meeting_agenda(${call.args.p_number})::text, 'null')`);
   } else if (call.door === "read") {
     const arg = call.args.fn === "public_meeting" || call.args.fn === "public_photos" ? (call.args.arg ?? "null") : "";
     body = report(`(select coalesce(jsonb_agg(to_jsonb(g) - 'ordinality' order by g.ordinality), '[]'::jsonb)::text
@@ -817,7 +858,7 @@ function seedSql(): string {
   const rows = (table: string, list: Record<string, unknown>[]) =>
     list.map((r) => `insert into public.${table} (${Object.keys(r).join(", ")}) values (${Object.values(r).map(q).join(", ")});`).join("\n");
   return [
-    rows("meetings", SEED.meetings.map((m) => ({ ...m, agenda: JSON.stringify(m.agenda) }))),
+    rows("meetings", SEED.meetings.map((m) => ({ ...m, agenda: JSON.stringify(m.agenda), ...("agenda_plan" in m ? { agenda_plan: JSON.stringify(m.agenda_plan) } : {}) }))),
     rows("people", SEED.people),
     rows("meeting_guests", SEED.meeting_guests),
     rows("guestbook_entries", SEED.guestbook_entries),

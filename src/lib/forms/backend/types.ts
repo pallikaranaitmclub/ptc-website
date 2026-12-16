@@ -246,6 +246,31 @@ export type SlotDoorRow = {
   display_name: string | null;
 };
 
+/** One slot in public_meeting_agenda (20261217090000_meeting_agenda.sql): the masked slot and its details. */
+export type AgendaSlotDoorRow = SlotDoorRow & {
+  speech_title: string | null;
+  pathways_path: string | null;
+  pathways_level: number | null;
+  project: string | null;
+  minutes_min: number | null;
+  minutes_max: number | null;
+  word: string | null;
+  idiom: string | null;
+  quote: string | null;
+  theme: string | null;
+};
+
+/** public_meeting_agenda(p_number): a published website-booked meeting, its agenda plan (null = template) and slots. */
+export type MeetingAgendaDoor = {
+  number: number;
+  title: string;
+  theme: string | null;
+  starts_at: string;
+  ends_at: string | null;
+  plan: unknown;
+  slots: AgendaSlotDoorRow[];
+};
+
 /** Every door the site calls: the form doors above plus the celebration and guestbook doors. */
 export interface DoorsBackend extends FormsBackend {
   /** Returns the new RSVP id. Throws DoorError, including PT400 rsvp_closed. */
@@ -271,6 +296,8 @@ export interface DoorsBackend extends FormsBackend {
   publicMeetingRoles(number: number): Promise<MeetingRoleDoorRow[]>;
   /** The slots of a published meeting booked on the website; empty for any other meeting. */
   publicMeetingSlots(number: number): Promise<SlotDoorRow[]>;
+  /** The agenda of a published meeting booked on the website; null for any other meeting. */
+  publicMeetingAgenda(number: number): Promise<MeetingAgendaDoor | null>;
 }
 
 /** PT403 gate, PT400 input, PT429 rate limit; UNKNOWN for anything else (network, PostgREST). */

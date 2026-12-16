@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { MEDIA_LIMITS } from "@/lib/media/files";
 import { joinPath } from "@/lib/media/paths";
+import { parseAgendaPlan, type AgendaPlan } from "@/lib/roles/agenda";
 import { cleanRoleText } from "@/lib/roles/roles";
 import { agendaFromJson } from "./fake-data";
 import { holderColumns, newSlotNames } from "./role-slots";
@@ -70,6 +71,7 @@ export function toAdminError(error: PgError): AdminError {
   if (code === "23505" && /t360_name/.test(`${message} ${error?.details ?? ""}`)) return new AdminError("duplicate", "t360_name");
   if (code === "23505" && /meeting_role_slots_name_key/.test(message)) return new AdminError("duplicate", "role_name");
   if (code === "PT409" && message === "site_bookings_exist") return new AdminError("invalid", "site_bookings_exist");
+  if (code === "PT400" && message === "invalid_input") return new AdminError("invalid", error?.details || null);
   if (code === "23505") return new AdminError("duplicate", /number/.test(`${message} ${error?.details ?? ""}`) ? "number" : null);
   if (code === "23503") return new AdminError("not_found", "reference");
   if (code === "PT409") return new AdminError("public_file");
@@ -752,6 +754,17 @@ export class SupabaseAdminData implements AdminData {
 
   async setRoleBooking(meetingId: string, mode: RoleBooking): Promise<void> {
     const rows = check(await this.db.from("meetings").update({ role_booking: mode }).eq("id", meetingId).select("id")) as { id: string }[];
+    if (rows.length === 0) throw new AdminError("not_found");
+  }
+
+  async getAgendaPlan(meetingId: string): Promise<AgendaPlan | null> {
+    const row = check(await this.db.from("meetings").select("agenda_plan").eq("id", meetingId).maybeSingle()) as { agenda_plan: unknown } | null;
+    const parsed = parseAgendaPlan(row?.agenda_plan ?? null);
+    return parsed.ok ? parsed.plan : null;
+  }
+
+  async saveAgendaPlan(meetingId: string, plan: AgendaPlan | null): Promise<void> {
+    const rows = check(await this.db.from("meetings").update({ agenda_plan: plan }).eq("id", meetingId).select("id")) as { id: string }[];
     if (rows.length === 0) throw new AdminError("not_found");
   }
 

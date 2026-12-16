@@ -1,4 +1,5 @@
 import type { FakeMeetingRow, FakeNewsletterRow, FakePersonRow, FakePhotoRow, FakeState, FakeStore } from "@/lib/forms/backend/fake";
+import { evaluatorSlots, parseAgendaPlan, speakerSlots, type AgendaPlan } from "@/lib/roles/agenda";
 import { cleanRoleText } from "@/lib/roles/roles";
 import { EMPTY_DETAILS, slotNameKey, type RoleDetails } from "@/lib/roles/site-booking";
 import { holderColumns, newSlotNames } from "./role-slots";
@@ -257,9 +258,10 @@ export class FakeAdminData implements AdminData {
       agenda: structuredClone(input.agenda),
       recap: input.recap,
     };
-    // role_booking is changed only by setRoleBooking
+    // role_booking is changed only by setRoleBooking, agenda_plan only by saveAgendaPlan
     const before = id === null ? undefined : this.s.meetings.find((m) => m.id === id);
     if (before?.role_booking) row.role_booking = before.role_booking;
+    if (before?.agenda_plan !== undefined) row.agenda_plan = before.agenda_plan;
     if (id === null) {
       this.s.meetings.push(row);
       this.audit("meetings", row.id, "insert", Object.keys(row));
@@ -459,6 +461,32 @@ export class FakeAdminData implements AdminData {
     }
     m.role_booking = mode;
     this.audit("meetings", meetingId, "update", ["role_booking"]);
+    this.save();
+  }
+
+  async getAgendaPlan(meetingId: string): Promise<AgendaPlan | null> {
+    const m = this.rows(this.s.meetings).find((x) => x.id === meetingId);
+    const parsed = parseAgendaPlan(m?.agenda_plan ?? null);
+    return parsed.ok ? structuredClone(parsed.plan) : null;
+  }
+
+  /** As the update with private.check_agenda_plan: the plan's shape, then each pairing a speaker and an evaluator slot of this meeting. */
+  async saveAgendaPlan(meetingId: string, plan: AgendaPlan | null): Promise<void> {
+    this.mustBeAdmin();
+    const m = this.s.meetings.find((x) => x.id === meetingId);
+    if (!m) throw new AdminError("not_found");
+    const parsed = parseAgendaPlan(plan);
+    if (!parsed.ok) throw new AdminError("invalid", parsed.part);
+    if (parsed.plan) {
+      const slots = this.s.meeting_role_slots.filter((r) => r.meeting_id === meetingId).map((r) => ({ id: r.id, roleName: r.role_name }));
+      const speakers = new Set(speakerSlots(slots).map((s) => s.id));
+      const evaluators = new Set(evaluatorSlots(slots).map((s) => s.id));
+      if (parsed.plan.pairings.some((p) => !speakers.has(p.speaker) || !evaluators.has(p.evaluator))) throw new AdminError("invalid", "pairings");
+    }
+    const next = structuredClone(parsed.plan);
+    if (JSON.stringify(m.agenda_plan ?? null) === JSON.stringify(next)) return;
+    m.agenda_plan = next;
+    this.audit("meetings", meetingId, "update", ["agenda_plan"]);
     this.save();
   }
 

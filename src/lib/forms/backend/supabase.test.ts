@@ -95,3 +95,17 @@ describe("public_meeting_roles (role board)", () => {
     expect(isDoorError(error)).toBe(true);
   });
 });
+
+describe("public_meeting_agenda (meeting agenda)", () => {
+  it("calls the read door by name with p_number; null (not a website-booked meeting) is null", async () => {
+    const door = { number: 106, title: "Meeting #106", theme: null, starts_at: "2027-03-07T10:15:00+00:00", ends_at: null, plan: null, slots: [] };
+    const fetchImpl = vi.fn(async () => Response.json(door));
+    const backend = new SupabaseFormsBackend(URL_, ANON, { fetch: fetchImpl as unknown as typeof fetch });
+    await expect(backend.publicMeetingAgenda(106)).resolves.toEqual(door);
+    const [input, init] = fetchImpl.mock.calls[0] as unknown as [RequestInfo | URL, RequestInit];
+    expect(String(input)).toBe(`${URL_}/rest/v1/rpc/public_meeting_agenda`);
+    expect(JSON.parse(String(init.body))).toEqual({ p_number: 106 });
+    const none = new SupabaseFormsBackend(URL_, ANON, { fetch: vi.fn(async () => Response.json(null)) as unknown as typeof fetch });
+    await expect(none.publicMeetingAgenda(105)).resolves.toBeNull();
+  });
+});
