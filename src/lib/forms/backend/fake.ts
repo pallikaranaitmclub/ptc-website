@@ -125,6 +125,8 @@ export type FakePersonRow = {
   kind?: "member" | "alumni" | "guest_of_honour";
   /** The member's login (people.auth_user_id); missing means none. */
   auth_user_id?: string | null;
+  /** Weekly meeting emails (20261219090000_weekly_emails.sql); missing means on. */
+  weekly_emails?: boolean;
 };
 
 export type FakeMeetingGuestRow = {
@@ -294,6 +296,33 @@ export type FakeRoleSlotRow = {
   theme?: string | null;
 };
 
+/** private.email_tokens: one stop-link token per person (20261219090000_weekly_emails.sql). */
+export type FakeEmailTokenRow = { person_id: string; token: string };
+
+/** public.weekly_email_log: one row per meeting, message and person. */
+export type FakeWeeklyLogRow = {
+  id: number;
+  meeting_id: string;
+  message: "roles_open" | "still_open" | "details" | "final_agenda";
+  person_id: string;
+  status: "sending" | "sent" | "failed";
+  error_code: string | null;
+  attempts: number;
+  updated_at: string;
+};
+
+/** public.weekly_email_runs: one row per run of the weekly email job. */
+export type FakeWeeklyRunRow = {
+  id: number;
+  ran_at: string;
+  outcome: "ok" | "nothing_due" | "some_failed" | "off" | "not_configured" | "failed";
+  meeting_number: number | null;
+  message: FakeWeeklyLogRow["message"] | null;
+  sent: number;
+  failed: number;
+  error_codes: string[];
+};
+
 /** The T360 sync log: one row per run, good or refused. */
 export type FakeT360SyncRunRow = {
   id: number;
@@ -347,6 +376,9 @@ export type FakeState = {
   t360_sync_runs: FakeT360SyncRunRow[];
   meeting_role_slots: FakeRoleSlotRow[];
   site_visits: FakeSiteVisitRow[];
+  email_tokens: FakeEmailTokenRow[];
+  weekly_email_log: FakeWeeklyLogRow[];
+  weekly_email_runs: FakeWeeklyRunRow[];
 };
 
 export function emptyFakeState(): FakeState {
@@ -377,6 +409,9 @@ export function emptyFakeState(): FakeState {
     t360_sync_runs: [],
     meeting_role_slots: [],
     site_visits: [],
+    email_tokens: [],
+    weekly_email_log: [],
+    weekly_email_runs: [],
   };
 }
 
