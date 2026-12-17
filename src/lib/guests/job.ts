@@ -63,6 +63,9 @@ export async function runGuestJob(deps: GuestJobDeps): Promise<GuestRun> {
   const empty = { sent: 0, failed: 0, codes: [] };
 
   if (!deps.mail || !deps.from || !deps.siteUrl) return finish({ outcome: "not_configured", ...empty });
+  // The weekly emails may have used the whole shared budget: stop before any door call.
+  const budgetMs = deps.budgetMs ?? DEFAULT_BUDGET_MS;
+  if (budgetMs <= 0) return finish({ outcome: "partial", ...empty, codes: ["out_of_time"] });
 
   let state;
   try {
@@ -86,7 +89,7 @@ export async function runGuestJob(deps: GuestJobDeps): Promise<GuestRun> {
   for (const { registrationId, message } of due) {
     const reg = state.registrations.find((r) => r.id === registrationId);
     if (!reg?.email) continue;
-    if (clock() - started >= (deps.budgetMs ?? DEFAULT_BUDGET_MS)) {
+    if (clock() - started >= budgetMs) {
       outOfTime = true;
       break;
     }

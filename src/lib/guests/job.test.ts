@@ -153,4 +153,16 @@ describe("the guest job", () => {
     expect(sent).toHaveLength(1);
     expect(store.state.guest_email_log).toHaveLength(1);
   });
+
+  it("time budget already spent by the weekly emails: partial at once, without reading the state or sending", async () => {
+    const store = setup();
+    const { sent, mail } = transport();
+    const d = deps(store, mail, TUE, { budgetMs: 0 });
+    const state = vi.spyOn(d.store, "state");
+    const run = await runGuestJob(d);
+    expect(run).toEqual({ outcome: "partial", sent: 0, failed: 0, codes: ["out_of_time"] });
+    expect(state).not.toHaveBeenCalled();
+    expect(sent).toEqual([]);
+    expect(store.state.guest_email_runs).toHaveLength(1);
+  });
 });
