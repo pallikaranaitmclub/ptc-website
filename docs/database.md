@@ -26,6 +26,7 @@ Supabase Postgres. Migrations live in `supabase/migrations` (forward only, appli
 | meeting_roles | roles of each T360 meeting: T360 role id, name, classification, open or booked, raw T360 name, linked person | admins; `public_meeting_roles()` (masked); written by `t360_apply_snapshot` |
 | meeting_role_slots | roles of a meeting booked on the website: name, the member or guest who has it, and the speech, Grammarian or Toastmaster details | admins; members through the `member_*` functions; `public_meeting_slots()` (masked) |
 | t360_sync_runs | one row per sync call: time, outcome (`ok`, `refused`, `unauthorized`), counts, error code; never names | admins read only; only `t360_apply_snapshot` writes; no audit trigger |
+| site_visits | one row per public page view or saved form (`kind` `view`, `guest_registration`, `contact`, `rsvp`): time, daily visitor code, path, referrer host, source group, utm values, device, country; never an IP address or user agent | admins read only; only `record_site_visit` writes; no audit trigger |
 | audit_log | who changed which row or storage file and which columns (never the values) | admins read; only triggers write |
 | private.form_rate_limits | form, ip_hash, time | nobody through the API |
 | private.app_secrets | sha256 hashes of the form gate secret (`form_gate`) and the T360 sync secret (`t360_sync`) | nobody through the API |
@@ -113,6 +114,16 @@ Migration `20261217090000_meeting_agenda.sql`, tests `supabase/tests/21_meeting_
 
 The read door `public_meeting_agenda(p_number)` returns one jsonb for a published `site` meeting, else null (draft, `t360` or unknown): `number`, `title`, `theme`, `starts_at`, `ends_at`, `plan` and `slots` (each `slot_id`, `role_name`, `status`, `display_name` masked as in `public_meeting_slots`, and the speech and Table Topics details the booker gave). The admin's WhatsApp text (full names) is built on the server from the admin's own reads; the LinkedIn text uses the same masking as the door.
 
+## Visitor stats
+
+Migration `20261218090000_visitor_stats.sql`, tests `supabase/tests/22_visitor_stats_test.sql`. Counts visits to the public site for `/admin/visitors`. No cookies and no outside service.
+
+- The browser sends one beacon per page it really opens (`src/components/site/VisitBeacon.tsx`), never for `/admin`, Do Not Track, Global Privacy Control or a prerendered page. `POST /api/visit` (`src/app/api/visit/route.ts`, `src/lib/visits/record.ts`) also drops bots and prefetches, keeps only the path (no query string), the referrer's host (our own host counts as none), utm source, medium and campaign (lower case, at most 100 characters), the device from the screen width (phone below 768px, tablet below 1024px) and, on Vercel only, `x-vercel-ip-country`. It always answers 204.
+- `visitor_code` is 32 hex characters: an HMAC of the IP and user agent under a key made from `IP_HASH_SALT` and the India date, so it changes every day. Unique visitors are counted per day and cannot be linked across days. The IP and user agent are never stored.
+- `source`: utm_source wins (whatsapp or wa, google, linkedin, instagram or ig, facebook or fb, else other), then the referrer host, then `direct` for a landing page with neither; null for a click inside the site. WhatsApp usually sends no referrer, so WhatsApp links need `utm_source=whatsapp` to be counted as WhatsApp.
+- `record_site_visit(gate, kind, visitor_code, path, referrer_host, source, utm_source, utm_medium, utm_campaign, device, country)`: anon and authenticated may execute it; it needs the forms' gate secret, so only the server calls it. `PT400` `invalid_input` (detail = the field) for a bad value; `PT429` `rate_limited` after 120 page views in an hour per visitor code (conversions are not limited). Saved guest registrations, contact messages and RSVPs log a conversion with the same code from the form's Server Action; a failure there is logged and never fails the form.
+- `admin_visitor_stats(p_from date, p_to date)`: runs with the caller's rights (RLS applies) and refuses non-admins with `42501`. India dates, both included, at most 370 days (`PT400` otherwise). Returns jsonb: `views`, `uniques` (sum of daily uniques), `conversions` by kind, `daily` (every date, zeros included) and the top 10 `pages`, `sources`, `campaigns`, `devices` and `countries`, each with `views` and `uniques`.
+
 ## Storage
 
 Buckets: `public-media` (anyone with the URL can fetch a file) and `private-media` (admins only). Only admins upload, move, delete or list files; every upload, move and delete in either bucket adds an `audit_log` row (`table_name` = `storage.objects`, `row_id` = `<bucket>/<file>`).
@@ -162,6 +173,8 @@ Visitors (role `anon`) have no rights on any table. Everything they see or send 
 | mark_alert_status(gate, form, id, 'sent' or 'failed') | the Next.js server only | true if the row exists |
 | admin_add_by_email(p_email) | admins (authenticated; refuses others with 42501) | nothing; see "Admin functions" |
 | admin_list_admins() | admins (authenticated; refuses others with 42501) | user_id, email, added_at, added_by_email |
+| record_site_visit(gate, kind, ...) | the Next.js server only (needs the gate secret) | true; see "Visitor stats" |
+| admin_visitor_stats(p_from, p_to) | admins (authenticated; caller's rights, refuses others with 42501) | jsonb sums; see "Visitor stats" |
 
 `is_admin()` is callable by logged-in users only, like the two admin functions. Everything else (helpers, triggers, retention) lives in schema `private`, which the API cannot reach. The first migration revokes the API roles' default rights and turns RLS on for each table as it is created, so nothing is reachable before the access rules exist.
 
@@ -231,6 +244,7 @@ After that, admins add other admins by email on the Team screen (`admin_add_by_e
 | private.form_rate_limits | 1 day |
 | meeting_roles.t360_name | set to null 3 months after the meeting's date (India date); the role and its linked person stay |
 | t360_sync_runs | 90 days after `ran_at` |
+| site_visits | 13 months after `occurred_at` |
 
 The retention migration fails with `pg_cron_unavailable` if pg_cron cannot be enabled, so the job is never skipped quietly. Enable pg_cron (Database, Extensions) and apply it again. Only the local test runner sets `ptc.allow_missing_cron = 'on'` to skip the schedule; never set it on a real project.
 
