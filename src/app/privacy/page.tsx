@@ -74,6 +74,7 @@ export default async function PrivacyPage() {
             <li>RSVPs for club events: 3 months after the meeting.</li>
             <li>Guestbook wishes we decide not to publish: 3 months.</li>
             <li>The record of changes made by admins, which never holds your details: 24 months.</li>
+            <li>Visit counts: 13 months.</li>
           </ul>
           <p>After that they are deleted automatically.</p>
         </Part>
