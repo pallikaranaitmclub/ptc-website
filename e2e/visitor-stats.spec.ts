@@ -69,12 +69,14 @@ test.describe("the page view beacon", () => {
       const response = await page.goto(path);
       expect(response?.status(), path).toBe(404);
       await expect(page.getByRole("heading", { level: 1, name: /can.t find that page/ })).toBeVisible();
-      await page.waitForLoadState("networkidle");
+      // The not-found page keeps a request open, so never "networkidle": give the beacon time to fire after load.
+      await page.waitForLoadState("load");
+      await page.waitForTimeout(1500);
     }
     expect(sent).toEqual([]);
     // A real page after it is still counted.
     const next = beacon(page);
-    await page.goto("/faq");
+    await page.goto("/privacy");
     expect((await next).status()).toBe(204);
   });
 
