@@ -66,7 +66,10 @@ function relativeDay(ctx: GuestContext, ymd: string): "today" | "tomorrow" | nul
   return d === 0 ? "today" : d === 1 ? "tomorrow" : null;
 }
 
-/** The next Sunday meeting after the email goes (a preview: the Sunday a week after the visit). */
+/**
+ * The next Sunday meeting after the email goes: the nudge goes Thursday to
+ * Saturday, so it is "this Sunday" (a preview: the Sunday a week after the visit).
+ */
 function nextSunday(ctx: GuestContext, visitDate: string): string {
   if (ctx.now) return upcomingSundays(ctx.now, ctx.club.startTime, 1)[0];
   return new Date(Date.parse(`${visitDate}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10);
@@ -131,11 +134,13 @@ export function guestEmail(message: GuestMessage, ctx: GuestContext, guest: Gues
       break;
     case "come_again": {
       const next = nextSunday(ctx, guest.visitDate);
-      subject = `Come again on ${formatCalendarDate(next)}`;
+      const thisSunday = `this Sunday, ${formatCalendarDate(next, "dayMonthYear")}`;
+      subject = `Come again ${thisSunday}`;
       body = [
         hello(guest),
         "",
-        `It was good to have you at ${club}. Come again this Sunday: your second visit is free too.`,
+        `It was good to have you at ${club}.`,
+        `Come again ${thisSunday}: your second visit is free too.`,
         "",
         whenLine(ctx, next),
         whereLine(ctx),
@@ -169,8 +174,8 @@ export function guestWhatsappText(message: GuestMessage, ctx: GuestContext, gues
     case "thank_you":
       return [hi(guest), `Thank you for coming to ${club}. We hope you enjoyed the meeting.`, "Would you like to join the club? Reply here and I will help you."].join("\n");
     case "come_again": {
-      const next = formatCalendarDate(nextSunday(ctx, guest.visitDate));
-      return [hi(guest), `It was good to have you at ${club}. Come again on ${next}, ${time}. Your second visit is free too.`, `Map: ${ctx.club.mapUrl}`].join("\n");
+      const next = formatCalendarDate(nextSunday(ctx, guest.visitDate), "dayMonthYear");
+      return [hi(guest), `It was good to have you at ${club}. Come again this Sunday, ${next}, ${time}. Your second visit is free too.`, `Map: ${ctx.club.mapUrl}`].join("\n");
     }
   }
 }

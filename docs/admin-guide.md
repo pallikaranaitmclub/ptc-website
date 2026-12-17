@@ -38,13 +38,13 @@ Once a day at 6:30 PM India time (the same run as the weekly emails) the website
 - **Welcome**: at the next run after they register, before their visit.
 - **Reminder**: the day before their visit, with the map link. Not sent when they registered that same day (the welcome is enough).
 - **Thank you**, with a **Join the club** link: the day after you mark them **Came**, only if they ticked "Email me about future meetings".
-- **Come again**: 7 days after they came, only if they ticked the box and are still at **Came** (not Came again or Joined).
+- **Come again this Sunday**: Thursday to Saturday after the Sunday they came, inviting them to the very next Sunday meeting (with its date). Only if they ticked the box and are still at **Came** (not Came again or Joined). If the thank-you goes the same evening, the nudge waits until the next evening.
 
 Nobody gets the same email twice. Every email has a stop link; it stops all guest emails to that email address, also for later registrations.
 
 1. Nothing is sent until you turn it on: **Settings**, tick **Send guest emails**, **Save guest emails**. It is separate from **Send weekly emails**. Untick it to stop all guest emails at once.
 2. On each guest, **Guest emails** says which were sent, or "Stopped by the guest".
-3. Mark guests **Came** within a few days of the meeting, or the thank-you is not sent (it waits at most 6 days).
+3. Mark guests **Came** within a few days of the meeting, or the thank-you is not sent (it waits at most 6 days). Mark them by Wednesday for the come-again nudge to go on Thursday.
 
 ## Visitors
 1. The **Dashboard** shows how many people visited the website in the last 7 days. Tap it, or open **Visitors**.

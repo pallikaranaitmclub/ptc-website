@@ -4,15 +4,20 @@
  * guests who gave an email. Pure functions; "now" is passed in. Days count
  * in India dates. The run is at 6:30 PM India time, after a Sunday meeting.
  *
- *   welcome:    the first run after registering, until the visit starts.
+ *   welcome:    at once, from the guest form (src/lib/guests/welcome.ts);
+ *               this run is the fallback: the first run after registering,
+ *               until the visit starts.
  *   reminder:   the day before the visit (or the day itself, before the
- *               start). Not in the same run as a welcome, which already
- *               says "see you tomorrow".
+ *               start). Not the evening a welcome goes or went (in this
+ *               run, or at once from the form that India day), which
+ *               already says when and where.
  *   thank_you:  1 to 6 days after the day the guest came, once an admin
  *               marked them Came (or Came again), only with the opt-in.
- *   come_again: 7 to 9 days after the day the guest came, only while the
- *               stage is Came (not Came again, not Joined), only with the
- *               opt-in.
+ *   come_again: 4 to 6 days after the day the guest came (Thursday to
+ *               Saturday after a Sunday visit), inviting them to this
+ *               Sunday, only while the stage is Came (not Came again, not
+ *               Joined), only with the opt-in. Not the evening a thank-you
+ *               goes or went; the next evening instead.
  * Each window doubles as the time a failed send (or a row left "sending"
  * for more than 15 minutes) is retried. The send log makes sure nobody gets
  * the same email twice. A stopped registration gets nothing.
@@ -60,7 +65,7 @@ export type GuestDue = { registrationId: string; message: GuestMessage; retry: b
 /** Days after the day the guest came: the thank-you, then the come-again nudge. */
 export const FOLLOW_UP_DAYS: Record<"thank_you" | "come_again", { first: number; last: number }> = {
   thank_you: { first: 1, last: 6 },
-  come_again: { first: 7, last: 9 },
+  come_again: { first: 4, last: 6 },
 };
 
 const DAY_MS = 86_400_000;
@@ -106,9 +111,17 @@ export function planGuestEmails(input: GuestPlanInput): GuestDue[] {
       if (row && !isRetryable(row, input.now)) continue;
       mine.push({ registrationId: r.id, message, retry: row !== undefined });
     }
-    // The welcome says "see you tomorrow"; one email that evening is enough.
-    const welcome = mine.some((d) => d.message === "welcome");
-    due.push(...mine.filter((d) => !(welcome && d.message === "reminder")));
+    // One email an evening: the welcome already says when and where, and the
+    // thank-you comes before the nudge. "Today" counts a welcome sent at once
+    // from the form earlier this India day, or still being sent.
+    const today = indiaDate(input.now);
+    const goesToday = (m: GuestMessage) => {
+      if (mine.some((d) => d.message === m)) return true;
+      const row = rowOf(m);
+      return !!row && row.status !== "failed" && !!row.updatedAt && indiaDate(new Date(row.updatedAt)) === today;
+    };
+    const skip = (m: GuestMessage) => (m === "reminder" && goesToday("welcome")) || (m === "come_again" && goesToday("thank_you"));
+    due.push(...mine.filter((d) => !skip(d.message)));
   }
   return due;
 }

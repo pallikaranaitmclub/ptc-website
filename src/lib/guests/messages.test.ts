@@ -50,10 +50,18 @@ describe("guestEmail", () => {
     expect(e.text).toMatch(/Join the club: https:\/\/wa\.me\/919000000099\?text=/);
   });
 
-  it("come again: names the next Sunday after the email goes", () => {
-    const e = guestEmail("come_again", { ...ctx, now: new Date("2027-01-10T13:00:00Z") }, priya);
-    expect(e.subject).toBe("Come again on Sunday, 17 January 2027");
-    expect(e.text).toContain("Sunday, 17 January 2027, 4:00 PM to 6:00 PM");
+  it("come again: Thursday to Saturday after the visit, it invites to this Sunday and names its date", () => {
+    for (const day of ["2027-01-07", "2027-01-08", "2027-01-09"]) {
+      const e = guestEmail("come_again", { ...ctx, now: new Date(`${day}T13:00:00Z`) }, priya);
+      expect(e.subject).toBe("Come again this Sunday, 10 January 2027");
+      expect(e.text).toContain("Come again this Sunday, 10 January 2027: your second visit is free too.");
+      expect(e.text).toContain("When: Sunday, 10 January 2027, 4:00 PM to 6:00 PM");
+    }
+  });
+
+  it("come again on WhatsApp: the same Sunday; a preview names the Sunday a week after the visit", () => {
+    expect(guestWhatsappText("come_again", { ...ctx, now: new Date("2027-01-07T13:00:00Z") }, priya)).toContain("Come again this Sunday, 10 January 2027,");
+    expect(guestWhatsappText("come_again", ctx, priya)).toContain("Come again this Sunday, 10 January 2027,");
   });
 
   it("a preview has no stop link; the greeting uses the first name and a line break in a name never starts a line", () => {

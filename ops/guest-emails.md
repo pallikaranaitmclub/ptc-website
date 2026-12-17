@@ -24,7 +24,7 @@ inside the daily weekly-emails job (`/api/cron/weekly`, 6:30 PM India time) with
 | Welcome | the next run after the registration, while the visit is still ahead | every guest with an email |
 | Reminder (with the map link) | the run the day before the visit (or the day itself, before the start); not when the welcome goes in the same run | every guest with an email |
 | Thank you, with "Join the club" (a WhatsApp message to the club contact) | 1 to 6 days after the **Came** date | guests at Came or Came again who ticked "Email me about future meetings" |
-| Come again this Sunday | 7 to 9 days after the **Came** date | guests still at Came (not Came again or Joined) who ticked the box |
+| Come again this Sunday (names the next Sunday's date) | 4 to 6 days after the **Came** date (Thursday to Saturday after a Sunday visit); not the evening a thank-you goes or went, the next one instead | guests still at Came (not Came again or Joined) who ticked the box |
 
 - Each email goes at most once per registration (`guest_email_log`, unique per registration and message). A failed send,
   or one left `sending` for more than 15 minutes, is tried again by later runs while its window lasts; a sent one never.
