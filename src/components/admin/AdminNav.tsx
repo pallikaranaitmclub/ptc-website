@@ -7,6 +7,7 @@ import { viewWebsiteClass } from "./header-classes";
 
 export const ADMIN_NAV = [
   { href: "/admin", label: "Dashboard" },
+  { href: "/admin/visitors", label: "Visitors" },
   { href: "/admin/guests", label: "Guests and RSVPs" },
   { href: "/admin/messages", label: "Messages" },
   { href: "/admin/guestbook", label: "Guestbook" },

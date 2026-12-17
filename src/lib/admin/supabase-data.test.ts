@@ -312,3 +312,44 @@ describe("role board reads and the Name in T360 through the admin's session (AC8
     expect(await never.data.t360SyncSummary()).toEqual({ lastOkAt: null, lastRun: null, wrongSecretLastHour: 0 });
   });
 });
+
+describe("visitor stats (admin_visitor_stats)", () => {
+  function stubDb(reply: { data: unknown; error: { code?: string; message?: string } | null }) {
+    const calls: { fn: string; args: unknown }[] = [];
+    const db = {
+      rpc: async (fn: string, args?: unknown) => (calls.push({ fn, args }), reply),
+      from: () => {
+        throw new Error("visits are summed in the database, never read row by row");
+      },
+    };
+    return { calls, data: new SupabaseAdminData(db as unknown as SupabaseClient, "00000000-0000-4000-8000-00000000a001") };
+  }
+
+  it("asks the database for the sums of the range and maps them", async () => {
+    const { calls, data } = stubDb({
+      data: {
+        views: 7,
+        uniques: 3,
+        conversions: { guest_registration: 1, contact: 0, rsvp: 2 },
+        daily: [{ day: "2026-12-02", views: 7, uniques: 3 }],
+        pages: [{ key: "/visit", views: 3, uniques: 2 }],
+        sources: [],
+        campaigns: [],
+        devices: [{ key: "phone", views: 7, uniques: 3 }],
+        countries: [],
+      },
+      error: null,
+    });
+    const s = await data.visitorStats("2026-12-02", "2026-12-02");
+    expect(calls).toEqual([{ fn: "admin_visitor_stats", args: { p_from: "2026-12-02", p_to: "2026-12-02" } }]);
+    expect(s).toMatchObject({ views: 7, uniques: 3, conversions: { guestRegistration: 1, contact: 0, rsvp: 2 }, pages: [{ key: "/visit", views: 3, uniques: 2 }] });
+  });
+
+  it("42501 means not an admin; a bad range is refused before any call", async () => {
+    const { data } = stubDb({ data: null, error: { code: "42501", message: "not_allowed" } });
+    expect(await data.visitorStats("2026-12-01", "2026-12-02").catch((e: unknown) => e)).toMatchObject({ code: "not_allowed" });
+    const empty = stubDb({ data: null, error: null });
+    expect(await empty.data.visitorStats("2026-12-02", "2026-12-01").catch((e: unknown) => e)).toMatchObject({ code: "invalid" });
+    expect(empty.calls).toEqual([]);
+  });
+});

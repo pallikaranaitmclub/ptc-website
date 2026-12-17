@@ -6,6 +6,7 @@ import { parseAgendaPlan, type AgendaPlan } from "@/lib/roles/agenda";
 import { cleanRoleText } from "@/lib/roles/roles";
 import { agendaFromJson } from "./fake-data";
 import { holderColumns, newSlotNames } from "./role-slots";
+import { checkRange, visitorStatsFromJson } from "./visitors";
 import {
   AdminError,
   type AdminAward,
@@ -45,6 +46,7 @@ import {
   type AdminRoleSlot,
   type RoleBooking,
   type SlotHolder,
+  type VisitorStats,
   type Wish,
 } from "./types";
 
@@ -1121,5 +1123,11 @@ export class SupabaseAdminData implements AdminData {
     // PostgREST runs each request in READ COMMITTED, which admin_users_lock requires.
     const rows = check(await this.db.from("admin_users").delete().eq("user_id", userId).select("user_id")) as { user_id: string }[];
     if (rows.length === 0) throw new AdminError("not_found");
+  }
+
+  /** Summed in the database (admin_visitor_stats), never by pulling rows here. */
+  async visitorStats(from: string, to: string): Promise<VisitorStats> {
+    checkRange(from, to);
+    return visitorStatsFromJson(check(await this.db.rpc("admin_visitor_stats", { p_from: from, p_to: to })));
   }
 }

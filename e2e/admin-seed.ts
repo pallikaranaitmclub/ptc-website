@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { FakePersonRow, FakeState } from "../src/lib/forms/backend/fake";
+import type { FakePersonRow, FakeSiteVisitRow, FakeState } from "../src/lib/forms/backend/fake";
 import type { RoleBoardFakeTables } from "../src/lib/admin/fake-data";
 import { FAKE_BOOKING_MEMBER, FAKE_PROFILE_MEMBER } from "../src/lib/admin/fake-users";
 import { makePng } from "./image-fixtures";
@@ -191,8 +191,34 @@ function roleBoardSeed(): RoleBoardFakeTables {
   };
 }
 
+/**
+ * Visitor stats rows (invented visitor codes): a WhatsApp campaign landing and a click inside the site an hour
+ * before the fixed clock, a guest registration, and one old page view that only the 90-day range shows.
+ */
+export const SEED_VISITS = { campaign: "seed-campaign-test", oldPage: "/seed-old-page-test" };
+const visitRow = (over: Partial<FakeSiteVisitRow>): FakeSiteVisitRow => ({
+  occurred_at: "2026-12-02T04:30:00.000Z",
+  kind: "view",
+  visitor_code: "5eed".repeat(8),
+  path: "/visit",
+  referrer_host: null,
+  source: null,
+  utm_source: null,
+  utm_medium: null,
+  utm_campaign: null,
+  device: "phone",
+  country: "IN",
+  ...over,
+});
+
 export function adminSeedState(): Partial<FakeState> & RoleBoardFakeTables {
   return {
+    site_visits: [
+      visitRow({ path: "/", source: "whatsapp", utm_source: "whatsapp", utm_medium: "social", utm_campaign: SEED_VISITS.campaign }),
+      visitRow({}),
+      visitRow({ kind: "guest_registration", path: null, device: null, country: null }),
+      visitRow({ occurred_at: "2026-10-20T04:30:00.000Z", visitor_code: "01d0".repeat(8), path: SEED_VISITS.oldPage, source: "google", referrer_host: "www.google.com", device: "desktop", country: "AE" }),
+    ],
     ...roleBoardSeed(),
     meeting_role_slots: [...bookingSlots(), ...agendaSlots()],
     guest_registrations: SEED_GUESTS.map((g, i) => ({

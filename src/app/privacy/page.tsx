@@ -103,6 +103,10 @@ export default async function PrivacyPage() {
             made from it, for one day, to stop the same form being sent too many times.
           </p>
           <p>The map on the contact page loads from Google Maps only if you press &ldquo;Show map&rdquo;.</p>
+          <p>
+            We count visits to this site to see which pages help guests. We record the page, the site that sent you, your device type and
+            country. We do not use cookies and never store your IP address. Visit counts are kept for 13 months.
+          </p>
         </Part>
       </article>
     </Container>
