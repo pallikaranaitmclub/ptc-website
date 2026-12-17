@@ -16,8 +16,17 @@ describe("guest registration checks (F3)", () => {
     const r = checkGuestRegistration({ ...validGuest, phone: "9000000001" }, SUNDAYS);
     expect(r).toEqual({
       ok: true,
-      value: { full_name: "Kavya Test", phone: "+91 90000 00001", email: null, visit_date: "2026-12-06", heard_from: null, consent: true },
+      value: { full_name: "Kavya Test", phone: "+91 90000 00001", email: null, visit_date: "2026-12-06", heard_from: null, consent: true, email_opt_in: false, invite_code: null },
     });
+  });
+
+  it("keeps a well-formed invite code from the link and the opt-in tick; anything else in by is dropped without an error", () => {
+    const code = "0123456789abcdef";
+    const ok = checkGuestRegistration({ ...validGuest, email: "kavya@example.com", by: code, email_opt_in: "on" }, SUNDAYS);
+    expect(ok).toMatchObject({ ok: true, value: { invite_code: code, email_opt_in: true } });
+    for (const by of ["0123456789ABCDEF", "x", "<script>", "0123456789abcdef0"]) {
+      expect(checkGuestRegistration({ ...validGuest, by }, SUNDAYS)).toMatchObject({ ok: true, value: { invite_code: null } });
+    }
   });
 
   it.each(["+91 90000 00001", "+919000000001", "91 90000-00001", "090000 00001", "(+91) 90000 00001"])("accepts %s", (phone) => {

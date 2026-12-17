@@ -29,6 +29,10 @@
  * 600 an hour per daily IP code.
  * Weekly emails (20261219090000_weekly_emails.sql) add weekly_emails_stop:
  * a known stop-link token answers true (again true), anything else false.
+ * Guest invites (20261220090000_guest_invites.sql) add the invite code and
+ * the opt-in to submit_guest_registration (an unknown or malformed code is
+ * ignored, the guest still saved) and guest_emails_stop (anything but a
+ * known token: false).
  */
 import { spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
@@ -62,7 +66,8 @@ type Call =
   | { door: "meeting_slots"; args: { p_number: number } }
   | { door: "meeting_agenda"; args: { p_number: number } }
   | { door: "record_site_visit"; args: Record<string, Value> }
-  | { door: "weekly_emails_stop"; args: { p_token: string | null } };
+  | { door: "weekly_emails_stop"; args: { p_token: string | null } }
+  | { door: "guest_emails_stop"; args: { p_token: string | null } };
 type ReadDoor =
   | "public_meetings"
   | "public_meeting"
@@ -768,6 +773,25 @@ const CASES: Case[] = [
     ],
     expected: ["ok:false", "ok:false", "ok:false", "ok:false"],
   },
+  // Guest invites
+  {
+    name: "guest: an invite code nobody has, or a malformed one, is ignored and the guest is saved; the opt-in is optional",
+    calls: [
+      guest(ip("inv1"), { p_invite_code: "0".repeat(16), p_email_opt_in: true }),
+      guest(ip("inv2"), { p_invite_code: "<b>x</b>", p_email_opt_in: false, p_email: "inv2@example.com" }),
+      guest(ip("inv3"), { p_invite_code: null, p_email_opt_in: null }),
+    ],
+    expected: ["ok:uuid", "ok:uuid", "ok:uuid"],
+  },
+  {
+    name: "guest stop link: an unknown, malformed or missing token changes nothing",
+    calls: [
+      { door: "guest_emails_stop", args: { p_token: "f".repeat(64) } },
+      { door: "guest_emails_stop", args: { p_token: "not-a-token" } },
+      { door: "guest_emails_stop", args: { p_token: null } },
+    ],
+    expected: ["ok:false", "ok:false", "ok:false"],
+  },
 ];
 
 // The fake -----------------------------------------------------------------
@@ -815,6 +839,8 @@ async function runFake(backend: DoorsBackend, call: Call): Promise<Outcome> {
         return `ok:${await backend.recordSiteVisit(call.args as never)}`;
       case "weekly_emails_stop":
         return `ok:${await backend.weeklyEmailsStop(call.args.p_token)}`;
+      case "guest_emails_stop":
+        return `ok:${await backend.guestEmailsStop(call.args.p_token)}`;
     }
   } catch (error) {
     if (error instanceof DoorError) return [error.code, error.reason, error.detail].filter(Boolean).join(" ");
@@ -926,7 +952,7 @@ function sqlFor(call: Call, tag: string): string {
       from public.${call.args.fn}(${arg}) with ordinality as g)`);
   } else {
     const args = Object.entries(call.args).map(([k, v]) => `${k} => ${lit(v, k)}`).join(", ");
-    const expr = call.door === "mark_alert_status" || call.door === "record_site_visit" || call.door === "weekly_emails_stop" ? `public.${call.door}(${args})::text` : `case when public.${call.door}(${args}) is not null then 'uuid' end`;
+    const expr = call.door === "mark_alert_status" || call.door === "record_site_visit" || call.door === "weekly_emails_stop" || call.door === "guest_emails_stop" ? `public.${call.door}(${args})::text` : `case when public.${call.door}(${args}) is not null then 'uuid' end`;
     body = report(expr);
   }
   return `do $$ declare v_id uuid; v_found boolean; st text; msg text; det text; begin

@@ -20,4 +20,14 @@ describe("privacy page", () => {
       "We count visits to this site to see which pages help guests. We record the page, the site that sent you, your device type and country. We do not use cookies and never store your IP address. Visit counts are kept for 13 months.",
     );
   });
+
+  it("says which emails a guest gets, which need the tick, and that each has a stop link", async () => {
+    const t = await text();
+    expect(t).toContain("which member invited you, if you came through their link");
+    expect(t).toContain("If you give an email, we email you a welcome and a reminder the day before your visit.");
+    expect(t).toContain(
+      "If you tick \u201cEmail me about future meetings\u201d, we also send a thank-you after your visit and an invitation to come again a week later.",
+    );
+    expect(t).toContain("Every email has a link to stop them.");
+  });
 });

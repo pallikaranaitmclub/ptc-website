@@ -210,10 +210,12 @@ type CheckboxProps = {
   id: string;
   name: string;
   error?: string;
+  /** An unticked box is a fine answer (no aria-required). */
+  optional?: boolean;
   children: ReactNode;
 };
 
-export function CheckboxField({ id, name, error, children }: CheckboxProps) {
+export function CheckboxField({ id, name, error, optional, children }: CheckboxProps) {
   const errorId = `${id}-error`;
   return (
     <div>
@@ -223,7 +225,7 @@ export function CheckboxField({ id, name, error, children }: CheckboxProps) {
           name={name}
           type="checkbox"
           value="yes"
-          aria-required
+          aria-required={optional ? undefined : true}
           aria-invalid={error ? true : undefined}
           aria-describedby={describedBy(error && errorId)}
           className="mt-1 size-6 shrink-0 accent-loyal-blue"

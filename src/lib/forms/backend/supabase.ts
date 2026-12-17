@@ -168,4 +168,8 @@ export class SupabaseFormsBackend implements DoorsBackend {
   async weeklyEmailsStop(token: string | null): Promise<boolean> {
     return (await this.call<boolean>("weekly_emails_stop", { p_token: token })) === true;
   }
+
+  async guestEmailsStop(token: string | null): Promise<boolean> {
+    return (await this.call<boolean>("guest_emails_stop", { p_token: token })) === true;
+  }
 }

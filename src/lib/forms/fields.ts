@@ -102,7 +102,16 @@ export type GuestInput = {
   visit_date: string | null;
   heard_from: string | null;
   consent: boolean;
+  /** Ticked "Email me about future meetings" (thank-you and come-again emails). */
+  email_opt_in: boolean;
+  /** The member's invite code from the link (/visit?by=...), or null. Never an error: a wrong one is ignored. */
+  invite_code: string | null;
 };
+
+/** Name of the hidden field that carries the invite link's "by" code. */
+export const INVITE_FIELD = "by";
+/** An invite code as public.invite_codes stores it: 16 lower-case hex characters. */
+export const isInviteCode = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{16}$/.test(v);
 
 export type ContactInput = {
   full_name: string | null;
@@ -147,10 +156,13 @@ export function checkGuestRegistration(raw: Raw, allowedDates: readonly string[]
   const consent = raw.consent === "yes" || raw.consent === "on";
   if (!consent) errors.consent = MESSAGES.guestConsent;
 
+  const optIn = raw.email_opt_in === "yes" || raw.email_opt_in === "on";
+  const code = (raw[INVITE_FIELD] ?? "").trim();
+
   if (Object.keys(errors).length > 0) return { ok: false, errors };
   return {
     ok: true,
-    value: { full_name: name, phone, email, visit_date: visitDate, heard_from: heard, consent },
+    value: { full_name: name, phone, email, visit_date: visitDate, heard_from: heard, consent, email_opt_in: optIn, invite_code: isInviteCode(code) ? code : null },
   };
 }
 

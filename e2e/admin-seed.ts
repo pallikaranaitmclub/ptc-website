@@ -18,7 +18,12 @@ const id = (n: number) => `ad5eed00-0000-4000-8000-${String(n).padStart(12, "0")
 export const SEED_GUESTS = [
   { name: "Older Guest Test", phone: "90000 00011", created: "2026-11-28T06:00:00.000Z", visit: "2026-12-06", heard: "A friend" },
   { name: "Newer Guest Test", phone: "+91 90000 00012", created: "2026-12-01T06:00:00.000Z", visit: "2026-12-13", heard: null },
-];
+  // invited by SEED_BOOKING's member (guest invites), registered earliest so the list order above stays
+  { name: "Invited Guest Test", phone: "90000 00013", created: "2026-11-25T06:00:00.000Z", visit: "2026-11-29", heard: "A member", email: "invited.guest@example.com", invited: true },
+] as const;
+
+/** Guest invites: the booking member's invite code and the invited guest's stop-link token (both invented). */
+export const SEED_INVITE = { code: "5eedb00c5eedb00c", guestStopToken: "9e57".repeat(16) } as const;
 export const SEED_MESSAGE = { name: "Message Sender Test", email: "sender.test@example.com", text: "Do guests need to pay to visit?" };
 export const SEED_WISHES = {
   toApprove: { name: "Approve Me Test", message: "Congratulations on reaching this milestone." },
@@ -227,11 +232,15 @@ export function adminSeedState(): Partial<FakeState> & RoleBoardFakeTables {
     ...roleBoardSeed(),
     meeting_role_slots: [...bookingSlots(), ...agendaSlots()],
     email_tokens: [{ person_id: SEED_MEMBER.personId, token: SEED_STOP_TOKEN }],
+    invite_codes: [{ person_id: SEED_BOOKING.member.personId, code: SEED_INVITE.code }],
+    guest_email_tokens: [{ registration_id: id(3), token: SEED_INVITE.guestStopToken }],
     guest_registrations: SEED_GUESTS.map((g, i) => ({
       id: id(1 + i),
       full_name: g.name,
       phone: g.phone,
-      email: null,
+      email: "email" in g ? g.email : null,
+      invited_by: "invited" in g ? SEED_BOOKING.member.personId : null,
+      email_opt_in_at: "invited" in g ? g.created : null,
       visit_date: g.visit,
       heard_from: g.heard,
       consent_at: g.created,

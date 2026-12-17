@@ -421,3 +421,47 @@ describe("weekly emails status (weekly_email_runs, weekly_email_log)", () => {
     expect(await refusal(member.weeklyTestSlot())).toBe("not_allowed");
   });
 });
+
+describe("guest stages (spec Guest invites and follow-up, picks 1 and 6)", () => {
+  const G1 = "33333333-0000-4000-8000-000000000001";
+  const guestRow = {
+    id: G1,
+    full_name: "Priya Testguest",
+    phone: "+91 90000 00101",
+    email: "priya.test@example.com",
+    visit_date: "2026-12-06",
+    heard_from: null,
+    consent_at: "2026-12-01T06:00:00.000Z",
+    alert_status: "sent" as const,
+    created_at: "2026-12-01T06:00:00.000Z",
+    invited_by: P1,
+    email_opt_in_at: "2026-12-01T06:00:00.000Z",
+  };
+
+  it("the list says who invited the guest, the stage, the opt-in and which emails went", async () => {
+    const { admin } = setup({
+      guest_registrations: [guestRow],
+      guest_email_log: [{ id: 1, registration_id: G1, message: "welcome", status: "sent", error_code: null, attempts: 1, updated_at: "2026-12-01T13:00:00.000Z" }],
+    });
+    expect((await admin.listGuestRegistrations())[0]).toMatchObject({
+      invitedBy: { id: P1, name: "Guest Test" },
+      stage: "registered",
+      cameOn: null,
+      emailOptIn: true,
+      emailsStopped: false,
+      emailsSent: ["welcome"],
+    });
+  });
+
+  it("an admin marks Came, Came again and Joined with their dates, each audited; a non-admin is refused", async () => {
+    const { admin, member, store } = setup({ guest_registrations: [guestRow] });
+    await admin.setGuestStage(G1, "came", "2026-12-06");
+    expect(store.state.guest_registrations[0]).toMatchObject({ stage: "came", came_on: "2026-12-06" });
+    expect(store.state.audit_log.at(-1)).toMatchObject({ actor: FAKE_ADMIN.id, table_name: "guest_registrations", row_id: G1, changed_columns: ["stage", "came_on"] });
+    await admin.setGuestStage(G1, "came_again", "2026-12-13");
+    await admin.setGuestStage(G1, "joined", "2026-12-20");
+    expect(store.state.guest_registrations[0]).toMatchObject({ stage: "joined", came_on: "2026-12-06", came_again_on: "2026-12-13", joined_on: "2026-12-20" });
+    expect(await refusal(member.setGuestStage(G1, "came", "2026-12-06"))).toBe("not_allowed");
+    expect(await refusal(admin.setGuestStage("33333333-0000-4000-8000-000000000999", "came", "2026-12-06"))).toBe("not_found");
+  });
+});

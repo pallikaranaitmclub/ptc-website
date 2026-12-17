@@ -32,7 +32,7 @@ export default async function PrivacyPage() {
     <Container className="py-14 md:py-24">
       <article className="max-w-2xl">
         <h1 className="text-h1 font-bold text-loyal-blue md:text-h1-lg">Privacy</h1>
-        <p className="mt-6 text-ink-soft">What this website collects, why, and how long it is kept. Updated 2 December 2026.</p>
+        <p className="mt-6 text-ink-soft">What this website collects, why, and how long it is kept. Updated 17 December 2026.</p>
 
         <Part id="who" heading="Who runs this site">
           {/* Toastmasters International Protocol 4.0, Section 2: "The Club President is the publisher of the club website." */}
@@ -44,8 +44,11 @@ export default async function PrivacyPage() {
         <Part id="what" heading="What the forms collect and why">
           <ul className="list-disc space-y-2 pl-6">
             <li>
-              <strong>Visit as a guest:</strong> your name, mobile number, email if you give it, the Sunday you plan to come and how you
-              heard about us. We use them to welcome you and plan the meeting.
+              <strong>Visit as a guest:</strong> your name, mobile number, email if you give it, the Sunday you plan to come, how you
+              heard about us, and which member invited you, if you came through their link. We use them to welcome you and plan the
+              meeting. If you give an email, we email you a welcome and a reminder the day before your visit. If you tick &ldquo;Email
+              me about future meetings&rdquo;, we also send a thank-you after your visit and an invitation to come again a week later.
+              Every email has a link to stop them.
             </li>
             <li>
               <strong>Contact:</strong> your name, your phone number or email, and your message. We use them to reply to you.

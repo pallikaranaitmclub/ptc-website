@@ -100,7 +100,8 @@ declare
 begin
   for r in select c2.relname
              from pg_class c2 join pg_namespace s on s.oid = c2.relnamespace
-            where s.nspname = 'public' and c2.relkind in ('r', 'p') and c2.relname not in ('audit_log', 't360_sync_runs', 'site_visits', 'weekly_email_log', 'weekly_email_runs')
+            where s.nspname = 'public' and c2.relkind in ('r', 'p') and c2.relname not in ('audit_log', 't360_sync_runs', 'site_visits', 'weekly_email_log', 'weekly_email_runs',
+                                  'invite_codes', 'guest_email_log', 'guest_email_runs')
             order by 1 loop
     t := r.relname;
     perform tests.ok(ins ? t, format('DB2 admin test covers public.%s', t));
@@ -188,17 +189,19 @@ declare
     'submit_guest_registration', 'submit_rsvp', 'submit_guestbook_entry',
     'submit_contact_message', 'mark_alert_status', 'public_meeting_roles', 't360_apply_snapshot',
     'public_meeting_slots', 'public_meeting_agenda', 'record_site_visit',
-    'weekly_job_state', 'weekly_job_claim', 'weekly_job_mark', 'weekly_job_record_run', 'weekly_emails_stop'];
+    'weekly_job_state', 'weekly_job_claim', 'weekly_job_mark', 'weekly_job_record_run', 'weekly_emails_stop',
+    'guest_job_state', 'guest_job_claim', 'guest_job_mark', 'guest_job_record_run', 'guest_emails_stop'];
   -- anon only: the T360 sync and the weekly email job call these with the
   -- anon key and their own secret.
   anon_only constant text[] := array['t360_apply_snapshot',
-    'weekly_job_state', 'weekly_job_claim', 'weekly_job_mark', 'weekly_job_record_run'];
+    'weekly_job_state', 'weekly_job_claim', 'weekly_job_mark', 'weekly_job_record_run',
+    'guest_job_state', 'guest_job_claim', 'guest_job_mark', 'guest_job_record_run'];
   -- Callable by any logged-in user; each admin one checks is_admin() itself,
   -- each member one acts only on the caller's own people row.
   allow_admin constant text[] := array['is_admin', 'admin_add_by_email', 'admin_list_admins',
     'member_my_profile', 'member_update_profile',
     'member_book_role', 'member_withdraw_role', 'member_update_role_details', 'member_my_roles',
-    'member_weekly_emails', 'member_set_weekly_emails',
+    'member_weekly_emails', 'member_set_weekly_emails', 'member_invite_code',
     'admin_visitor_stats', 'admin_weekly_test_slot'];
   -- Admin-only readers that run with the caller's rights, so RLS applies as well
   -- as their own is_admin() check (never SECURITY DEFINER).

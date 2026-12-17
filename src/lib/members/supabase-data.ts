@@ -131,6 +131,12 @@ export class SupabaseMemberData implements MemberData {
     return typeof data === "boolean" ? data : null;
   }
 
+  async myInviteCode(): Promise<string | null> {
+    const { data, error } = await this.db.rpc("member_invite_code");
+    if (error) throw toMemberError(error);
+    return typeof data === "string" ? data : null;
+  }
+
   async setMyWeeklyEmails(on: boolean): Promise<void> {
     const { error } = await this.db.rpc("member_set_weekly_emails", { p_on: on });
     if (error) throw toMemberError(error);

@@ -54,6 +54,7 @@ import {
   type WeeklyStatus,
 } from "./types";
 import { countLog } from "@/lib/weekly/store";
+import { GUEST_MESSAGES, type GuestStage } from "@/lib/guests/planner";
 
 /** RoleDetails key to its meeting_role_slots column. */
 const SLOT_DETAIL_COLUMN = {
@@ -147,8 +148,28 @@ export class FakeAdminData implements AdminData {
         alertStatus: g.alert_status,
         handled: g.handled ?? false,
         createdAt: g.created_at ?? g.consent_at,
+        invitedBy: g.invited_by ? { id: g.invited_by, name: this.s.people.find((p) => p.id === g.invited_by)?.full_name ?? "A member" } : null,
+        stage: g.stage ?? ("registered" as const),
+        cameOn: g.came_on ?? null,
+        cameAgainOn: g.came_again_on ?? null,
+        joinedOn: g.joined_on ?? null,
+        emailOptIn: !!g.email_opt_in_at,
+        emailsStopped: !!g.emails_stopped_at,
+        emailsSent: GUEST_MESSAGES.filter((m) => this.s.guest_email_log.some((l) => l.registration_id === g.id && l.message === m && l.status === "sent")),
       }))
       .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  }
+
+  async setGuestStage(id: string, stage: GuestStage, date: string): Promise<void> {
+    this.mustBeAdmin();
+    const row = this.s.guest_registrations.find((g) => g.id === id);
+    if (!row) throw new AdminError("not_found");
+    const column = ({ registered: null, came: "came_on", came_again: "came_again_on", joined: "joined_on" } as const)[stage];
+    const changed = [...((row.stage ?? "registered") !== stage ? ["stage"] : []), ...(column && row[column] !== date ? [column] : [])];
+    row.stage = stage;
+    if (column) row[column] = date;
+    if (changed.length > 0) this.audit("guest_registrations", id, "update", changed);
+    this.save();
   }
 
   async setGuestHandled(id: string, handled: boolean): Promise<void> {

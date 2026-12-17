@@ -3,10 +3,17 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Notice, cardClass, linkClass } from "@/components/admin/ui";
 import { ProfileForm } from "@/components/members/ProfileForm";
+import { InviteCopyButton } from "@/components/members/InviteCopyButton";
 import { ReminderEmailsForm } from "@/components/members/ReminderEmailsForm";
 import { buttonClasses } from "@/components/ui/Button";
 import { getMemberContext } from "@/lib/members/auth";
 import { formatInIndia } from "@/lib/datetime";
+import { getMeetings, getSiteSettings } from "@/lib/content/index";
+import { inviteUrl, inviteWhatsappText } from "@/lib/guests/invite";
+import { qrSvg } from "@/lib/guests/qr";
+import { siteUrl } from "@/lib/site";
+import { serverNow } from "@/lib/test-clock";
+import { readWeeklyConfig } from "@/lib/weekly/config";
 import { MEMBER_MESSAGES } from "@/lib/members/messages";
 import type { MemberData } from "@/lib/members/types";
 import { saveProfileAction, saveReminderEmailsAction, signOutMemberAction } from "./actions";
@@ -54,6 +61,49 @@ async function MyUpcomingRoles({ data }: { data: MemberData }) {
   );
 }
 
+/**
+ * "Invite a guest" (spec "Guest invites and follow-up", pick 2): the member's
+ * own link for the next published meeting, its QR code (made on the server)
+ * and a ready text for WhatsApp. Hidden if the code cannot be read.
+ */
+async function InviteAGuest({ data }: { data: MemberData }) {
+  const code = await data.myInviteCode().catch(() => null);
+  if (!code) return null;
+  const now = serverNow().getTime();
+  const [meetings, settings] = await Promise.all([getMeetings(), getSiteSettings()]);
+  const next = meetings.filter((m) => Date.parse(m.startsAt) > now).sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt))[0] ?? null;
+  const url = inviteUrl(readWeeklyConfig(process.env).siteUrl ?? siteUrl(), code, next?.number ?? null);
+  const text = inviteWhatsappText({
+    clubName: settings.club.name,
+    meeting: next ? { number: next.number, startsAt: next.startsAt } : null,
+    url,
+    startTime: settings.schedule.startTime,
+    endTime: settings.schedule.endTime,
+    venueName: settings.venue.name,
+  });
+  const svg = await qrSvg(url, "QR code for your invite link");
+  return (
+    <section aria-labelledby="invite-guest" className={`${cardClass} mt-8 space-y-4`} data-testid="invite-guest">
+      <h2 id="invite-guest" className="text-h3 font-semibold text-loyal-blue">
+        Invite a guest
+      </h2>
+      <p>
+        Share your own link{next ? ` for Meeting #${next.number}, ${formatInIndia(next.startsAt, "shortDate")}` : ""}. When a guest registers with it, the club team
+        sees that you invited them.
+      </p>
+      <p className="font-semibold break-all" data-testid="invite-link">
+        {url}
+      </p>
+      <div className="w-full max-w-56 border border-cool-gray bg-white p-2" data-testid="invite-qr" dangerouslySetInnerHTML={{ __html: svg }} />
+      <p className="text-small text-ink-soft">A guest can scan this QR code with their phone camera.</p>
+      <p className="rounded-card bg-fair-gray p-3 text-small whitespace-pre-line" data-testid="invite-text">
+        {text}
+      </p>
+      <InviteCopyButton text={text} />
+    </section>
+  );
+}
+
 /** The member's own reminder-emails switch (member_weekly_emails); hidden if it cannot be read. */
 async function MyReminderEmails({ data, hasEmail }: { data: MemberData; hasEmail: boolean }) {
   const on = await data.myWeeklyEmails().catch(() => null);
@@ -76,6 +126,7 @@ export default async function MyProfilePage() {
         <>
           <p className="mt-4 text-ink-soft">Choose what the club website shows about you. Saved changes are on the website at once.</p>
           <MyUpcomingRoles data={ctx.data} />
+          <InviteAGuest data={ctx.data} />
           <div className="mt-8">
             <ProfileForm profile={ctx.profile} action={saveProfileAction} />
           </div>

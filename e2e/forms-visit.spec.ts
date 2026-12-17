@@ -35,7 +35,7 @@ async function fillValid(page: Page, name: string) {
   const form = page.getByRole("form", { name: "Guest registration" });
   await form.getByLabel("Full name").fill(name);
   await form.getByLabel(/Mobile number/).fill("+91 90000 00001");
-  await form.getByLabel(/Email/).fill("guest@example.com");
+  await form.getByRole("textbox", { name: /^Email/ }).fill("guest@example.com");
   await form.getByLabel(/How did you hear about us/).selectOption("Google");
   await form.getByRole("checkbox", { name: /I agree that the club may contact me/ }).check();
 }
@@ -137,7 +137,7 @@ test.describe("visit form", () => {
     const form = page.getByRole("form", { name: "Guest registration" });
     await form.getByLabel("Full name").fill("a".repeat(101));
     await form.getByLabel(/Mobile number/).fill("12345");
-    await form.getByLabel(/Email/).fill("not-an-email");
+    await form.getByRole("textbox", { name: /^Email/ }).fill("not-an-email");
     await page.getByRole("button", { name: "Register my visit" }).click();
 
     const expectError = async (label: RegExp | string, message: string) => {
@@ -149,7 +149,7 @@ test.describe("visit form", () => {
     };
     await expectError("Full name", MESSAGES.nameTooLong);
     await expectError(/Mobile number/, MESSAGES.phoneInvalid);
-    await expectError(/Email/, MESSAGES.emailInvalid);
+    await expectError("Email (optional)", MESSAGES.emailInvalid);
     await expectError(/I agree that the club may contact me/, MESSAGES.guestConsent);
     await expect(form.getByLabel("Full name")).toBeFocused();
 

@@ -11,11 +11,11 @@ import { isCode, WeeklyStoreError, type WeeklyJobStore, type WeeklyRun, type Wee
  */
 
 type Rpc = Pick<SupabaseClient, "rpc">;
-type RpcError = { code?: string; message?: string } | null;
+export type RpcError = { code?: string; message?: string } | null;
 
 export const WEEKLY_DOOR_TIMEOUT_MS = 10_000;
 
-function toStoreError(error: RpcError): WeeklyStoreError {
+export function toStoreError(error: RpcError): WeeklyStoreError {
   const message = error?.message ?? "";
   return new WeeklyStoreError(error?.code && /^PT\d{3}$/.test(error.code) && isCode(message) ? message : "unavailable");
 }
