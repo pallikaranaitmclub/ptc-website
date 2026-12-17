@@ -137,6 +137,14 @@ describe("classify", () => {
     expect(isTrackedPath("https://evil.test/")).toBe(false);
   });
 
+  it("the email pages are never tracked: a stop link carries the member's token in its path", () => {
+    const token = "a".repeat(64);
+    expect(isTrackedPath(`/emails/stop/${token}`)).toBe(false);
+    expect(isTrackedPath("/emails")).toBe(false);
+    expect(isTrackedPath("/EMAILS/stop/x")).toBe(false);
+    expect(isTrackedPath("/emailsx")).toBe(true);
+  });
+
   it("device comes from the screen width", () => {
     expect(deviceFromWidth(375)).toBe("phone");
     expect(deviceFromWidth(767)).toBe("phone");
@@ -194,6 +202,12 @@ describe("the visit handler", () => {
     const s = setup();
     expect(await handleVisit(headers(), body({ p: "/admin" }), s.deps())).toBe("skipped:path");
     expect(await handleVisit(headers(), body({ p: "/admin/visitors" }), s.deps())).toBe("skipped:path");
+    expect(s.visits()).toHaveLength(0);
+  });
+
+  it("writes nothing for a stop link, so its token never reaches site_visits", async () => {
+    const s = setup();
+    expect(await handleVisit(headers(), body({ p: `/emails/stop/${"b".repeat(64)}` }), s.deps())).toBe("skipped:path");
     expect(s.visits()).toHaveLength(0);
   });
 

@@ -38,6 +38,12 @@ describe("buildVisitPayload", () => {
     expect(buildVisitPayload(page({ prerendering: true }))).toBeNull();
   });
 
+  it("is null for the email pages: a stop link's path holds the member's token", () => {
+    expect(buildVisitPayload(page({ pathname: `/emails/stop/${"c".repeat(64)}` }))).toBeNull();
+    expect(buildVisitPayload(page({ pathname: "/Emails/stop/x" }))).toBeNull();
+    expect(buildVisitPayload(page({ pathname: "/emailsx" }))).not.toBeNull();
+  });
+
   it("is null when the page shown is the site's not-found page, so 404s and scanner probes are not top pages", () => {
     expect(buildVisitPayload(page({ pathname: "/wp-login.php", notFound: true }))).toBeNull();
     expect(buildVisitPayload(page({ pathname: "/meetings/99999", notFound: true }))).toBeNull();

@@ -4,6 +4,7 @@
  * POST per page the visitor actually opens. Pure functions with the browser
  * APIs passed in, so they can be tested without a browser.
  */
+import { isTrackedPath } from "./classify";
 
 export const VISIT_ENDPOINT = "/api/visit";
 
@@ -47,8 +48,7 @@ const bare = (host: string) => host.toLowerCase().replace(/^www\./, "");
 export function buildVisitPayload(page: PageFacts): VisitPayload | null {
   if (page.prerendering || page.notFound) return null;
   if (page.doNotTrack === "1" || page.globalPrivacyControl === true) return null;
-  const lower = page.pathname.toLowerCase();
-  if (lower === "/admin" || lower.startsWith("/admin/")) return null;
+  if (!isTrackedPath(page.pathname)) return null;
 
   let r = "";
   if (page.landing && page.referrer) {
