@@ -4,6 +4,7 @@ import { ButtonLinkTo, Notice, PageHeading, cardClass, linkClass } from "@/compo
 import { syncStatusNotice } from "@/lib/admin/role-board";
 import { formatInIndia } from "@/lib/datetime";
 import { nextMeeting } from "@/lib/admin/dashboard";
+import { rangeDates } from "@/lib/admin/visitors";
 import { serverNow } from "@/lib/test-clock";
 import { adminPageData } from "../_lib";
 
@@ -13,8 +14,16 @@ export default async function DashboardPage() {
   const admin = await adminPageData();
   if (!admin) return null;
   const { data } = admin;
-  const [counts, meetings, rsvps, sync] = await Promise.all([data.counts(), data.listMeetings(), data.listRsvps(), data.t360SyncSummary().catch(() => null)]);
   const clock = serverNow();
+  const week = rangeDates("7d", clock);
+  const [counts, meetings, rsvps, sync, visitors] = await Promise.all([
+    data.counts(),
+    data.listMeetings(),
+    data.listRsvps(),
+    data.t360SyncSummary().catch(() => null),
+    // unique visitors in the last 7 days; a failure here never breaks the dashboard
+    data.visitorStats(week.from, week.to).then((s) => s.uniques).catch(() => null),
+  ]);
   const now = clock.getTime();
   // only a late T360 sync needs attention here; the Meetings screen always shows the last update (AC11)
   const syncNotice = sync ? syncStatusNotice(clock, sync) : null;
@@ -27,6 +36,7 @@ export default async function DashboardPage() {
     { href: "/admin/guestbook", count: counts.pendingWishes, label: counts.pendingWishes === 1 ? "wish waiting for approval" : "wishes waiting for approval", id: "pending-wishes" },
     { href: "/admin/guests", count: counts.newGuests, label: counts.newGuests === 1 ? "new guest registration" : "new guest registrations", id: "new-guests" },
     { href: "/admin/messages", count: counts.newMessages, label: counts.newMessages === 1 ? "new contact message" : "new contact messages", id: "new-messages" },
+    ...(visitors === null ? [] : [{ href: "/admin/visitors", count: visitors, label: visitors === 1 ? "visitor this week" : "visitors this week", id: "visitors-week" }]),
   ];
 
   return (
@@ -44,7 +54,7 @@ export default async function DashboardPage() {
         </div>
       )}
 
-      <ul className="grid gap-4 sm:grid-cols-3" aria-label="To do">
+      <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-label="To do">
         {tiles.map((t) => (
           <li key={t.id}>
             <Link href={t.href} className={`${cardClass} flex min-h-24 items-center gap-4 hover:border-loyal-blue`} data-testid={t.id}>

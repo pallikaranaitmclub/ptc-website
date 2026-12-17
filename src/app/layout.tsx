@@ -1,9 +1,11 @@
 import type { Metadata, Viewport } from "next";
+import { Suspense } from "react";
 import { Caveat, Montserrat, Source_Sans_3 } from "next/font/google";
 import { Footer } from "@/components/site/Footer";
 import { Header } from "@/components/site/Header";
 import { NavProgress } from "@/components/site/NavProgress";
 import { PublicChrome } from "@/components/site/PublicChrome";
+import { VisitBeacon } from "@/components/site/VisitBeacon";
 import { getSiteSettings } from "@/lib/content";
 import { siteUrl } from "@/lib/site";
 import "./globals.css";
@@ -68,6 +70,11 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         <NavProgress />
         <PublicChrome header={<Header clubName={settings.club.name} />}>{children}</PublicChrome>
         <Footer settings={settings} />
+        {/* Counts public page views for the admin visitor stats: no cookies, never admin pages (src/lib/visits/).
+            usePathname waits for the URL on dynamic pages, so it streams in. */}
+        <Suspense fallback={null}>
+          <VisitBeacon />
+        </Suspense>
       </body>
     </html>
   );

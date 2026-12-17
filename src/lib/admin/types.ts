@@ -278,6 +278,27 @@ export type AdminNewsletter = {
 
 export type NewsletterPatch = Partial<Omit<AdminNewsletter, "id">>;
 
+/** One row of a visitor stats table: page views and unique visitors (summed per day). */
+export type VisitorCount = { key: string; views: number; uniques: number };
+
+/** admin_visitor_stats (20261218090000_visitor_stats.sql) for one range of India dates. */
+export type VisitorStats = {
+  views: number;
+  /** The sum of each day's unique visitors. */
+  uniques: number;
+  conversions: { guestRegistration: number; contact: number; rsvp: number };
+  /** One entry per India date in the range, oldest first, zero days included. */
+  daily: { day: string; views: number; uniques: number }[];
+  /** Top 10 each, most views first. */
+  pages: VisitorCount[];
+  /** Source groups (whatsapp, google, ..., direct, other) of landing views; clicks inside the site have none. */
+  sources: VisitorCount[];
+  campaigns: VisitorCount[];
+  devices: VisitorCount[];
+  /** Two-letter country codes. */
+  countries: VisitorCount[];
+};
+
 export type DashboardCounts = {
   pendingWishes: number;
   newGuests: number;
@@ -412,6 +433,10 @@ export interface AdminData {
    */
   addAdminByEmail(email: string): Promise<void>;
   removeAdmin(userId: string): Promise<void>;
+
+  // Visitor stats (read only; the site writes visits through record_site_visit) -----------------
+  /** Sums for India dates from..to (YYYY-MM-DD, both included, at most 370 days). Admins only. */
+  visitorStats(from: string, to: string): Promise<VisitorStats>;
 }
 
 /**

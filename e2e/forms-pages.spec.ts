@@ -69,6 +69,10 @@ test("F9 /privacy has one H1, the retention periods and no serious axe violation
   expect(text).not.toContain("Mumbai");
   expect(text).not.toContain("To be confirmed by the club");
   expect(text).toContain("The Club President is the publisher.");
+  // Visitor stats: the paragraph approved word for word.
+  expect(text).toContain(
+    "We count visits to this site to see which pages help guests. We record the page, the site that sent you, your device type and country. We do not use cookies and never store your IP address. Visit counts are kept for 13 months.",
+  );
   expect(text.split(" ").length).toBeLessThan(560); // page copy under 500 words plus headings
   const results = await new AxeBuilder({ page }).analyze();
   const bad = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");

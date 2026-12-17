@@ -26,6 +26,15 @@ A short guide to the club website's admin pages. Screenshots will be added later
 ## Guests, RSVPs and messages
 1. **Guests and RSVPs** (each one also emails the club inbox): tap **Call** or **WhatsApp**, then **Mark as followed up**. **Messages** works the same way.
 
+## Visitors
+1. The **Dashboard** shows how many people visited the website in the last 7 days. Tap it, or open **Visitors**.
+2. Pick **Last 7 days**, **Last 30 days**, **Last 90 days** or **Last 12 months**. You see page views, unique visitors, how many registered, wrote or RSVP'd, and what share of visitors that is, then a chart per day (tap **Show the daily numbers** for the figures) and the top pages, sources, campaigns, devices and countries.
+3. A visitor is counted once per day. Someone who visits on two days counts twice. Admin pages and browsers that ask not to be tracked are never counted.
+4. To see which posters or WhatsApp posts bring visitors, add `?utm_source=whatsapp&utm_campaign=<a short name>` to the link you share. The name shows under **Campaigns**. Without it, a link opened from WhatsApp usually shows as **Direct**.
+   - WhatsApp mostly sends no referrer, so the website cannot tell a WhatsApp visit from a typed address. Always share links with `?utm_source=whatsapp` to see WhatsApp visits under **Sources**.
+   - A link with `utm_medium` or `utm_campaign` but no `utm_source`, opened where no referrer is sent, counts as **Other**. Always include `utm_source`.
+5. Visit counts are kept for 13 months.
+
 ## Club pages (each save shows on the website at once)
 - **Awards**: every award for the Wall of Fame, with a filter; add contest and Pathways awards here.
 - **Journey**: milestones for Our journey (date, title, a short story, optional meeting number).

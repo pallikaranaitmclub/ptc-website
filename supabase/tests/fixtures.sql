@@ -122,3 +122,10 @@ insert into public.t360_sync_runs (ran_at, outcome, meetings, roles) values
 -- open slot on meeting 150 (which stays on T360 booking).
 insert into public.meeting_role_slots (id, meeting_id, role_name) values
   ('d5200000-0000-4000-8000-000000000001', '12000000-0000-4000-8000-000000000150', 'Timer');
+
+-- Site visitor stats (20261218090000_visitor_stats.sql): one page view and
+-- one conversion by an invented visitor code.
+insert into public.site_visits (kind, visitor_code, path, source, device, country) values
+  ('view', '0123456789abcdef0123456789abcdef', '/visit', 'direct', 'phone', 'IN');
+insert into public.site_visits (kind, visitor_code) values
+  ('guest_registration', '0123456789abcdef0123456789abcdef');

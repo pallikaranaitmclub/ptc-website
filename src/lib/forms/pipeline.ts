@@ -44,6 +44,11 @@ export type PipelineDeps<B extends FormsBackend = FormsBackend> = {
   ip: string | null;
   now: Date;
   log: FormLogger;
+  /**
+   * Logs a saved form for the visitor stats (src/lib/visits/record.ts).
+   * Missing when this visitor is not counted. Its failures never fail the form.
+   */
+  track?: ((kind: "guest_registration" | "contact" | "rsvp") => Promise<void>) | null;
 };
 
 type Raw = Record<string, string | undefined>;
@@ -201,6 +206,7 @@ export async function runGuestRegistration(raw: Raw, deps: PipelineDeps, meeting
   }
   log("info", "saved", { form });
   await sendAlert(form, id, runtime, (addresses) => guestAlert(input, deps.now, addresses), log);
+  await logConversion(deps, form, "guest_registration");
   return { status: "success", firstName: firstName(input.full_name ?? ""), visitDate: input.visit_date ?? "" };
 }
 
@@ -240,7 +246,18 @@ export async function runContactMessage(raw: Raw, deps: PipelineDeps): Promise<C
   }
   log("info", "saved", { form });
   await sendAlert(form, id, runtime, (addresses) => contactAlert(input, deps.now, addresses), log);
+  await logConversion(deps, form, "contact");
   return { status: "success", firstName: firstName(input.full_name ?? "") };
+}
+
+/** Logs the conversion for the visitor stats. A failure is logged and never reaches the visitor. */
+export async function logConversion(deps: PipelineDeps<FormsBackend>, form: FormName, kind: "guest_registration" | "contact" | "rsvp"): Promise<void> {
+  if (!deps.track) return;
+  try {
+    await deps.track(kind);
+  } catch (error) {
+    deps.log("warn", "conversion_failed", { form, code: isDoorError(error) ? error.code : "unknown" });
+  }
 }
 
 /** FormData to plain strings (files and repeated keys are ignored). */

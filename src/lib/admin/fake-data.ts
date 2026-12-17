@@ -8,6 +8,7 @@ import { MEDIA_LIMITS } from "@/lib/media/files";
 import { fakeSignedReadUrl, fakeUploadUrl, findObject, publicFileAllowed, publicFileExists } from "@/lib/media/fake-storage";
 import { isStoredPath, joinPath } from "@/lib/media/paths";
 import { FAKE_USERS } from "./fake-users";
+import { computeVisitorStats } from "./visitors";
 import {
   AdminError,
   type AdminAward,
@@ -48,6 +49,7 @@ import {
   type SlotHolder,
   type T360Meeting,
   type T360SyncSummary,
+  type VisitorStats,
   type Wish,
 } from "./types";
 
@@ -1061,6 +1063,12 @@ export class FakeAdminData implements AdminData {
     this.s.admin_users = rest;
     this.audit("admin_users", userId, "delete", ["user_id", "added_by"]);
     this.save();
+  }
+
+  /** admin_visitor_stats: a non-admin is refused (42501), as the function does. */
+  async visitorStats(from: string, to: string): Promise<VisitorStats> {
+    this.mustBeAdmin();
+    return computeVisitorStats(this.s.site_visits ?? [], from, to);
   }
 }
 
