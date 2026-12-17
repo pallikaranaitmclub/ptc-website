@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { portraitClass } from "@/components/club/styles";
 import { testimonialLine } from "@/lib/content/club";
 import { mediaUrl } from "@/lib/content/media";
 import type { Testimonial } from "@/lib/content/types";
@@ -10,7 +11,7 @@ export function TestimonialCaption({ item }: { item: Testimonial }) {
   return (
     <figcaption className="mt-6 flex items-center gap-4 border-t border-cool-gray pt-4">
       {photo && (
-        <Image src={photo} alt={`Photo of ${item.name}`} width={56} height={56} unoptimized className="size-14 shrink-0 rounded-full object-cover" />
+        <Image src={photo} alt={`Photo of ${item.name}`} width={56} height={56} unoptimized className={`size-14 ${portraitClass}`} />
       )}
       <span>
         <span className="block font-heading font-semibold text-loyal-blue">{item.name}</span>

@@ -13,6 +13,10 @@ export const MEDIA_LIMITS = {
   photoMaxEdge: 2000,
   /** Longest side of a newsletter cover. */
   coverMaxEdge: 1200,
+  /** A person's photo as chosen, before it is made smaller (JPG, PNG or WebP only). */
+  personPhotoInputBytes: 10 * MB,
+  /** Longest side of a stored person photo (round portraits of at most 80px on the site). */
+  personPhotoMaxEdge: 800,
   /** Re-encoding quality (0 to 1). */
   quality: 0.8,
   /** A stored, already resized photo or cover. */
@@ -33,6 +37,8 @@ export const FILE_MESSAGES = {
   notPdf: "This is not a PDF file. Save the newsletter as a PDF and try again.",
   pdfTooBig: "The PDF is larger than 10 MB. Make it smaller (for example with a PDF compress tool) and try again.",
   uploadFailed: "The upload did not finish. Check your internet connection and try again.",
+  personPhotoType: "This file cannot be used. Choose a JPG, PNG or WebP photo.",
+  personPhotoTooBig: "This photo is larger than 10 MB. Choose a smaller photo.",
 } as const;
 
 export type SniffedType = "image/webp" | "image/jpeg" | "image/png" | "application/pdf";
@@ -83,6 +89,24 @@ export function checkPhotoFile(file: { type: string; size: number }): string | n
   if (!file.type.startsWith("image/")) return FILE_MESSAGES.notImage;
   if (file.size === 0) return FILE_MESSAGES.emptyFile;
   if (file.size > MEDIA_LIMITS.photoInputBytes) return FILE_MESSAGES.photoTooBig;
+  return null;
+}
+
+/** The picture types a person photo may be chosen as. */
+export const PERSON_PHOTO_INPUT_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
+
+/**
+ * The checks before a person's photo is made smaller: a JPG, PNG or WebP (by
+ * its declared type and by its first bytes, so a renamed file is caught), not
+ * empty, at most 10 MB. null when it may go ahead.
+ */
+export function checkPersonPhotoFile(file: { type: string; size: number }, firstBytes: Uint8Array): string | null {
+  const allowed: readonly string[] = PERSON_PHOTO_INPUT_TYPES;
+  if (!allowed.includes(file.type)) return FILE_MESSAGES.personPhotoType;
+  if (file.size === 0) return FILE_MESSAGES.emptyFile;
+  if (file.size > MEDIA_LIMITS.personPhotoInputBytes) return FILE_MESSAGES.personPhotoTooBig;
+  const sniffed = sniffType(firstBytes);
+  if (!sniffed || !allowed.includes(sniffed)) return FILE_MESSAGES.personPhotoType;
   return null;
 }
 

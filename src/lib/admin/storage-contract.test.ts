@@ -2,7 +2,8 @@
  * Contract test for the fake storage (GA1 to GA3, GA5): the fake admin data
  * must answer like the database's storage policies, the PT409 guards and the
  * table checks (20261202090400_storage.sql, 20261202090700_newsletter_files.sql,
- * and the photo kinds of 20261203090000_photo_kinds.sql: one published poster per meeting).
+ * and the photo kinds of 20261203090000_photo_kinds.sql: one published poster per meeting;
+ * people.photo_path with its consent check and guard).
  * Every case runs against the fake. When a Postgres is reachable (default
  * 127.0.0.1:54329; PTC_CONTRACT_PG* to override) the same steps also run as
  * SQL against a fresh database built from supabase/tests/shim.sql and every
@@ -27,6 +28,10 @@ const PHOTO = "0f000000-0000-4000-8000-000000000001";
 const ISSUE = "0a000000-0000-4000-8000-000000000001";
 /** Another photo of the same meeting: an already published poster. */
 const POSTER = "0f000000-0000-4000-8000-000000000002";
+const PERSON = "5e000000-0000-4000-8000-000000000001";
+
+/** The people columns a person step may change (the rest keep their values). */
+type PersonPatch = { fullName?: string; photoPath?: string | null; consentProfile?: boolean; consentPhoto?: boolean };
 
 type Step =
   | { op: "upload"; name: string }
@@ -38,7 +43,9 @@ type Step =
   | { op: "deletePhoto" }
   | { op: "addIssue"; pdf: string | null; published: boolean }
   | { op: "issue"; patch: NewsletterPatch }
-  | { op: "deleteIssue" };
+  | { op: "deleteIssue" }
+  | { op: "addPerson"; path: string | null; consent: boolean }
+  | { op: "person"; patch: PersonPatch };
 
 /** "ok" or the error code (details differ in wording between the two, codes do not). */
 type Outcome = string;
@@ -47,6 +54,7 @@ const PRIV = (n: string) => `private-media/${n}`;
 const PUB = (n: string) => `public-media/${n}`;
 const P = "photos/105/c0ffee00-0001.webp";
 const D = "newsletters/7/c0ffee00-0002.pdf";
+const F = "people/c0ffee00-0004.webp";
 
 const CASES: { name: string; steps: Step[]; expected: Outcome[] }[] = [
   {
@@ -133,6 +141,59 @@ const CASES: { name: string; steps: Step[]; expected: Outcome[] }[] = [
     expected: ["ok", "invalid"],
   },
   {
+    name: "people: a photo path may name public-media only with Show their photo on",
+    steps: [
+      { op: "upload", name: F },
+      { op: "addPerson", path: PRIV(F), consent: false },
+      { op: "person", patch: { photoPath: PUB(F) } },
+      { op: "person", patch: { consentPhoto: true, photoPath: PUB(F) } },
+    ],
+    expected: ["ok", "ok", "public_file", "ok"],
+  },
+  {
+    name: "people: the file may move into public-media only with both consents on the row that points at it",
+    steps: [
+      { op: "upload", name: F },
+      { op: "addPerson", path: PRIV(F), consent: false },
+      { op: "person", patch: { consentPhoto: true, photoPath: PUB(F) } },
+      { op: "move", name: F, from: "private-media", to: "public-media" },
+      { op: "person", patch: { consentProfile: true } },
+      { op: "move", name: F, from: "private-media", to: "public-media" },
+    ],
+    expected: ["ok", "ok", "ok", "storage_refused", "ok", "ok"],
+  },
+  {
+    name: "people: withdraw order: while the file is public no consent may go off and the path may not change; file back first, then the row",
+    steps: [
+      { op: "upload", name: F },
+      { op: "addPerson", path: PUB(F), consent: true },
+      { op: "move", name: F, from: "private-media", to: "public-media" },
+      { op: "person", patch: { consentPhoto: false } },
+      { op: "person", patch: { consentProfile: false } },
+      { op: "person", patch: { photoPath: PRIV(F) } },
+      { op: "person", patch: { photoPath: null } },
+      { op: "person", patch: { fullName: "Renamed Invented Test" } },
+      { op: "move", name: F, from: "public-media", to: "private-media" },
+      { op: "person", patch: { consentProfile: false, photoPath: PRIV(F) } },
+    ],
+    expected: ["ok", "ok", "ok", "public_file", "public_file", "public_file", "public_file", "ok", "ok", "ok"],
+  },
+  {
+    name: "people: with no public file a consent may go off (the path check still needs Show their photo)",
+    steps: [
+      { op: "addPerson", path: PUB(F), consent: true },
+      { op: "person", patch: { consentProfile: false } },
+      { op: "person", patch: { consentPhoto: false } },
+      { op: "person", patch: { consentPhoto: false, photoPath: null } },
+    ],
+    expected: ["ok", "ok", "public_file", "ok"],
+  },
+  {
+    name: "people: an empty name is refused",
+    steps: [{ op: "addPerson", path: null, consent: false }, { op: "person", patch: { fullName: " " } }],
+    expected: ["ok", "invalid"],
+  },
+  {
     name: "moving a file that is not there is not found",
     steps: [{ op: "move", name: P, from: "private-media", to: "public-media" }],
     expected: ["not_found"],
@@ -201,6 +262,28 @@ async function runFake(steps: Step[]): Promise<Outcome[]> {
         case "deleteIssue":
           await data.deleteNewsletter(ISSUE);
           break;
+        case "addPerson":
+          {
+            const id = await data.savePerson(null, {
+              fullName: "Invented Person Test",
+              kind: "member",
+              bio: null,
+              phone: null,
+              email: null,
+              consentProfile: s.consent,
+              consentPhoto: s.consent,
+              consentPhone: false,
+              consentEmail: false,
+              photoPath: s.path,
+            });
+            store.state.people.find((p) => p.id === id)!.id = PERSON;
+          }
+          break;
+        case "person": {
+          const p = (await data.getPerson(PERSON))!;
+          await data.savePerson(PERSON, { ...p, ...s.patch });
+          break;
+        }
       }
       out.push("ok");
     } catch (e) {
@@ -262,6 +345,13 @@ const ISSUE_COLS: Record<keyof NewsletterPatch, string> = {
   published: "published",
 };
 
+const PERSON_COLS: Record<keyof PersonPatch, string> = {
+  fullName: "full_name",
+  photoPath: "photo_path",
+  consentProfile: "consent_profile",
+  consentPhoto: "consent_photo",
+};
+
 const sets = <T extends object>(patch: T, cols: Record<keyof T, string>) =>
   (Object.entries(patch) as [keyof T, unknown][]).map(([k, v]) => `${cols[k]} = ${q(v as string)}`).join(", ");
 
@@ -296,6 +386,14 @@ function stepSql(s: Step): { sql: string; storage: boolean; rows: boolean } {
       return { sql: `update public.newsletters set ${sets(s.patch, ISSUE_COLS)} where id = ${q(ISSUE)}`, storage: false, rows: true };
     case "deleteIssue":
       return { sql: `delete from public.newsletters where id = ${q(ISSUE)}`, storage: false, rows: true };
+    case "addPerson":
+      return {
+        sql: `insert into public.people (id, full_name, photo_path, consent_profile, consent_photo) values (${q(PERSON)}, 'Invented Person Test', ${q(s.path)}, ${q(s.consent)}, ${q(s.consent)})`,
+        storage: false,
+        rows: false,
+      };
+    case "person":
+      return { sql: `update public.people set ${sets(s.patch, PERSON_COLS)} where id = ${q(PERSON)}`, storage: false, rows: true };
   }
 }
 

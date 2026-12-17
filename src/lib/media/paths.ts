@@ -37,7 +37,7 @@ export function inBucket(path: string, bucket: MediaBucket): string {
 export const isPublicPath = (path: string | null | undefined) => splitPath(path)?.bucket === "public-media";
 
 /** A file name the server makes for a new upload. Random, so an old public link never points at a new file. */
-export type UploadKind = "photo" | "newsletter_pdf" | "newsletter_cover";
+export type UploadKind = "photo" | "newsletter_pdf" | "newsletter_cover" | "person_photo";
 
 const EXT: Record<string, string> = { "image/webp": "webp", "image/jpeg": "jpg", "application/pdf": "pdf" };
 
@@ -46,17 +46,27 @@ export const UPLOAD_TYPES: Record<UploadKind, readonly string[]> = {
   photo: ["image/webp", "image/jpeg"],
   newsletter_cover: ["image/webp", "image/jpeg"],
   newsletter_pdf: ["application/pdf"],
+  person_photo: ["image/webp", "image/jpeg"],
 };
 
+/**
+ * Does this kind's name carry a group (the meeting or issue number)? A person
+ * photo does not: it is named people/<random>, so the group sent is ignored.
+ */
+export const hasGroup = (kind: UploadKind) => kind !== "person_photo";
+
 export function newUploadName(kind: UploadKind, group: number, contentType: string, random: string): string | null {
-  if (!UPLOAD_TYPES[kind].includes(contentType) || !Number.isInteger(group) || group < 1 || !/^[a-z0-9-]{8,64}$/.test(random)) return null;
+  if (!UPLOAD_TYPES[kind].includes(contentType) || !/^[a-z0-9-]{8,64}$/.test(random)) return null;
+  if (hasGroup(kind) && (!Number.isInteger(group) || group < 1)) return null;
   const ext = EXT[contentType];
+  if (kind === "person_photo") return `people/${random}.${ext}`;
   if (kind === "photo") return `photos/${group}/${random}.${ext}`;
   return `newsletters/${group}/${random}${kind === "newsletter_cover" ? "-cover" : ""}.${ext}`;
 }
 
 /** Is this a name the server could have made for this kind and group? (Checked again when the upload is finished.) */
 export function isUploadName(kind: UploadKind, group: number, name: string): boolean {
+  if (kind === "person_photo") return /^people\/[a-z0-9-]{8,64}\.(webp|jpg)$/.test(name);
   const re =
     kind === "photo"
       ? new RegExp(`^photos/${group}/[a-z0-9-]{8,64}\\.(webp|jpg)$`)

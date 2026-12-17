@@ -1,6 +1,7 @@
 import { PHOTO_KINDS, type PhotoKind } from "@/lib/forms/backend/types";
-import { UPLOAD_TYPES, type UploadKind } from "@/lib/media/paths";
-import type { NewsletterChoice, PhotoChoice } from "./media-flows";
+import { UPLOAD_TYPES, hasGroup, type UploadKind } from "@/lib/media/paths";
+import type { NewsletterChoice, PersonPhotoChoice, PhotoChoice } from "./media-flows";
+import type { Person } from "./types";
 import { isUuid, type Parsed } from "./validate";
 
 /** Form checks for the gallery and newsletter screens. Messages in plain words. */
@@ -39,11 +40,14 @@ export function parsePhotoKind(fd: FormData): PhotoKind | null {
   return isPhotoKind(v) ? v : null;
 }
 
+/** A person photo has no group (its name is people/<random>): any group sent is ignored and 0 is used. */
 export function parseUploadRequest(fd: FormData): Parsed<{ kind: UploadKind; group: number; contentType: string }> {
   const kind = str(fd, "kind") as UploadKind;
-  const group = Number(str(fd, "group"));
   const contentType = str(fd, "content_type");
-  if (!(kind in UPLOAD_TYPES) || !Number.isInteger(group) || group < 1 || group > 999_999 || !UPLOAD_TYPES[kind].includes(contentType)) {
+  const known = Object.hasOwn(UPLOAD_TYPES, kind);
+  const group = known && !hasGroup(kind) ? 0 : Number(str(fd, "group"));
+  const badGroup = known && hasGroup(kind) && (!Number.isInteger(group) || group < 1 || group > 999_999);
+  if (!known || badGroup || !UPLOAD_TYPES[kind].includes(contentType)) {
     return { ok: false, fieldErrors: { file: "This file cannot be uploaded here." } };
   }
   return { ok: true, value: { kind, group, contentType } };
@@ -65,6 +69,27 @@ export function parsePhotoForm(fd: FormData): Parsed<{ id: string; choice: Photo
     ok: true,
     value: { id, choice: { caption: caption || null, altText: alt || null, consent: on(fd, "consent"), published: on(fd, "published"), kind } },
   };
+}
+
+/** The photo part of the person form: the name of a just-uploaded file (hidden field) and the Remove switch. */
+export function parsePersonPhoto(fd: FormData): PersonPhotoChoice {
+  const name = str(fd, "photo_name");
+  return { newName: name === "" ? null : name, remove: on(fd, "remove_photo") };
+}
+
+/** Under a person's photo and after Save: who can see a photo that is not on the website, and which switch shows it. */
+export const PERSON_PHOTO_NOTES = {
+  photoOff: "Only admins can see this photo until you tick Show their photo.",
+  profileOff: "Only admins can see this photo until you tick Show this person on the website.",
+  bothOff: "Only admins can see this photo until you tick Show this person on the website and Show their photo.",
+} as const;
+
+/** null when there is no photo, or both switches are on (Save puts it on the website). */
+export function personPhotoNote(p: Pick<Person, "photoPath" | "consentProfile" | "consentPhoto">): string | null {
+  if (!p.photoPath || (p.consentProfile && p.consentPhoto)) return null;
+  if (!p.consentPhoto && !p.consentProfile) return PERSON_PHOTO_NOTES.bothOff;
+  if (!p.consentPhoto) return PERSON_PHOTO_NOTES.photoOff;
+  return PERSON_PHOTO_NOTES.profileOff;
 }
 
 /** The uploaded file names sent with "Add these photos". */

@@ -228,6 +228,18 @@ describe("role board reads and the Name in T360 through the admin's session (AC8
     expect(without.calls.find((c) => c.op === "insert")?.args[0]).not.toHaveProperty("t360_name");
   });
 
+  it("savePerson writes photo_path only when the photo flow gives it (null clears it)", async () => {
+    const withPhoto = stubDb(() => [{ id: A }]);
+    await withPhoto.data.savePerson(A, { ...person, photoPath: "private-media/people/c0ffee00-0001.webp" });
+    expect(withPhoto.calls.find((c) => c.op === "update")?.args[0]).toMatchObject({ photo_path: "private-media/people/c0ffee00-0001.webp" });
+    const removed = stubDb(() => [{ id: A }]);
+    await removed.data.savePerson(A, { ...person, photoPath: null });
+    expect(removed.calls.find((c) => c.op === "update")?.args[0]).toMatchObject({ photo_path: null });
+    const without = stubDb(() => [{ id: A }]);
+    await without.data.savePerson(A, person);
+    expect(without.calls.find((c) => c.op === "update")?.args[0]).not.toHaveProperty("photo_path");
+  });
+
   it("getPerson reads t360_name", async () => {
     const { calls, data } = stubDb(() => ({
       id: A,

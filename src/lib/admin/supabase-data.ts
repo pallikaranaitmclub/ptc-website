@@ -684,6 +684,7 @@ export class SupabaseAdminData implements AdminData {
       consent_email: p.consentEmail,
       // left out when the caller does not show the field, so it is never cleared by accident
       ...(p.t360Name !== undefined && { t360_name: p.t360Name }),
+      ...(p.photoPath !== undefined && { photo_path: p.photoPath }),
     };
     if (id === null) {
       const row = check(await this.db.from("people").insert(values).select("id").single()) as { id: string };

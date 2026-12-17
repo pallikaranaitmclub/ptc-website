@@ -315,7 +315,17 @@ export class FakeAdminData implements AdminData {
     this.mustBeAdmin();
     const existing = id === null ? null : this.s.people.find((p) => p.id === id);
     if (id !== null && !existing) throw new AdminError("not_found");
-    const photoPath = existing?.photo_path ?? null;
+    const photoPath = input.photoPath === undefined ? (existing?.photo_path ?? null) : input.photoPath;
+    // private.guard_public_file('photo_path', 'consent_profile', 'consent_photo') runs before the checks (PT409):
+    // while the public file exists the path may not change and neither consent may go off
+    if (existing) {
+      const lost =
+        photoPath !== existing.photo_path || (existing.consent_profile && !input.consentProfile) || (existing.consent_photo && !input.consentPhoto);
+      if (lost && publicFileExists(this.s, existing.photo_path)) throw new AdminError("public_file");
+    }
+    // people checks: a name of 1 to 100 characters (trimmed), a valid storage path
+    if ([...input.fullName.trim()].length < 1 || [...input.fullName.trim()].length > 100) throw new AdminError("invalid", "full_name");
+    if (photoPath !== null && !isStoredPath(photoPath)) throw new AdminError("invalid", "photo_path");
     const t360Name = input.t360Name === undefined ? ((existing as FakePersonWithT360 | null)?.t360_name ?? null) : input.t360Name;
     if (t360Name !== null) {
       if ([...t360Name].length > 100 || T360_NAME_CONTROL.test(t360Name)) throw new AdminError("invalid", "t360_name");
@@ -324,10 +334,8 @@ export class FakeAdminData implements AdminData {
         throw new AdminError("duplicate", "t360_name");
       }
     }
-    // people_public_photo_needs_consent and the storage rule (PT409)
-    if (photoPath?.startsWith("public-media/") && !(input.consentPhoto && input.consentProfile) && existing?.consent_photo) {
-      throw new AdminError("public_file");
-    }
+    // people_public_photo_needs_consent (the real error maps to public_file too: toAdminError)
+    if (photoPath?.startsWith("public-media/") && !input.consentPhoto) throw new AdminError("public_file");
     const row: FakePersonWithT360 = {
       id: id ?? this.newId(),
       full_name: input.fullName,

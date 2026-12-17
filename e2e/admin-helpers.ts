@@ -30,8 +30,8 @@ export async function tileCount(page: Page, testId: string): Promise<number> {
   return Number(/\d+/.exec(text)?.[0]);
 }
 
-export async function expectNotice(page: Page, text: string | RegExp): Promise<void> {
-  await expect(page.getByRole("status").filter({ hasText: text }).first()).toBeVisible();
+export async function expectNotice(page: Page, text: string | RegExp, options?: { timeout?: number }): Promise<void> {
+  await expect(page.getByRole("status").filter({ hasText: text }).first()).toBeVisible(options);
 }
 
 /** Tap or click a submit button and wait until the Server Action has answered (saves and refreshes are done). */

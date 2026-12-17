@@ -37,6 +37,8 @@ export const SEED_CLUB_IDS = { award: id(51), milestone: id(52), faq: id(53), te
  */
 export const SEED_PHOTO_PERSON = { id: id(60), name: "President Photo Test", file: "people/president-photo-test.png" };
 export const SEED_NOTE_OFFICER = { personId: id(61), name: "Note Officer Test", officerId: id(62) };
+/** Person photo upload (spec "PTC person photo upload"): a person with every switch off, Sergeant at Arms of 2026-27, no photo yet. */
+export const SEED_PORTRAIT = { id: id(80), name: "Portrait Upload Test", officerId: id(81) };
 
 /**
  * Role board (spec "PTC role board", AC8, AC9, AC11): T360's copy of Meeting
@@ -325,6 +327,19 @@ export function adminSeedState(): Partial<FakeState> & RoleBoardFakeTables {
       rolePerson(SEED_T360.linked.personId, SEED_T360.linked.name, SEED_T360.linked.t360Name),
       rolePerson(SEED_T360.namePerson.id, SEED_T360.namePerson.name, null),
       {
+        id: SEED_PORTRAIT.id,
+        full_name: SEED_PORTRAIT.name,
+        bio: null,
+        photo_path: null,
+        phone: null,
+        email: null,
+        consent_profile: false,
+        consent_photo: false,
+        consent_phone: false,
+        consent_email: false,
+        kind: "member",
+      },
+      {
         id: SEED_MEMBER.personId,
         full_name: SEED_MEMBER.name,
         bio: null,
@@ -412,6 +427,7 @@ export function adminSeedState(): Partial<FakeState> & RoleBoardFakeTables {
     officer_terms: [
       { id: SEED_CLUB_IDS.officer, person_id: id(40), role: "Treasurer", term_label: "2026-27", starts_on: null, ends_on: null, sort_order: 5 },
       { id: SEED_NOTE_OFFICER.officerId, person_id: SEED_NOTE_OFFICER.personId, role: "Secretary", term_label: "2026-27", starts_on: null, ends_on: null, sort_order: 4 },
+      { id: SEED_PORTRAIT.officerId, person_id: SEED_PORTRAIT.id, role: "Sergeant at Arms", term_label: "2026-27", starts_on: null, ends_on: null, sort_order: 7 },
     ],
   };
 }

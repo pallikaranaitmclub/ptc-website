@@ -5,7 +5,7 @@ import Link from "next/link";
 import { PageHero } from "@/components/club/PageHero";
 import { PresidentMessage } from "@/components/club/PresidentMessage";
 import { VisitInvite } from "@/components/club/VisitInvite";
-import { cardClass, emptyClass, h2Class, linkClass } from "@/components/club/styles";
+import { cardClass, emptyClass, h2Class, linkClass, portraitClass } from "@/components/club/styles";
 import { Section } from "@/components/ui/Section";
 import { getSiteSettings } from "@/lib/content";
 import { CONTENT_TAGS, PUBLIC_CACHE_LIFE } from "@/lib/content/cache";
@@ -74,7 +74,7 @@ function OfficerCard({ officer }: { officer: Officer }) {
   return (
     <li className={`${cardClass} flex gap-4`}>
       {photo && (
-        <Image src={photo} alt={`Photo of ${officer.name}`} width={72} height={72} unoptimized className="size-18 shrink-0 rounded-full object-cover" />
+        <Image src={photo} alt={`Photo of ${officer.name}`} width={72} height={72} unoptimized className={`size-18 ${portraitClass}`} />
       )}
       <div className="min-w-0">
         <p className="font-heading text-small font-semibold tracking-wide text-true-maroon uppercase">{officer.role}</p>
