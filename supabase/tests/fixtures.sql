@@ -129,3 +129,11 @@ insert into public.site_visits (kind, visitor_code, path, source, device, countr
   ('view', '0123456789abcdef0123456789abcdef', '/visit', 'direct', 'phone', 'IN');
 insert into public.site_visits (kind, visitor_code) values
   ('guest_registration', '0123456789abcdef0123456789abcdef');
+
+-- Weekly emails (20261219090000_weekly_emails.sql): one sent email for
+-- meeting 1 and one run of the daily job.
+insert into public.weekly_email_log (meeting_id, message, person_id, status) values
+  ('12000000-0000-4000-8000-000000000001', 'roles_open', '10000000-0000-4000-8000-000000000001', 'sent');
+
+insert into public.weekly_email_runs (ran_at, outcome, meeting_number, message, sent, failed) values
+  (now() - interval '1 hour', 'ok', 1, 'roles_open', 1, 0);
