@@ -68,7 +68,7 @@ Members keep using T360 through December 2026. You can switch one meeting at a t
 4. Members book one role per meeting (they may also take one Table Topics Speaker slot). They can withdraw until 24 hours before the start; after that the page says "Ask the VPE". Nobody books or withdraws on the website after the start.
 5. You can always change a role, even late or after the start: open **Change**, pick a person under **Who has this role** and tap **Assign**, or pick "A guest", type the guest's name and tap **Assign**. The website shows a guest as "Guest", never the name. **Clear** makes the role open again. You may give a member a second role here; the one-role rule is only for members booking themselves.
 6. A member's name shows on the page only while **Show this person on the website** is on; otherwise the role says "Booked".
-7. To tell the club, use **Share open roles on WhatsApp** on the meeting's page. The website sends no emails.
+7. To tell the club, use **Share open roles on WhatsApp** on the meeting's page. Emails go out only when **Send weekly emails** is on (see "Weekly emails" below).
 8. **Switch back to T360** works only when no role of the meeting is booked. If any is, clear them first (tell those members), then switch back.
 
 ## Meeting agenda
@@ -79,6 +79,21 @@ A meeting booked on the website gets an agenda page at `/meetings/<number>/agend
 4. **Reset to template** goes back to the usual 17 segments and the order pairing.
 5. **Copy for WhatsApp** copies the agenda with full names, for the club group. **Copy for LinkedIn** copies it with only the names of people who said yes to the website, and "Member" for the rest. If copying does not work on your phone, open **Show the text** and copy it by hand.
 6. Every change is kept in the change log.
+
+## Weekly emails
+Once a day at 6:30 PM India time the website can email members about the next meeting booked on the website (not T360 meetings), when it starts within 7 days:
+- 6 days before: **Roles open**, to every member with an email.
+- 4 days before: **Still open**, to members with no role yet. Not sent when every main role is booked.
+- 2 days before: **Add your speech details**, to role holders whose speech title, theme or word of the day is missing.
+- 1 day before: **Final agenda** with full names, and each role holder's own line, for example "Your role: Timer, 4:20 PM to 4:25 PM".
+
+If a day is missed (the website was down, or an email failed), the next day tries again. Nobody gets the same email twice. Alumni, guests of honour and guests are never emailed.
+
+1. Nothing is sent until you turn it on. First open the **Dashboard**: **This week** shows the next website meeting, each message's WhatsApp text (**Copy WhatsApp text**), an **Email preview**, and how many members it would go to.
+2. **Send test to me** sends that message to your own admin email only, marked "[Test]". Check how it looks on your phone.
+3. When you are happy, open **Settings**, tick **Send weekly emails** and tap **Save weekly emails**. Untick it to stop all weekly emails at once.
+4. **This week** also shows the last run: when, what happened, how many were sent and failed, and short failure codes (for example `resend_422`). It never shows who. Tell the person who looks after the website if "The run failed" or "Not set up yet" stays for more than a day.
+5. Every email has a stop link. A member can also turn **Meeting reminder emails** off and on in **My profile**. You cannot change this for a member; ask them.
 
 ## Change contact details
 1. Open **Settings**. Change the meeting day and time, the venue, the contact person and phone, or the **President's message** (it shows only with the President's name and their consent switch on; the photo comes from People: the President of the newest ExCom term, spelt the same as the name here, when **Show this person on the website** and **Show their photo** are on).
