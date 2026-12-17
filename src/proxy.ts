@@ -16,11 +16,18 @@ const isPublishedMeeting = meetingGate(async () => {
   return rows.length > 0 ? rows.map((r) => r.number) : seedMeetings.map((m) => m.number);
 });
 
-/** Whether a published meeting is booked on the website, so it has an agenda page (public_meeting_agenda). */
+/**
+ * Whether a published meeting is booked on the website and has not ended, so it has an agenda
+ * page (public_meeting_agenda). The page comes down at ends_at, or at starts_at when there is no
+ * end (Suresh, 17 Dec 2026). Kept for a minute like the other checks.
+ */
 const hasSiteAgenda = numberCheck(async (number) => {
   const reader = publicReader();
   if (!reader) throw new Error("no reader");
-  return (await reader.publicMeetingAgenda(number)) !== null;
+  const agenda = await reader.publicMeetingAgenda(number);
+  if (agenda === null) return false;
+  const over = Date.parse(agenda.ends_at ?? agenda.starts_at);
+  return !(Number.isFinite(over) && over <= Date.now());
 });
 
 /**
