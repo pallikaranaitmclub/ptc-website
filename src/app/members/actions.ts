@@ -103,6 +103,22 @@ export async function saveProfileAction(_prev: AdminActionState, fd: FormData): 
   return done(message);
 }
 
+/** My profile: the member's own "Meeting reminder emails" switch (member_set_weekly_emails). */
+export async function saveReminderEmailsAction(_prev: AdminActionState, fd: FormData): Promise<AdminActionState> {
+  const ctx = await getMemberContextForAction();
+  if (ctx.state === "signed_out") return failed(MEMBER_MESSAGES.signedOut);
+  if (ctx.state === "not_linked") return failed(MEMBER_MESSAGES.notLinked);
+  if (ctx.state !== "member") return failed(MEMBER_MESSAGES.unavailable);
+  const on = fd.get("weekly_emails") === "on";
+  try {
+    await ctx.data.setMyWeeklyEmails(on);
+  } catch (e) {
+    return failed(memberErrorMessage(e));
+  }
+  revalidatePath("/members");
+  return done(on ? MEMBER_MESSAGES.remindersOn : MEMBER_MESSAGES.remindersOff);
+}
+
 export async function signOutMemberAction(): Promise<void> {
   await signOut();
   redirect("/members/login?signed_out=1");

@@ -369,3 +369,55 @@ describe("role board reads (AC8)", () => {
     expect(await member.t360SyncSummary()).toEqual({ lastOkAt: null, lastRun: null, wrongSecretLastHour: 0 });
   });
 });
+
+describe("weekly emails status (weekly_email_runs, weekly_email_log)", () => {
+  const M1 = "33333333-0000-4000-8000-000000000001";
+  const M2 = "33333333-0000-4000-8000-000000000002";
+  const P2 = "11111111-0000-4000-8000-000000000002";
+  const tables = (): Partial<FakeState> => ({
+    weekly_email_runs: [
+      { id: 1, ran_at: "2026-12-01T13:00:00.000Z", outcome: "ok", meeting_number: 105, message: "roles_open", sent: 2, failed: 0, error_codes: [] },
+      { id: 2, ran_at: "2026-12-02T13:00:00.000Z", outcome: "some_failed", meeting_number: 105, message: "still_open", sent: 1, failed: 1, error_codes: ["resend_422"] },
+    ],
+    weekly_email_log: [
+      { id: 1, meeting_id: M1, message: "roles_open", person_id: P1, status: "sent", error_code: null, attempts: 1, updated_at: "2026-12-01T13:00:00.000Z" },
+      { id: 2, meeting_id: M1, message: "roles_open", person_id: P2, status: "sent", error_code: null, attempts: 1, updated_at: "2026-12-01T13:00:00.000Z" },
+      { id: 3, meeting_id: M1, message: "still_open", person_id: P2, status: "failed", error_code: "resend_422", attempts: 1, updated_at: "2026-12-02T13:00:00.000Z" },
+      { id: 4, meeting_id: M1, message: "still_open", person_id: P1, status: "sending", error_code: null, attempts: 1, updated_at: "2026-12-02T05:20:00.000Z" },
+      { id: 6, meeting_id: M1, message: "details", person_id: P1, status: "sending", error_code: null, attempts: 1, updated_at: "2026-12-02T05:10:00.000Z" },
+      { id: 5, meeting_id: M2, message: "roles_open", person_id: P1, status: "sent", error_code: null, attempts: 1, updated_at: "2026-12-01T13:00:00.000Z" },
+    ],
+  });
+
+  it("an admin reads the newest run, the meeting's send counts by message, and who turned the emails off", async () => {
+    const { admin, store } = setup(tables());
+    store.state.people[0].weekly_emails = false;
+    // NOW is 05:30: the still_open row went sending 10 minutes ago (in progress); the details row 20 minutes ago (stuck: failed).
+    expect(await admin.weeklyStatus(M1, NOW)).toEqual({
+      lastRun: { ranAt: "2026-12-02T13:00:00.000Z", outcome: "some_failed", meetingNumber: 105, message: "still_open", sent: 1, failed: 1, codes: ["resend_422"] },
+      counts: [
+        { message: "roles_open", sent: 2, failed: 0, sending: 0 },
+        { message: "still_open", sent: 0, failed: 1, sending: 1 },
+        { message: "details", sent: 0, failed: 1, sending: 0 },
+      ],
+      emailsOff: [P1],
+    });
+    expect((await admin.weeklyStatus(null, NOW)).counts).toEqual([]);
+  });
+
+  it("with no tables yet there is no run; a non-admin reads nothing (RLS)", async () => {
+    expect(await setup().admin.weeklyStatus(M1, NOW)).toEqual({ lastRun: null, counts: [], emailsOff: [] });
+    const { member, store } = setup(tables());
+    store.state.people[0].weekly_emails = false;
+    expect(await member.weeklyStatus(M1, NOW)).toEqual({ lastRun: null, counts: [], emailsOff: [] });
+  });
+
+  it("test sends: at most 5 per admin in 10 minutes; a non-admin is refused", async () => {
+    const { admin, member, store } = setup();
+    for (let i = 0; i < 5; i++) expect(await admin.weeklyTestSlot()).toBe(true);
+    expect(await admin.weeklyTestSlot()).toBe(false);
+    for (const r of store.state.form_rate_limits) r.created_at = "2026-12-02T05:19:00.000Z"; // 11 minutes before NOW
+    expect(await admin.weeklyTestSlot()).toBe(true);
+    expect(await refusal(member.weeklyTestSlot())).toBe("not_allowed");
+  });
+});

@@ -385,10 +385,11 @@ function speechLine(s: Speech): string {
 
 /**
  * The agenda as text to paste: "whatsapp" (bold with *, for the member group;
- * the admin passes full names) or "linkedin" (plain; the admin passes only
- * public names). Never more than the agenda passed in.
+ * the admin passes full names), "linkedin" (plain; the admin passes only
+ * public names) or "email" (plain, for the members-only weekly email; full
+ * names). Never more than the agenda passed in.
  */
-export function agendaShareText(args: { meetingNumber: number; startsAt: string; theme?: string | null; agenda: Agenda; pageUrl: string; format: "whatsapp" | "linkedin" }): string {
+export function agendaShareText(args: { meetingNumber: number; startsAt: string; theme?: string | null; agenda: Agenda; pageUrl: string; format: "whatsapp" | "linkedin" | "email" }): string {
   const bold = (t: string) => (args.format === "whatsapp" ? `*${t}*` : t);
   const lines = [bold(`Agenda for Meeting #${args.meetingNumber}`), `${formatInIndia(args.startsAt, "date")}, ${formatInIndia(args.startsAt, "time")} (India time)`];
   if (args.theme) lines.push(`Theme: ${args.theme}`);

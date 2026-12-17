@@ -76,6 +76,9 @@ export const SEED_MEMBER = {
   award: "Member Login Award Test",
 } as const;
 
+/** The weekly emails' stop link for SEED_MEMBER (private.email_tokens): an invented token. */
+export const SEED_STOP_TOKEN = "5eed".repeat(16);
+
 /**
  * Role booking on the website (slice 1): Meeting #98 (a low number, so the
  * next number the admin form suggests stays 105), published and switched
@@ -223,6 +226,7 @@ export function adminSeedState(): Partial<FakeState> & RoleBoardFakeTables {
     ],
     ...roleBoardSeed(),
     meeting_role_slots: [...bookingSlots(), ...agendaSlots()],
+    email_tokens: [{ person_id: SEED_MEMBER.personId, token: SEED_STOP_TOKEN }],
     guest_registrations: SEED_GUESTS.map((g, i) => ({
       id: id(1 + i),
       full_name: g.name,

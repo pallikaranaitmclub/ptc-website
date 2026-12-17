@@ -5,7 +5,7 @@
  * IPs never reach the logs.
  */
 
-const SAFE_KEYS = new Set(["form", "step", "code", "reason", "status", "backend", "missing", "refused", "detail"]);
+const SAFE_KEYS = new Set(["form", "step", "code", "reason", "status", "backend", "missing", "refused", "detail", "outcome", "kind", "sent", "failed"]);
 
 const EMAIL = /[^@\s]+@[^@\s]+/;
 const LONG_DIGITS = /\d[\d\s()+-]{6,}\d/;

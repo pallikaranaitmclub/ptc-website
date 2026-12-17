@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { FAKE_SESSION_COOKIE } from "../src/lib/admin/fake-auth";
 import { FAKE_MEMBER, FAKE_PROFILE_MEMBER } from "../src/lib/admin/fake-users";
 import { MEMBER_MESSAGES } from "../src/lib/members/messages";
-import { ADMIN_URL, SEED_MEMBER } from "./admin-seed";
+import { ADMIN_URL, SEED_MEMBER, SEED_STOP_TOKEN } from "./admin-seed";
 import { expectNotice, hasSidewaysScroll, submit } from "./admin-helpers";
 import { readStore, waitForTurnstile } from "./forms-helpers";
 
@@ -147,4 +147,37 @@ test("scenario 5: a login with no linked person sees the plain message and no fo
   await expect(page.getByRole("main")).toContainText("Your login isn't linked to a member profile yet. Ask ExCom.");
   await expect(page.getByRole("button", { name: "Save my profile" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+});
+
+test("weekly emails: the stop link changes nothing until its button is pressed; then My profile shows the reminder emails off", async ({ page }) => {
+  const person = () => store().people.find((p) => p.id === SEED_MEMBER.personId)!;
+  expect(person().weekly_emails ?? true).toBe(true);
+
+  // opening the link (as a mail scanner would) changes nothing
+  await page.goto(`/emails/stop/${SEED_STOP_TOKEN}`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Stop meeting reminder emails");
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
+  expect(person().weekly_emails ?? true).toBe(true);
+
+  await page.getByRole("button", { name: "Stop these emails" }).click();
+  await expectNotice(page, "You will not get the meeting reminder emails any more.");
+  expect(person().weekly_emails).toBe(false);
+  expect(store().audit_log.filter((a) => a.row_id === SEED_MEMBER.personId).at(-1)).toMatchObject({ actor: null, table_name: "people", changed_columns: ["weekly_emails"] });
+
+  // a made-up link says it is not valid, with no button
+  await page.goto(`/emails/stop/${"0".repeat(64)}`);
+  await page.getByRole("button", { name: "Stop these emails" }).click();
+  await expect(page.getByRole("main")).toContainText("This link is not valid.");
+  await page.goto("/emails/stop/not-a-token");
+  await expect(page.getByRole("main")).toContainText("This link is not valid.");
+  await expect(page.getByRole("button", { name: "Stop these emails" })).toHaveCount(0);
+
+  // My profile shows the switch off; the member turns it back on
+  await signInWithCode(page, FAKE_PROFILE_MEMBER.email);
+  const reminders = page.getByRole("checkbox", { name: "Meeting reminder emails" });
+  await expect(reminders).not.toBeChecked();
+  await reminders.check();
+  await submit(page, page.getByRole("button", { name: "Save email choice" }));
+  await expectNotice(page, MEMBER_MESSAGES.remindersOn);
+  expect(person().weekly_emails).toBe(true);
 });

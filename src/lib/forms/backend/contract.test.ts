@@ -27,6 +27,8 @@
  * Visitor stats (20261218090000_visitor_stats.sql) add record_site_visit:
  * the gate, every value checked, 120 page views an hour per visitor code and
  * 600 an hour per daily IP code.
+ * Weekly emails (20261219090000_weekly_emails.sql) add weekly_emails_stop:
+ * a known stop-link token answers true (again true), anything else false.
  */
 import { spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
@@ -59,7 +61,8 @@ type Call =
   | { door: "meeting_roles"; args: { p_number: number } }
   | { door: "meeting_slots"; args: { p_number: number } }
   | { door: "meeting_agenda"; args: { p_number: number } }
-  | { door: "record_site_visit"; args: Record<string, Value> };
+  | { door: "record_site_visit"; args: Record<string, Value> }
+  | { door: "weekly_emails_stop"; args: { p_token: string | null } };
 type ReadDoor =
   | "public_meetings"
   | "public_meeting"
@@ -129,6 +132,7 @@ const M = {
   siteDraft: uuid("c1", 95),
 };
 const P = { a: uuid("c2", 1), b: uuid("c2", 2), c: uuid("c2", 3) };
+const STOP_TOKEN = "5a".repeat(32);
 const W = [1, 2, 3, 4, 5, 6].map((n) => uuid("c3", n));
 
 const PH = {
@@ -187,6 +191,7 @@ const SEED: Pick<
   | "meeting_roles"
   | "t360_sync_runs"
   | "meeting_role_slots"
+  | "email_tokens"
 > = {
   meetings: [
     { id: M.open, number: 100, title: "Contract Celebration", theme: null, starts_at: at(168), ends_at: at(170), status: "published", kind: "milestone", venue_override: null, agenda: [{ time: "4:00 PM", item: "Welcome" }] },
@@ -297,6 +302,8 @@ const SEED: Pick<
     { id: 3, ran_at: at(-1), outcome: "refused", meetings: 0, roles: 0, error_code: "bad_agenda_url" },
     { id: 4, ran_at: at(-0.5), outcome: "unauthorized", meetings: 0, roles: 0, error_code: "bad_secret" },
   ],
+  // Weekly emails: Contract Guest A's stop-link token (the database makes a random one; the seed sets it).
+  email_tokens: [{ person_id: P.a, token: STOP_TOKEN }],
   meeting_role_slots: [
     { id: uuid("d4", 1), meeting_id: M.site, role_name: "Timer", person_id: null, guest_name: null },
     { id: uuid("d4", 2), meeting_id: M.site, role_name: "Prepared Speaker 3", person_id: P.a, guest_name: null, speech_title: "Contract Speech", pathways_level: 3, minutes_min: 5, minutes_max: 7 },
@@ -744,6 +751,23 @@ const CASES: Case[] = [
     calls: [...Array.from({ length: 121 }, () => visit("3")), visit("3", { p_kind: "contact", p_path: null })],
     expected: [...Array(120).fill("ok:true"), "PT429 rate_limited", "ok:true"],
   },
+
+  // Weekly emails: the stop link
+  {
+    name: "stop link: a known token turns the emails off, and says so again on a second click",
+    calls: [{ door: "weekly_emails_stop", args: { p_token: STOP_TOKEN } }, { door: "weekly_emails_stop", args: { p_token: STOP_TOKEN } }],
+    expected: ["ok:true", "ok:true"],
+  },
+  {
+    name: "stop link: an unknown, malformed or missing token changes nothing",
+    calls: [
+      { door: "weekly_emails_stop", args: { p_token: "f".repeat(64) } },
+      { door: "weekly_emails_stop", args: { p_token: STOP_TOKEN.toUpperCase() } },
+      { door: "weekly_emails_stop", args: { p_token: "not-a-token" } },
+      { door: "weekly_emails_stop", args: { p_token: null } },
+    ],
+    expected: ["ok:false", "ok:false", "ok:false", "ok:false"],
+  },
 ];
 
 // The fake -----------------------------------------------------------------
@@ -789,6 +813,8 @@ async function runFake(backend: DoorsBackend, call: Call): Promise<Outcome> {
         return okJson(await backend.publicMeetingAgenda(call.args.p_number));
       case "record_site_visit":
         return `ok:${await backend.recordSiteVisit(call.args as never)}`;
+      case "weekly_emails_stop":
+        return `ok:${await backend.weeklyEmailsStop(call.args.p_token)}`;
     }
   } catch (error) {
     if (error instanceof DoorError) return [error.code, error.reason, error.detail].filter(Boolean).join(" ");
@@ -900,7 +926,7 @@ function sqlFor(call: Call, tag: string): string {
       from public.${call.args.fn}(${arg}) with ordinality as g)`);
   } else {
     const args = Object.entries(call.args).map(([k, v]) => `${k} => ${lit(v, k)}`).join(", ");
-    const expr = call.door === "mark_alert_status" || call.door === "record_site_visit" ? `public.${call.door}(${args})::text` : `case when public.${call.door}(${args}) is not null then 'uuid' end`;
+    const expr = call.door === "mark_alert_status" || call.door === "record_site_visit" || call.door === "weekly_emails_stop" ? `public.${call.door}(${args})::text` : `case when public.${call.door}(${args}) is not null then 'uuid' end`;
     body = report(expr);
   }
   return `do $$ declare v_id uuid; v_found boolean; st text; msg text; det text; begin
@@ -931,6 +957,7 @@ function seedSql(): string {
     rows("t360_meetings", SEED.t360_meetings),
     rows("meeting_roles", SEED.meeting_roles),
     rows("meeting_role_slots", SEED.meeting_role_slots),
+    ...SEED.email_tokens.map((t) => `update private.email_tokens set token = ${q(t.token)} where person_id = ${q(t.person_id)};`),
     // The id is generated; the log's schema is the migration's choice, so look it up.
     ...SEED.t360_sync_runs.map(
       (r) => `do $s$ begin execute format('insert into %I.t360_sync_runs (ran_at, outcome, meetings, roles, error_code) values (%L, %L, %s, %s, %L)',

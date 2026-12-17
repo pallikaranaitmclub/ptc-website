@@ -24,6 +24,15 @@ describe("log redaction (F8)", () => {
     ).toEqual({});
   });
 
+  it("keeps the weekly job's outcome, message kind and counts", () => {
+    expect(redact({ outcome: "some_failed", kind: "roles_open", sent: 2, failed: 1, email: "kavya@example.com" })).toEqual({
+      outcome: "some_failed",
+      kind: "roles_open",
+      sent: 2,
+      failed: 1,
+    });
+  });
+
   it("writes nothing personal to the console", () => {
     const spy = vi.spyOn(console, "info").mockImplementation(() => {});
     formLog("info", "saved", { form: "guest_registration", full_name: "Kavya Test", ip: "203.0.113.7", reason: "a@b.co" });

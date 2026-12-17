@@ -26,11 +26,14 @@ export function isPrefetch(headers: HeaderReader): boolean {
   return /prefetch|prerender|preview/.test(purpose) || headers.get("next-router-prefetch") !== null;
 }
 
-/** A public page path: from a single /, and never the admin pages. */
+/** Sections never counted: the admin pages, and the email pages (a stop link's path holds the member's token). */
+const UNTRACKED_SECTIONS = ["/admin", "/emails"] as const;
+
+/** A public page path: from a single /, and never an admin or email page. */
 export function isTrackedPath(path: string): boolean {
   if (!path.startsWith("/") || path.startsWith("//")) return false;
   const lower = path.toLowerCase();
-  return lower !== "/admin" && !lower.startsWith("/admin/");
+  return !UNTRACKED_SECTIONS.some((s) => lower === s || lower.startsWith(`${s}/`));
 }
 
 /** Phone below 768px, tablet below 1024px, else desktop (CSS pixels of the screen). */

@@ -3,12 +3,13 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Notice, cardClass, linkClass } from "@/components/admin/ui";
 import { ProfileForm } from "@/components/members/ProfileForm";
+import { ReminderEmailsForm } from "@/components/members/ReminderEmailsForm";
 import { buttonClasses } from "@/components/ui/Button";
 import { getMemberContext } from "@/lib/members/auth";
 import { formatInIndia } from "@/lib/datetime";
 import { MEMBER_MESSAGES } from "@/lib/members/messages";
 import type { MemberData } from "@/lib/members/types";
-import { saveProfileAction, signOutMemberAction } from "./actions";
+import { saveProfileAction, saveReminderEmailsAction, signOutMemberAction } from "./actions";
 
 export const metadata: Metadata = { title: "My profile" };
 
@@ -53,6 +54,17 @@ async function MyUpcomingRoles({ data }: { data: MemberData }) {
   );
 }
 
+/** The member's own reminder-emails switch (member_weekly_emails); hidden if it cannot be read. */
+async function MyReminderEmails({ data, hasEmail }: { data: MemberData; hasEmail: boolean }) {
+  const on = await data.myWeeklyEmails().catch(() => null);
+  if (on === null) return null;
+  return (
+    <div className="mt-8">
+      <ReminderEmailsForm on={on} hasEmail={hasEmail} action={saveReminderEmailsAction} />
+    </div>
+  );
+}
+
 /** My profile: the signed-in member's own row only (the proxy also sends signed-out visitors to the login page). */
 export default async function MyProfilePage() {
   const ctx = await getMemberContext();
@@ -67,6 +79,7 @@ export default async function MyProfilePage() {
           <div className="mt-8">
             <ProfileForm profile={ctx.profile} action={saveProfileAction} />
           </div>
+          <MyReminderEmails data={ctx.data} hasEmail={Boolean(ctx.profile.email)} />
         </>
       ) : (
         <div className="mt-8">

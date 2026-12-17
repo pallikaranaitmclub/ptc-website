@@ -7,7 +7,7 @@ Supabase Postgres. Migrations live in `supabase/migrations` (forward only, appli
 | Table | Holds | Who can reach it |
 |---|---|---|
 | site_settings | key, value (jsonb), is_public | admins; public rows via `public_settings()` |
-| people | members, alumni, guests of honour, with four consent flags (all off by default) and an optional `t360_name` (admin only) | admins; masked via read doors |
+| people | members, alumni, guests of honour, with four consent flags (all off by default), an optional `t360_name` (admin only) and `weekly_emails` (on by default) | admins; masked via read doors |
 | admin_users | who is an admin (`user_id` = Supabase Auth user) | admins |
 | officer_terms | ExCom roles per term, e.g. `2026-27`, with an optional `note` (up to 400 characters) | admins; `public_excom()` |
 | meetings | number, title, theme, times, draft/published, kind, agenda, recap, `role_booking` (`t360` or `site`), `agenda_plan` (admin changes to the agenda, null = template) | admins; read doors |
@@ -26,10 +26,13 @@ Supabase Postgres. Migrations live in `supabase/migrations` (forward only, appli
 | meeting_roles | roles of each T360 meeting: T360 role id, name, classification, open or booked, raw T360 name, linked person | admins; `public_meeting_roles()` (masked); written by `t360_apply_snapshot` |
 | meeting_role_slots | roles of a meeting booked on the website: name, the member or guest who has it, and the speech, Grammarian or Toastmaster details | admins; members through the `member_*` functions; `public_meeting_slots()` (masked) |
 | t360_sync_runs | one row per sync call: time, outcome (`ok`, `refused`, `unauthorized`), counts, error code; never names | admins read only; only `t360_apply_snapshot` writes; no audit trigger |
+| weekly_email_log | one row per (meeting, message, person) of the weekly emails: status `sending`, `sent` or `failed`, short error code, attempts; unique, so an email goes at most once | admins read only; only the `weekly_job_*` doors write; no audit trigger |
+| weekly_email_runs | one row per run of the weekly email job: time, outcome, meeting number, message, counts, up to 10 error codes; never names or emails | admins read only; only `weekly_job_record_run` writes; no audit trigger |
 | site_visits | one row per public page view or saved form (`kind` `view`, `guest_registration`, `contact`, `rsvp`): time, daily visitor code, path, referrer host, source group, utm values, device, country; never an IP address or user agent | admins read only; only `record_site_visit` writes; no audit trigger |
 | audit_log | who changed which row or storage file and which columns (never the values) | admins read; only triggers write |
 | private.form_rate_limits | form, ip_hash, time | nobody through the API |
-| private.app_secrets | sha256 hashes of the form gate secret (`form_gate`) and the T360 sync secret (`t360_sync`) | nobody through the API |
+| private.email_tokens | one stop-link token per person (64 hex characters), made by a trigger for each new person | nobody through the API; only `weekly_job_state` hands tokens to the job |
+| private.app_secrets | sha256 hashes of the form gate secret (`form_gate`), the T360 sync secret (`t360_sync`) and the weekly job secret (`weekly_job`, the hash of `CRON_SECRET`) | nobody through the API |
 
 ## Site settings keys
 
@@ -47,6 +50,7 @@ the keys stable; the list lives in `src/lib/content/settings.ts`.
 | social.facebook, social.instagram, social.linkedin, social.whatsapp_channel, social.youtube | optional https links shown in the footer | always on |
 | president.message, president.name | "A message from our President" on the home page and /excom: plain text up to 800 characters (line breaks kept) and the President's name up to 100 | on only while president.consent is on |
 | president.consent | switch: the President agreed to the message, name and photo being on the website. The section shows only with a message, a name and this on; otherwise nothing. No photo is stored in settings: the photo is the one of the person who holds `President` in the newest term `public_excom()` returns (so only with their `consent_profile` and `consent_photo`); without one the message shows alone, alt text "<name>, President of Pallikaranai Toastmasters Club" | always on |
+| weekly.emails_on | switch: "Send weekly emails" (JSON `true` or `false`); missing means off. Saved by its own form on Settings, not in `src/lib/content/settings.ts` | always off |
 
 ## Meeting photos by kind
 
@@ -114,11 +118,34 @@ Migration `20261217090000_meeting_agenda.sql`, tests `supabase/tests/21_meeting_
 
 The read door `public_meeting_agenda(p_number)` returns one jsonb for a published `site` meeting, else null (draft, `t360` or unknown): `number`, `title`, `theme`, `starts_at`, `ends_at`, `plan` and `slots` (each `slot_id`, `role_name`, `status`, `display_name` masked as in `public_meeting_slots`, and the speech and Table Topics details the booker gave). The admin's WhatsApp text (full names) is built on the server from the admin's own reads; the LinkedIn text uses the same masking as the door.
 
+## Weekly emails
+
+Migration `20261219090000_weekly_emails.sql`, tests `supabase/tests/23_weekly_emails_test.sql`; app code in `src/lib/weekly/`, the cron route `src/app/api/cron/weekly/route.ts` (daily 13:00 UTC, 6:30 PM India, `vercel.json`). Setup: `ops/weekly-emails.md`.
+
+- `people.weekly_emails`: on by default; off through the stop link or My profile. Changes are audited by the `people` trigger (the stop link with no actor).
+- `private.email_tokens`: `person_id` (primary key, deleted with the person), `token` (unique, `^[0-9a-f]{64}$`, from two random UUIDs). A trigger makes one for each new person; existing people got one when the migration ran.
+- `weekly_email_log`: `meeting_id`, `message` (`roles_open`, `still_open`, `details`, `final_agenda`), `person_id`, `status`, `error_code` (`^[a-z0-9_]{1,40}$`), `attempts`, `updated_at`; unique on (meeting, message, person). The job claims one row (`sending`) just before it sends, then marks it `sent` or `failed`. A `failed` row, or a row left `sending` for more than 15 minutes by a stopped run, can be claimed again; a `sent` row never. The job stops starting new sends after 40 seconds, so the people it did not reach stay unclaimed.
+- `weekly_email_runs`: `ran_at`, `outcome` (`ok`, `nothing_due`, `some_failed`, `partial` (stopped at its 40-second time budget), `off`, `not_configured`, `failed`), `meeting_number`, `message`, `sent`, `failed`, `error_codes` (at most 10).
+
+The job uses the anon key and its own secret (`CRON_SECRET`; its sha256 hash is `weekly_job` in `private.app_secrets`), never the service-role key. Each door checks the secret first: no hash is `PT403` `weekly_job_not_configured`, another secret `PT403` `bad_secret`.
+
+| Function | What it does | Refusals |
+|---|---|---|
+| weekly_job_state(p_secret) | jsonb: `enabled` (the switch), `meetings` (every published `site` meeting starting within 7 days, earliest first), `slots` (with `meeting_id`; holder: the member's full name, `Guest` for a guest), `people` (members with an email and the emails on, with their token), `log` (those meetings' send log, with `meeting_id` and `updated_at`) | the secret |
+| weekly_job_claim(p_secret, p_meeting_id, p_message, p_person_ids) | uuid[] of the people claimed now: new rows, `failed` rows and rows left `sending` for over 15 minutes (attempts + 1); only recipients | `PT400` `invalid_input`, `PT404` `meeting_not_found` (draft, `t360` or started) |
+| weekly_job_mark(p_secret, p_meeting_id, p_message, p_person_id, p_ok, p_code) | a `sending` row becomes `sent` or `failed` with the code | `PT400` `invalid_input` |
+| weekly_job_record_run(p_secret, p_outcome, p_meeting_number, p_message, p_sent, p_failed, p_codes) | one run row | `PT400` `invalid_input` |
+| weekly_emails_stop(p_token) | anon and authenticated: true and the emails off for a known token, false otherwise | |
+| member_weekly_emails(), member_set_weekly_emails(p_on) | authenticated: the caller's own switch (null when the login is not linked) | `42501` signed out, `PT404` `no_linked_person`, `PT400` `invalid_input` (null) |
+| admin_weekly_test_slot() | admins: true (and counted in `private.form_rate_limits`, form `weekly_test`, keyed by the admin's user id) when they sent fewer than 5 test emails in 10 minutes, else false | `42501` not an admin |
+
+The `weekly_job_*` doors are for anon only (not authenticated). The site's switch is `site_settings` `weekly.emails_on` (not public); admins change it like any setting.
+
 ## Visitor stats
 
 Migration `20261218090000_visitor_stats.sql`, tests `supabase/tests/22_visitor_stats_test.sql`. Counts visits to the public site for `/admin/visitors`. No cookies and no outside service.
 
-- The browser sends one beacon per page it really opens (`src/components/site/VisitBeacon.tsx`), never for `/admin`, Do Not Track, Global Privacy Control or a prerendered page. `POST /api/visit` (`src/app/api/visit/route.ts`, `src/lib/visits/record.ts`) also drops bots, prefetches and requests whose `Sec-Fetch-Site` is present and not `same-origin`, keeps only the path (no query string), the referrer's host (our own host counts as none), utm source, medium and campaign (lower case, at most 100 characters), the device from the screen width (phone below 768px, tablet below 1024px) and, on Vercel only, `x-vercel-ip-country`. It always answers 204.
+- The browser sends one beacon per page it really opens (`src/components/site/VisitBeacon.tsx`), never for `/admin` or `/emails` (a stop link holds the member's token), Do Not Track, Global Privacy Control or a prerendered page. `POST /api/visit` (`src/app/api/visit/route.ts`, `src/lib/visits/record.ts`) also drops bots, prefetches and requests whose `Sec-Fetch-Site` is present and not `same-origin`, keeps only the path (no query string), the referrer's host (our own host counts as none), utm source, medium and campaign (lower case, at most 100 characters), the device from the screen width (phone below 768px, tablet below 1024px) and, on Vercel only, `x-vercel-ip-country`. It always answers 204.
 - `visitor_code` is 32 hex characters: an HMAC of the IP and user agent under a key made from `IP_HASH_SALT` and the India date, so it changes every day. Unique visitors are counted per day and cannot be linked across days. The IP and user agent are never stored.
 - `source`: utm_source wins (whatsapp or wa, google, linkedin, instagram or ig, facebook or fb, else other), then the referrer host, then `direct` for a landing page with neither; null for a click inside the site. WhatsApp usually sends no referrer, so WhatsApp links need `utm_source=whatsapp` to be counted as WhatsApp.
 - `record_site_visit(gate, kind, visitor_code, path, referrer_host, source, utm_source, utm_medium, utm_campaign, device, country, ip_code)`: anon and authenticated may execute it; it needs the forms' gate secret, so only the server calls it. `PT400` `invalid_input` (detail = the field) for a bad value; `PT429` `rate_limited` after 120 page views in an hour per visitor code, or 600 in an hour per IP code (conversions are not limited). `ip_code` is a second daily HMAC, of the IP alone, so one IP cannot get round the first limit by changing its user agent; it is required for a page view and kept only in `private.form_rate_limits` (form `site_visit`, cleared after a day), never in `site_visits`. Saved guest registrations, contact messages and RSVPs log a conversion with the same code from the form's Server Action; a failure there is logged and never fails the form.
@@ -175,6 +202,10 @@ Visitors (role `anon`) have no rights on any table. Everything they see or send 
 | admin_list_admins() | admins (authenticated; refuses others with 42501) | user_id, email, added_at, added_by_email |
 | record_site_visit(gate, kind, ...) | the Next.js server only (needs the gate secret) | true; see "Visitor stats" |
 | admin_visitor_stats(p_from, p_to) | admins (authenticated; caller's rights, refuses others with 42501) | jsonb sums; see "Visitor stats" |
+| weekly_job_state, weekly_job_claim, weekly_job_mark, weekly_job_record_run | anon only (the weekly email job; needs its secret) | see "Weekly emails" |
+| weekly_emails_stop(p_token) | anon, authenticated | true when the token is known; see "Weekly emails" |
+| member_weekly_emails, member_set_weekly_emails | authenticated (a linked member) | see "Weekly emails" |
+| admin_weekly_test_slot() | authenticated (checks `is_admin()`) | the test-send limit; see "Weekly emails" |
 
 `is_admin()` is callable by logged-in users only, like the two admin functions. Everything else (helpers, triggers, retention) lives in schema `private`, which the API cannot reach. The first migration revokes the API roles' default rights and turns RLS on for each table as it is created, so nothing is reachable before the access rules exist.
 
@@ -245,6 +276,8 @@ After that, admins add other admins by email on the Team screen (`admin_add_by_e
 | meeting_roles.t360_name | set to null 3 months after the meeting's date (India date); the role and its linked person stay |
 | t360_sync_runs | 90 days after `ran_at` |
 | site_visits | 13 months after `occurred_at` |
+| weekly_email_log | 3 months after its meeting ends (or starts, with no end) |
+| weekly_email_runs | 90 days after `ran_at` |
 
 The retention migration fails with `pg_cron_unavailable` if pg_cron cannot be enabled, so the job is never skipped quietly. Enable pg_cron (Database, Extensions) and apply it again. Only the local test runner sets `ptc.allow_missing_cron = 'on'` to skip the schedule; never set it on a real project.
 

@@ -89,6 +89,21 @@ export class FakeMemberData implements MemberData {
     this.store.persist();
   }
 
+  // Weekly meeting emails, as member_weekly_emails() and member_set_weekly_emails() (20261219090000_weekly_emails.sql).
+
+  async myWeeklyEmails(): Promise<boolean | null> {
+    const p = this.own();
+    return p ? (p.weekly_emails ?? true) : null;
+  }
+
+  async setMyWeeklyEmails(on: boolean): Promise<void> {
+    const p = this.person();
+    if ((p.weekly_emails ?? true) === on) return;
+    p.weekly_emails = on;
+    this.store.state.audit_log.push({ actor: this.userId, table_name: "people", row_id: p.id, action: "update", changed_columns: ["weekly_emails"], at: this.now().toISOString() });
+    this.store.persist();
+  }
+
   // Role booking on the website, as the member_* functions of 20261216090000_site_role_booking.sql.
 
   private person(): FakePersonRow {

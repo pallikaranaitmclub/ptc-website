@@ -328,6 +328,8 @@ export interface DoorsBackend extends FormsBackend {
   publicMeetingAgenda(number: number): Promise<MeetingAgendaDoor | null>;
   /** Records a page view or a conversion. Throws DoorError: PT400 invalid_input, PT429 rate_limited (views only: per visitor code and per IP code). */
   recordSiteVisit(args: SiteVisitArgs): Promise<boolean>;
+  /** The weekly emails' stop link (weekly_emails_stop): true when the token is known (the emails are then off), false otherwise. */
+  weeklyEmailsStop(token: string | null): Promise<boolean>;
 }
 
 /** PT403 gate, PT400 input, PT429 rate limit; UNKNOWN for anything else (network, PostgREST). */

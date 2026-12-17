@@ -8,7 +8,8 @@ import { NOT_FOUND_MARKER, buildVisitPayload, sendVisit } from "@/lib/visits/bea
  * Counts a page view each time the visitor opens a page (src/lib/visits/).
  * Fires on a real navigation only: the first load, then each change of the
  * path. Router prefetches never change the path, and a page the browser
- * prerenders waits until it is shown. Admin pages, the not-found page, Do Not
+ * prerenders waits until it is shown. Admin pages, the email pages (a stop
+ * link's path holds the member's token), the not-found page, Do Not
  * Track and Global Privacy Control send nothing. No cookies. Renders nothing.
  */
 export function VisitBeacon() {

@@ -27,6 +27,7 @@ import * as meetings from "./meetings";
 import * as people from "./people";
 import * as settings from "./settings";
 import * as team from "./team";
+import * as weekly from "./weekly";
 
 /** A data object whose every method fails the test if called. */
 function trapData(): AdminData {
@@ -37,7 +38,7 @@ function trapData(): AdminData {
   });
 }
 
-const ACTIONS = Object.entries({ ...club, ...inbox, ...media, ...meetings, ...people, ...settings, ...team }).filter(
+const ACTIONS = Object.entries({ ...club, ...inbox, ...media, ...meetings, ...people, ...settings, ...team, ...weekly }).filter(
   (e): e is [string, (prev: typeof IDLE, fd: FormData) => Promise<typeof IDLE>] => typeof e[1] === "function",
 );
 
@@ -129,6 +130,9 @@ describe("admin Server Actions refuse without an admin session", () => {
         "deletePhoto",
         "saveNewsletter",
         "deleteNewsletter",
+        // Weekly emails: the master switch and the admin's own test send
+        "saveWeeklySwitch",
+        "sendWeeklyTest",
       ].sort(),
     );
   });

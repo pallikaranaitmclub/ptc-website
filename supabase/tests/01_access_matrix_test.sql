@@ -71,7 +71,8 @@ begin
 end $$;
 
 -- Admin: full CRUD on every admin-managed table (all public tables
--- except audit_log, t360_sync_runs and site_visits, which admins may only read).
+-- except audit_log, t360_sync_runs, site_visits and the two weekly email logs,
+-- which admins may only read).
 do $$
 declare
   r record; t text; key_col text; new_key text; n bigint; c text;
@@ -99,7 +100,7 @@ declare
 begin
   for r in select c2.relname
              from pg_class c2 join pg_namespace s on s.oid = c2.relnamespace
-            where s.nspname = 'public' and c2.relkind in ('r', 'p') and c2.relname not in ('audit_log', 't360_sync_runs', 'site_visits')
+            where s.nspname = 'public' and c2.relkind in ('r', 'p') and c2.relname not in ('audit_log', 't360_sync_runs', 'site_visits', 'weekly_email_log', 'weekly_email_runs')
             order by 1 loop
     t := r.relname;
     perform tests.ok(ins ? t, format('DB2 admin test covers public.%s', t));
@@ -166,6 +167,17 @@ select tests.throws($$update public.site_visits set path = '/'$$, '42501', 'DB2 
 select tests.throws($$delete from public.site_visits$$, '42501', 'DB2 admin cannot delete from site_visits');
 rollback;
 
+-- weekly_email_log and weekly_email_runs: written only through the
+-- weekly_job_* doors. Admins read them; nobody writes them through the API.
+begin;
+select tests.as_user(tests.admin_id());
+select tests.ok(tests.cnt('select * from public.weekly_email_log') > 0, 'DB2 admin can read weekly_email_log');
+select tests.ok(tests.cnt('select * from public.weekly_email_runs') > 0, 'DB2 admin can read weekly_email_runs');
+select tests.throws($$insert into public.weekly_email_runs (outcome) values ('ok')$$, '42501', 'DB2 admin cannot insert into weekly_email_runs');
+select tests.throws($$update public.weekly_email_runs set outcome = 'ok'$$, '42501', 'DB2 admin cannot update weekly_email_runs');
+select tests.throws($$delete from public.weekly_email_log$$, '42501', 'DB2 admin cannot delete from weekly_email_log');
+rollback;
+
 -- Functions in public: anon may execute only the allowlisted doors.
 do $$
 declare
@@ -175,15 +187,19 @@ declare
     'public_newsletters', 'public_faqs', 'public_guestbook', 'public_celebration',
     'submit_guest_registration', 'submit_rsvp', 'submit_guestbook_entry',
     'submit_contact_message', 'mark_alert_status', 'public_meeting_roles', 't360_apply_snapshot',
-    'public_meeting_slots', 'public_meeting_agenda', 'record_site_visit'];
-  -- anon only: the T360 sync calls it with the anon key and its own secret.
-  anon_only constant text[] := array['t360_apply_snapshot'];
+    'public_meeting_slots', 'public_meeting_agenda', 'record_site_visit',
+    'weekly_job_state', 'weekly_job_claim', 'weekly_job_mark', 'weekly_job_record_run', 'weekly_emails_stop'];
+  -- anon only: the T360 sync and the weekly email job call these with the
+  -- anon key and their own secret.
+  anon_only constant text[] := array['t360_apply_snapshot',
+    'weekly_job_state', 'weekly_job_claim', 'weekly_job_mark', 'weekly_job_record_run'];
   -- Callable by any logged-in user; each admin one checks is_admin() itself,
   -- each member one acts only on the caller's own people row.
   allow_admin constant text[] := array['is_admin', 'admin_add_by_email', 'admin_list_admins',
     'member_my_profile', 'member_update_profile',
     'member_book_role', 'member_withdraw_role', 'member_update_role_details', 'member_my_roles',
-    'admin_visitor_stats'];
+    'member_weekly_emails', 'member_set_weekly_emails',
+    'admin_visitor_stats', 'admin_weekly_test_slot'];
   -- Admin-only readers that run with the caller's rights, so RLS applies as well
   -- as their own is_admin() check (never SECURITY DEFINER).
   invoker_admin constant text[] := array['admin_visitor_stats'];
