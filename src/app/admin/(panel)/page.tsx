@@ -11,6 +11,8 @@ import { loadWeeklyPanel } from "@/lib/weekly/admin-panel";
 import { readWeeklyConfig } from "@/lib/weekly/config";
 import { weeklyVenue } from "@/lib/weekly/runtime";
 import { siteUrl } from "@/lib/site";
+import { GUEST_STAGES } from "@/lib/guests/planner";
+import { GUEST_STAGE_LABELS, guestsThisMonth } from "@/lib/guests/stages";
 import { sendWeeklyTest } from "../_actions/weekly";
 import { adminPageData } from "../_lib";
 
@@ -22,13 +24,15 @@ export default async function DashboardPage() {
   const { data } = admin;
   const clock = serverNow();
   const week = rangeDates("7d", clock);
-  const [counts, meetings, rsvps, sync, visitors] = await Promise.all([
+  const [counts, meetings, rsvps, sync, visitors, guests] = await Promise.all([
     data.counts(),
     data.listMeetings(),
     data.listRsvps(),
     data.t360SyncSummary().catch(() => null),
     // unique visitors in the last 7 days; a failure here never breaks the dashboard
     data.visitorStats(week.from, week.to).then((s) => s.uniques).catch(() => null),
+    // this month's guests by stage; a failure here never breaks the dashboard
+    data.listGuestRegistrations().catch(() => null),
   ]);
   // the weekly emails panel; a failure here never breaks the dashboard
   const weekly = await weeklyVenue()
@@ -40,6 +44,7 @@ export default async function DashboardPage() {
   const next = nextMeeting(meetings, now, (m) => m.status === "published");
   const milestone = nextMeeting(meetings, now, (m) => m.status === "published" && m.kind === "milestone");
   const attending = milestone ? rsvps.filter((r) => r.meetingId === milestone.id).reduce((sum, r) => sum + r.partySize, 0) : 0;
+  const guestMonth = guests ? guestsThisMonth(guests, clock) : null;
   const rsvpCount = milestone ? rsvps.filter((r) => r.meetingId === milestone.id).length : 0;
 
   const tiles = [
@@ -115,6 +120,25 @@ export default async function DashboardPage() {
           )}
         </section>
       </div>
+
+      {guestMonth && (
+        <section aria-labelledby="guests-month" className={cardClass} data-testid="guests-month">
+          <h2 id="guests-month" className="text-h3 font-semibold text-loyal-blue">
+            Guests in {guestMonth.month}: {guestMonth.total}
+          </h2>
+          <p className="mt-1 text-small text-ink-soft">Guests whose visit date is this month, by how far they have come.</p>
+          <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {GUEST_STAGES.map((st) => (
+              <li key={st}>
+                <Link href={`/admin/guests?stage=${st}`} className="flex min-h-11 items-baseline gap-2 font-semibold text-ink hover:text-loyal-blue" data-testid={`guests-month-${st}`}>
+                  <span className="font-heading text-h2 font-bold text-loyal-blue tabular-nums">{guestMonth[st]}</span>
+                  {GUEST_STAGE_LABELS[st]}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {weekly && <WeeklyPanel panel={weekly} testAction={sendWeeklyTest} />}
     </div>

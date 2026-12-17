@@ -42,7 +42,9 @@ type Call =
   | { op: "file" }
   /** member_weekly_emails / member_set_weekly_emails (20261219090000_weekly_emails.sql) */
   | { op: "weekly"; as: Who }
-  | { op: "setWeekly"; as: Who; on: boolean };
+  | { op: "setWeekly"; as: Who; on: boolean }
+  // member_invite_code (20261220090000_guest_invites.sql): "code" for 16 hex characters, else what came back
+  | { op: "invite"; as: Who };
 type Outcome = string;
 
 const save = (as: Who, over: Partial<MemberProfileInput> = {}): Call => ({
@@ -98,6 +100,11 @@ const CASES: { name: string; calls: Call[]; expected: Outcome[] }[] = [
     calls: [{ op: "setWeekly", as: "a", on: true }, { op: "audit" }, { op: "weekly", as: "none" }, { op: "setWeekly", as: "none", on: false }],
     expected: ["ok", "ok:none", "ok:null", "error:not_linked"],
   },
+  {
+    name: "a member reads their own invite code (16 hex characters); an unlinked login reads null",
+    calls: [{ op: "invite", as: "a" }, { op: "invite", as: "b" }, { op: "invite", as: "none" }],
+    expected: ['ok:"code"', 'ok:"code"', "ok:null"],
+  },
 ];
 
 function errorOutcome(e: unknown): Outcome {
@@ -123,6 +130,9 @@ async function runFakeCase(calls: Call[]): Promise<Outcome[]> {
       } else if (call.op === "setWeekly") {
         await new FakeMemberData(store, LOGIN[call.as], () => NOW).setMyWeeklyEmails(call.on);
         out.push("ok");
+      } else if (call.op === "invite") {
+        const c = await new FakeMemberData(store, LOGIN[call.as], () => NOW).myInviteCode();
+        out.push(`ok:${JSON.stringify(c !== null && /^[0-9a-f]{16}$/.test(c) ? "code" : c)}`);
       } else if (call.op === "audit") {
         const a = store.state.audit_log.filter((l) => l.table_name === "people").at(-1);
         out.push(a ? `ok:${JSON.stringify([a.actor, a.row_id, a.changed_columns])}` : "ok:none");
@@ -197,6 +207,9 @@ function caseSql(c: { calls: Call[] }, i: number): string {
         : call.op === "setWeekly"
         ? `perform public.member_set_weekly_emails(${b(call.on)});
            raise notice 'RESULT|${tag}|ok';`
+        : call.op === "invite"
+        ? `select coalesce(to_jsonb(case when public.member_invite_code() ~ '^[0-9a-f]{16}$' then 'code' else public.member_invite_code() end)::text, 'null') into v;
+           raise notice 'RESULT|${tag}|ok:%', v;`
         : call.op === "read"
         ? `select coalesce((select jsonb_build_array(p.id, p.full_name, p.bio, p.phone, p.email, p.consent_profile, p.consent_photo,
                                                    p.consent_phone, p.consent_email, p.has_photo)::text

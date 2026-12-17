@@ -52,6 +52,7 @@ import {
 } from "./types";
 import { countLog, type WeeklyRunOutcome } from "@/lib/weekly/store";
 import type { WeeklyMessage } from "@/lib/weekly/planner";
+import { GUEST_MESSAGES, type GuestMessage, type GuestStage } from "@/lib/guests/planner";
 
 /**
  * Admin reads and writes as plain table access through PostgREST, with the
@@ -127,6 +128,23 @@ type GuestRow = {
   alert_status: GuestRegistration["alertStatus"];
   handled: boolean;
   created_at: string;
+  invited_by: string | null;
+  email_opt_in_at: string | null;
+  stage: GuestStage;
+  came_on: string | null;
+  came_again_on: string | null;
+  joined_on: string | null;
+  emails_stopped_at: string | null;
+  inviter: { full_name: string } | null;
+  guest_email_log: { message: GuestMessage; status: string }[] | null;
+};
+
+/** The column each stage's date goes in. */
+export const STAGE_DATE_COLUMN: Record<GuestStage, "came_on" | "came_again_on" | "joined_on" | null> = {
+  registered: null,
+  came: "came_on",
+  came_again: "came_again_on",
+  joined: "joined_on",
 };
 
 type RsvpRow = {
@@ -507,10 +525,12 @@ export class SupabaseAdminData implements AdminData {
     const rows = check(
       await this.db
         .from("guest_registrations")
-        .select("id, full_name, phone, email, visit_date, heard_from, alert_status, handled, created_at")
+        .select(
+          "id, full_name, phone, email, visit_date, heard_from, alert_status, handled, created_at, invited_by, email_opt_in_at, stage, came_on, came_again_on, joined_on, emails_stopped_at, inviter:people!guest_registrations_invited_by_fkey(full_name), guest_email_log(message, status)",
+        )
         .order("created_at", { ascending: false })
         .limit(LIST_LIMIT),
-    ) as GuestRow[];
+    ) as unknown as GuestRow[];
     return rows.map((g) => ({
       id: g.id,
       fullName: g.full_name,
@@ -521,7 +541,22 @@ export class SupabaseAdminData implements AdminData {
       alertStatus: g.alert_status,
       handled: g.handled,
       createdAt: iso(g.created_at),
+      invitedBy: g.invited_by ? { id: g.invited_by, name: g.inviter?.full_name ?? "A member" } : null,
+      stage: g.stage ?? "registered",
+      cameOn: g.came_on ?? null,
+      cameAgainOn: g.came_again_on ?? null,
+      joinedOn: g.joined_on ?? null,
+      emailOptIn: g.email_opt_in_at !== null && g.email_opt_in_at !== undefined,
+      emailsStopped: g.emails_stopped_at !== null && g.emails_stopped_at !== undefined,
+      emailsSent: GUEST_MESSAGES.filter((m) => (g.guest_email_log ?? []).some((l) => l.message === m && l.status === "sent")),
     }));
+  }
+
+  async setGuestStage(id: string, stage: GuestStage, date: string): Promise<void> {
+    const column = STAGE_DATE_COLUMN[stage];
+    const payload = column ? { stage, [column]: date } : { stage };
+    const rows = check(await this.db.from("guest_registrations").update(payload).eq("id", id).select("id")) as { id: string }[];
+    if (rows.length === 0) throw new AdminError("not_found");
   }
 
   private async setHandled(table: string, id: string, handled: boolean): Promise<void> {

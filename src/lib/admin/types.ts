@@ -15,6 +15,7 @@ export type PersonKind = "member" | "alumni" | "guest_of_honour";
 import type { PhotoKind } from "@/lib/forms/backend/types";
 import type { WeeklyMessage } from "@/lib/weekly/planner";
 import type { WeeklyRun } from "@/lib/weekly/store";
+import type { GuestMessage, GuestStage } from "@/lib/guests/planner";
 export type { PhotoKind } from "@/lib/forms/backend/types";
 
 export type GuestRegistration = {
@@ -29,6 +30,19 @@ export type GuestRegistration = {
   handled: boolean;
   /** ISO UTC */
   createdAt: string;
+  /** The person whose invite link the guest used (20261220090000_guest_invites.sql). */
+  invitedBy: { id: string; name: string } | null;
+  stage: GuestStage;
+  /** YYYY-MM-DD (India) */
+  cameOn: string | null;
+  cameAgainOn: string | null;
+  joinedOn: string | null;
+  /** Ticked "Email me about future meetings". */
+  emailOptIn: boolean;
+  /** Used the stop link in a guest email. */
+  emailsStopped: boolean;
+  /** Guest emails that went (guest_email_log, status sent). */
+  emailsSent: GuestMessage[];
 };
 
 export type Rsvp = {
@@ -330,6 +344,8 @@ export interface AdminData {
   setGuestHandled(id: string, handled: boolean): Promise<void>;
   /** Removes a guest registration for good (the audit log keeps a record that it happened). */
   deleteGuest(id: string): Promise<void>;
+  /** Moves a guest to a stage with its date (YYYY-MM-DD): came sets came_on, came_again came_again_on, joined joined_on. Audited. */
+  setGuestStage(id: string, stage: GuestStage, date: string): Promise<void>;
   listRsvps(): Promise<Rsvp[]>;
 
   listContactMessages(): Promise<ContactMessage[]>;

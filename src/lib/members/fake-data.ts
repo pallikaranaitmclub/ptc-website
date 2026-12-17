@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import type { FakePersonRow, FakeRoleSlotRow, FakeStore } from "@/lib/forms/backend/fake";
 import { publicFileExists } from "@/lib/media/fake-storage";
 import { blockedByOneRole, slotKind, WITHDRAW_CLOSES_BEFORE_MS, type RoleDetails } from "@/lib/roles/site-booking";
@@ -102,6 +103,20 @@ export class FakeMemberData implements MemberData {
     p.weekly_emails = on;
     this.store.state.audit_log.push({ actor: this.userId, table_name: "people", row_id: p.id, action: "update", changed_columns: ["weekly_emails"], at: this.now().toISOString() });
     this.store.persist();
+  }
+
+  /** As member_invite_code() (20261220090000_guest_invites.sql); the database makes a code for every person, the fake on first use. */
+  async myInviteCode(): Promise<string | null> {
+    const p = this.own();
+    if (!p) return null;
+    const s = this.store.state;
+    let row = s.invite_codes.find((c) => c.person_id === p.id);
+    if (!row) {
+      row = { person_id: p.id, code: randomBytes(8).toString("hex") };
+      s.invite_codes.push(row);
+      this.store.persist();
+    }
+    return row.code;
   }
 
   // Role booking on the website, as the member_* functions of 20261216090000_site_role_booking.sql.

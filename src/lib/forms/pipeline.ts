@@ -200,6 +200,8 @@ export async function runGuestRegistration(raw: Raw, deps: PipelineDeps, meeting
       p_visit_date: input.visit_date,
       p_heard_from: input.heard_from,
       p_consent: input.consent,
+      p_invite_code: input.invite_code,
+      p_email_opt_in: input.email_opt_in,
     });
   } catch (error) {
     return fromDoorError(form, error, GUEST_FIELDS, GUEST_DOOR_MESSAGES, log);

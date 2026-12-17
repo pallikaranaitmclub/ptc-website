@@ -55,7 +55,7 @@ describe("alert emails", () => {
 
   it("guest alert has name, phone, email, date and India time", () => {
     const m = guestAlert(
-      { full_name: "Kavya Test", phone: "+91 90000 00001", email: null, visit_date: "2026-12-06", heard_from: "Google", consent: true },
+      { full_name: "Kavya Test", phone: "+91 90000 00001", email: null, visit_date: "2026-12-06", heard_from: "Google", consent: true, email_opt_in: false, invite_code: null },
       now,
       addresses,
     );

@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { MailMessage, MailTransport } from "../mail";
@@ -55,6 +56,14 @@ export type FakeGuestRow = {
   /** Set by an admin once someone has followed up. */
   handled?: boolean;
   created_at?: string;
+  // Guest invites (20261220090000_guest_invites.sql); missing means null or 'registered'.
+  invited_by?: string | null;
+  email_opt_in_at?: string | null;
+  stage?: "registered" | "came" | "came_again" | "joined";
+  came_on?: string | null;
+  came_again_on?: string | null;
+  joined_on?: string | null;
+  emails_stopped_at?: string | null;
 };
 
 export type FakeContactRow = {
@@ -323,6 +332,33 @@ export type FakeWeeklyRunRow = {
   error_codes: string[];
 };
 
+/** public.invite_codes: one invite code per person (20261220090000_guest_invites.sql). */
+export type FakeInviteCodeRow = { person_id: string; code: string };
+
+/** private.guest_email_tokens: one stop-link token per guest registration. */
+export type FakeGuestTokenRow = { registration_id: string; token: string };
+
+/** public.guest_email_log: one row per registration and message. */
+export type FakeGuestLogRow = {
+  id: number;
+  registration_id: string;
+  message: "welcome" | "reminder" | "thank_you" | "come_again";
+  status: "sending" | "sent" | "failed";
+  error_code: string | null;
+  attempts: number;
+  updated_at: string;
+};
+
+/** public.guest_email_runs: one row per run of the guest email job. */
+export type FakeGuestRunRow = {
+  id: number;
+  ran_at: string;
+  outcome: FakeWeeklyRunRow["outcome"];
+  sent: number;
+  failed: number;
+  error_codes: string[];
+};
+
 /** The T360 sync log: one row per run, good or refused. */
 export type FakeT360SyncRunRow = {
   id: number;
@@ -379,6 +415,10 @@ export type FakeState = {
   email_tokens: FakeEmailTokenRow[];
   weekly_email_log: FakeWeeklyLogRow[];
   weekly_email_runs: FakeWeeklyRunRow[];
+  invite_codes: FakeInviteCodeRow[];
+  guest_email_tokens: FakeGuestTokenRow[];
+  guest_email_log: FakeGuestLogRow[];
+  guest_email_runs: FakeGuestRunRow[];
 };
 
 export function emptyFakeState(): FakeState {
@@ -412,6 +452,10 @@ export function emptyFakeState(): FakeState {
     email_tokens: [],
     weekly_email_log: [],
     weekly_email_runs: [],
+    invite_codes: [],
+    guest_email_tokens: [],
+    guest_email_log: [],
+    guest_email_runs: [],
   };
 }
 
@@ -527,7 +571,13 @@ export class FakeFormsBackend implements DoorsBackend {
     if (a.p_consent !== true) invalid("consent");
     this.takeRateLimit("guest_registration", ip, 5);
     const id = this.newId();
-    this.store.state.guest_registrations.push({
+    const s = this.store.state;
+    // As the door: a wrong or malformed code is ignored; a stopped email stays stopped.
+    const code = a.p_invite_code ?? null;
+    const inviter = code !== null && /^[0-9a-f]{16}$/.test(code) ? (s.invite_codes.find((c) => c.code === code)?.person_id ?? null) : null;
+    const key = (e: string | null) => (e ?? "").trim().toLowerCase();
+    const stopped = email === null ? null : (s.guest_registrations.find((g) => g.emails_stopped_at && key(g.email) === key(email))?.emails_stopped_at ?? null);
+    s.guest_registrations.push({
       id,
       full_name: name,
       phone,
@@ -538,7 +588,12 @@ export class FakeFormsBackend implements DoorsBackend {
       alert_status: "pending",
       handled: false,
       created_at: this.now().toISOString(),
+      invited_by: inviter,
+      email_opt_in_at: a.p_email_opt_in === true && email !== null ? this.now().toISOString() : null,
+      stage: "registered",
+      emails_stopped_at: stopped,
     });
+    s.guest_email_tokens.push({ registration_id: id, token: randomBytes(32).toString("hex") });
     this.store.persist();
     return id;
   }
@@ -993,6 +1048,24 @@ export class FakeFormsBackend implements DoorsBackend {
       this.store.state.audit_log.push({ actor: null, table_name: "people", row_id: person.id, action: "update", changed_columns: ["weekly_emails"], at: this.now().toISOString() });
       this.store.persist();
     }
+    return true;
+  }
+
+  /** As guest_emails_stop: every registration with that email (case and spaces ignored), audited with no actor. */
+  async guestEmailsStop(token: string | null): Promise<boolean> {
+    if (token === null || !/^[0-9a-f]{64}$/.test(token)) return false;
+    const s = this.store.state;
+    const row = s.guest_email_tokens.find((t) => t.token === token);
+    const reg = row && s.guest_registrations.find((g) => g.id === row.registration_id);
+    if (!reg) return false;
+    const key = (reg.email ?? "").trim().toLowerCase();
+    if (key === "") return true;
+    for (const g of s.guest_registrations) {
+      if ((g.email ?? "").trim().toLowerCase() !== key || g.emails_stopped_at) continue;
+      g.emails_stopped_at = this.now().toISOString();
+      s.audit_log.push({ actor: null, table_name: "guest_registrations", row_id: g.id, action: "update", changed_columns: ["emails_stopped_at"], at: this.now().toISOString() });
+    }
+    this.store.persist();
     return true;
   }
 

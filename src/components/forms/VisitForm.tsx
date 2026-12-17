@@ -7,6 +7,7 @@ import {
   checkGuestRegistration,
   HEARD_FROM_OPTIONS,
   HONEYPOT_FIELD,
+  INVITE_FIELD,
   MESSAGES,
   type FieldErrors,
   type GuestField,
@@ -15,6 +16,7 @@ import {
 import { formatCalendarDate } from "@/lib/datetime";
 import { whatsappUrl } from "@/lib/links";
 import { upcomingSundays } from "@/lib/forms/visit-dates";
+import { inviteParams, inviteVisitDate, type InviteMeeting } from "@/lib/guests/invite";
 import { CheckboxField, FormAlert, Honeypot, RadioGroup, SelectField, SubmitButton, TextField } from "./Fields";
 import { useEditedFields } from "./useEditedFields";
 import { FormPanel, thanksHeadingProps, type FormFrame } from "./FormPanel";
@@ -27,6 +29,8 @@ export type VisitFormProps = {
   frame: FormFrame;
   /** Sundays computed on the server; the browser refreshes them with its own clock. */
   initialDates: string[];
+  /** Published meetings, for an invite link's m (/visit?m=106&by=...): it picks that meeting's Sunday. */
+  meetings?: InviteMeeting[];
   club: {
     name: string;
     startTime: string;
@@ -61,7 +65,7 @@ function focusFirstError(form: HTMLFormElement | null, errors: FieldErrors<Guest
   el?.focus();
 }
 
-export function VisitForm({ action, siteKey, frame, initialDates, club }: VisitFormProps) {
+export function VisitForm({ action, siteKey, frame, initialDates, meetings = [], club }: VisitFormProps) {
   const [state, dispatch, pending] = useActionState(action, { status: "idle" });
   const [clientErrors, setClientErrors] = useState<FieldErrors<GuestField> | null>(null);
   const [notReady, setNotReady] = useState(false);
@@ -76,6 +80,11 @@ export function VisitForm({ action, siteKey, frame, initialDates, club }: VisitF
     () => initialDates.join(","),
   );
   const dates = datesKey.split(",");
+
+  // An invite link: m picks its meeting's Sunday (only a published upcoming one the form offers); by goes with the form.
+  const search = useSyncExternalStore(noop, () => window.location.search, () => "");
+  const invite = inviteParams(search);
+  const inviteDate = invite.m ? inviteVisitDate(invite.m, meetings, dates, new Date()) : null;
 
   // A field's error goes away as soon as the visitor edits it.
   const edits = useEditedFields<GuestField>();
@@ -178,11 +187,11 @@ export function VisitForm({ action, siteKey, frame, initialDates, club }: VisitF
         />
         <TextField id="visit-email" name="email" label="Email" type="email" inputMode="email" autoComplete="email" optional error={errors.email} />
         <RadioGroup
-          key={datesKey}
+          key={`${datesKey}|${inviteDate ?? ""}`}
           name="visit_date"
           legend="Which Sunday would you like to come?"
           options={dates.map((d) => ({ value: d, label: formatCalendarDate(d) }))}
-          defaultValue={dates[0]}
+          defaultValue={inviteDate ?? dates[0]}
           error={errors.visit_date}
         />
         <SelectField id="visit-heard" name="heard_from" label="How did you hear about us?" options={HEARD_FROM_OPTIONS} optional error={errors.heard_from} />
@@ -192,6 +201,11 @@ export function VisitForm({ action, siteKey, frame, initialDates, club }: VisitF
             See how we use your details.
           </Link>
         </CheckboxField>
+        <CheckboxField id="visit-optin" name="email_opt_in" optional>
+          Email me about future meetings{" "}
+          <span className="text-ink-soft">(optional: a thank-you after your visit and an invitation to come again; every email has a stop link)</span>
+        </CheckboxField>
+        <input type="hidden" name={INVITE_FIELD} value={invite.by ?? ""} />
         <Honeypot name={HONEYPOT_FIELD} />
         <Turnstile ref={turnstile} siteKey={siteKey} action="visit" formRef={formRef} />
         <SubmitButton pending={pending}>Register my visit</SubmitButton>

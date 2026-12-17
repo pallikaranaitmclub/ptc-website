@@ -12,7 +12,7 @@ import { viewWebsiteClass } from "./header-classes";
  */
 export function AdminHeader({ menu }: { menu?: React.ReactNode }) {
   return (
-    <header className="sticky top-0 z-40 border-b border-cool-gray bg-white">
+    <header className="sticky top-0 z-40 border-b border-cool-gray bg-white print:hidden">
       <Container className="relative flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-4">
         <Link href="/admin" className="flex min-w-0 items-center gap-4 rounded-button">
           <Image

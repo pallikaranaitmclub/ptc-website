@@ -78,6 +78,31 @@ describe("handleWeeklyCron", () => {
     expect(await res.json()).toEqual({ outcome: "ok", sent: 2, failed: 0, codes: [] });
   });
 
+  it("then runs the guest emails in the same call and answers with both (guest switch and weekly switch are separate)", async () => {
+    const order: string[] = [];
+    const run = vi.fn(async () => (order.push("weekly"), { ...RUN, outcome: "off" as const, sent: 0 }));
+    const guests = vi.fn(async () => (order.push("guests"), { outcome: "ok" as const, sent: 1, failed: 0, codes: [] }));
+    const res = await handleWeeklyCron(request(`Bearer ${SECRET}`), { cronSecret: SECRET }, run, guests);
+    expect(order).toEqual(["weekly", "guests"]);
+    expect(await res.json()).toEqual({ outcome: "off", sent: 0, failed: 0, codes: [], guest: { outcome: "ok", sent: 1, failed: 0, codes: [] } });
+  });
+
+  it("a failing weekly job does not stop the guest emails, and the other way round", async () => {
+    const guests = vi.fn(async () => ({ outcome: "ok" as const, sent: 1, failed: 0, codes: [] }));
+    const res = await handleWeeklyCron(request(`Bearer ${SECRET}`), { cronSecret: SECRET }, async () => {
+      throw new Error("down");
+    }, guests);
+    expect(guests).toHaveBeenCalledTimes(1);
+    expect(res.status).toBe(500);
+    const res2 = await handleWeeklyCron(request(`Bearer ${SECRET}`), { cronSecret: SECRET }, async () => RUN, async () => {
+      throw new Error("priya.test@example.com");
+    });
+    expect(res2.status).toBe(200);
+    const body = await res2.text();
+    expect(JSON.parse(body)).toEqual({ outcome: "ok", sent: 2, failed: 0, codes: [], guest: { error: "failed" } });
+    expect(body).not.toContain("@");
+  });
+
   it("answers 500 when the job cannot start, with no detail", async () => {
     const res = await handleWeeklyCron(request(`Bearer ${SECRET}`), { cronSecret: SECRET }, async () => {
       throw new Error("asha.test@example.com");

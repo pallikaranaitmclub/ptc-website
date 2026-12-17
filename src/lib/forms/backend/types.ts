@@ -15,6 +15,10 @@ export type GuestRegistrationArgs = {
   p_visit_date: string | null;
   p_heard_from: string | null;
   p_consent: boolean | null;
+  /** The invite code from the link's "by" (20261220090000_guest_invites.sql); unknown or malformed is ignored. */
+  p_invite_code?: string | null;
+  /** Ticked "Email me about future meetings"; kept only with an email. */
+  p_email_opt_in?: boolean | null;
 };
 
 export type ContactMessageArgs = {
@@ -330,6 +334,8 @@ export interface DoorsBackend extends FormsBackend {
   recordSiteVisit(args: SiteVisitArgs): Promise<boolean>;
   /** The weekly emails' stop link (weekly_emails_stop): true when the token is known (the emails are then off), false otherwise. */
   weeklyEmailsStop(token: string | null): Promise<boolean>;
+  /** The guest emails' stop link (guest_emails_stop): true when the token is known (every guest email to that address is then off). */
+  guestEmailsStop(token: string | null): Promise<boolean>;
 }
 
 /** PT403 gate, PT400 input, PT429 rate limit; UNKNOWN for anything else (network, PostgREST). */

@@ -95,6 +95,19 @@ describe("guest registration pipeline", () => {
     expect(logs.join("\n")).not.toMatch(/Kavya|90000|203\.0\.113|example\.com/);
   });
 
+  it("guest invites, scenarios 1 and 7: the link's invite code and the opt-in reach the door; a forged code is ignored; the guest gets no email at once", async () => {
+    const { store, deps } = setup();
+    store.state.invite_codes.push({ person_id: "p-asha", code: "0123456789abcdef" });
+    const ok = await runGuestRegistration({ ...guest, by: "0123456789abcdef", email_opt_in: "on" }, deps, START);
+    expect(ok.status).toBe("success");
+    expect(store.state.guest_registrations[0]).toMatchObject({ invited_by: "p-asha", email_opt_in_at: NOW.toISOString(), stage: "registered" });
+    const forged = await runGuestRegistration({ ...guest, phone: "+91 90000 00002", by: "fedcba9876543210" }, deps, START);
+    expect(forged.status).toBe("success");
+    expect(store.state.guest_registrations[1]).toMatchObject({ invited_by: null, email_opt_in_at: null });
+    // only the alerts to the VPM: the welcome goes with the next daily run
+    expect(store.state.outbox.map((m) => m.to)).toEqual(["vpm-alerts@example.com", "vpm-alerts@example.com"]);
+  });
+
   it("F3 shows field errors and saves nothing", async () => {
     for (const bad of [
       { full_name: "" },

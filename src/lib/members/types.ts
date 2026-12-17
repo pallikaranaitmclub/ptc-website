@@ -58,6 +58,8 @@ export interface MemberData {
   myWeeklyEmails(): Promise<boolean | null>;
   /** member_set_weekly_emails: turns the member's own weekly meeting emails on or off. */
   setMyWeeklyEmails(on: boolean): Promise<void>;
+  /** member_invite_code: the member's own invite code for /visit?by=...; null when not linked. */
+  myInviteCode(): Promise<string | null>;
 }
 
 /**

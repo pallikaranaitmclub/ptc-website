@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { pageMetadata } from "@/lib/page-metadata";
-import { cacheLife } from "next/cache";
+import { cacheLife, cacheTag } from "next/cache";
+import { CONTENT_TAGS } from "@/lib/content/cache";
 import { FormNotAvailable } from "@/components/forms/FormNotAvailable";
 import { FormPanel, type FormFrame } from "@/components/forms/FormPanel";
 import { VisitForm } from "@/components/forms/VisitForm";
 import { OrganizationLd } from "@/components/club/OrganizationLd";
 import { Container, Section } from "@/components/ui/Section";
-import { getSiteSettings } from "@/lib/content";
+import { getMeetings, getSiteSettings } from "@/lib/content";
 import { upcomingSundays } from "@/lib/forms/visit-dates";
 import { directionsUrl, fullAddress, whatsappUrl } from "@/lib/links";
 import { serverNow } from "@/lib/test-clock";
@@ -29,10 +30,21 @@ async function visitDates(startTime: string): Promise<string[]> {
   return upcomingSundays(serverNow(), startTime);
 }
 
+/** Published meetings for an invite link's m (the browser keeps only upcoming ones on the offered Sundays). */
+async function inviteMeetings(): Promise<{ number: number; startsAt: string }[]> {
+  "use cache";
+  cacheLife("hours");
+  cacheTag(CONTENT_TAGS.meetings);
+  const now = serverNow().getTime();
+  return (await getMeetings())
+    .filter((m) => Date.parse(m.startsAt) > now - 7 * 24 * 60 * 60 * 1000)
+    .map((m) => ({ number: m.number, startsAt: m.startsAt }));
+}
+
 export default async function VisitPage() {
   const settings = await getSiteSettings();
   const { club, schedule, venue, contact } = settings;
-  const dates = await visitDates(schedule.startTime);
+  const [dates, meetings] = await Promise.all([visitDates(schedule.startTime), inviteMeetings()]);
   const address = fullAddress(venue);
   const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? "";
   const expectations = [
@@ -125,6 +137,7 @@ export default async function VisitPage() {
               siteKey={siteKey}
               frame={frame}
               initialDates={dates}
+              meetings={meetings}
               club={{
                 name: club.name,
                 startTime: schedule.startTime,

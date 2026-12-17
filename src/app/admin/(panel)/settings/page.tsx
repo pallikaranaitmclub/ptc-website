@@ -6,6 +6,8 @@ import { SETTING_KEYS } from "@/lib/content/settings";
 import { saveSettings } from "../../_actions/settings";
 import { saveWeeklySwitch } from "../../_actions/weekly";
 import { WeeklySwitchForm } from "@/components/admin/WeeklyForms";
+import { saveGuestSwitch } from "../../_actions/guests";
+import { GuestSwitchForm } from "@/components/admin/GuestForms";
 import { adminPageData } from "../../_lib";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -39,6 +41,9 @@ export default async function SettingsPage() {
       <SettingsForm settings={settings} action={saveSettings} />
       <div id="weekly">
         <WeeklySwitchForm on={rows.find((r) => r.key === "weekly.emails_on")?.value === true} action={saveWeeklySwitch} />
+      </div>
+      <div id="guest-emails">
+        <GuestSwitchForm on={rows.find((r) => r.key === "guest.emails_on")?.value === true} action={saveGuestSwitch} />
       </div>
     </div>
   );
