@@ -61,7 +61,8 @@ export default defineConfig({
       url: `http://localhost:${port}`,
       timeout: 60_000,
       reuseExistingServer: !process.env.CI,
-      env: { ...env, PTC_TEST_NOW: now, PTC_FAKE_STORE_FILE: store(port), PTC_FAKE_SEED_FILE: seed },
+      // BEFORE_PORT also has the guest emails' sender, for the welcome at once (e2e/guest-invites.spec.ts).
+      env: { ...env, ...(port === BEFORE_PORT ? { WEEKLY_FROM_EMAIL: "Club Weekly Test <weekly@example.com>" } : {}), PTC_TEST_NOW: now, PTC_FAKE_STORE_FILE: store(port), PTC_FAKE_SEED_FILE: seed },
     })),
     {
       // Its own copy of the build (see next.config.ts), so its refreshed pages stay on this server.

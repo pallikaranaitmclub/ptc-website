@@ -75,6 +75,9 @@ export function seedState(): Partial<FakeState> {
       { id: id(91), display_name: REJECTED_WISH.name, message: REJECTED_WISH.message, relation: null, status: "rejected", created_at: "2026-12-01T11:00:00.000Z" },
     ],
     invite_codes: [{ person_id: SEED_INVITE.personId, code: SEED_INVITE.code }],
+    // "Send guest emails" on. Only the fixed-clock server BEFORE_PORT has a sender
+    // (WEEKLY_FROM_EMAIL), so only there a guest gets the welcome at once.
+    site_settings: [{ key: "guest.emails_on", value: true, is_public: false }],
     form_rate_limits: Array.from({ length: 30 }, () => ({ form: "guestbook", ip_hash: busy, created_at: "2026-12-02T05:25:00.000Z" })),
   };
 }
