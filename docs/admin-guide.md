@@ -25,6 +25,26 @@ A short guide to the club website's admin pages. Screenshots will be added later
 
 ## Guests, RSVPs and messages
 1. **Guests and RSVPs** (each one also emails the club inbox): tap **Call** or **WhatsApp**, then **Mark as followed up**. **Messages** works the same way.
+2. Each guest shows **Invited by** (the member whose invite link they used) and a **Stage**: Registered, Came, Came again or Joined. After the meeting, tap **Came** (the date starts at the visit date; change it if they came another Sunday), later **Came again** or **Joined**. **Back to Registered** undoes it. Every change is recorded in the audit log.
+3. The buttons at the top show only the guests at one stage. The **Dashboard** shows how many guests have their visit date this month, by stage.
+4. The four WhatsApp buttons on each guest (**Welcome**, **Reminder**, **Thank you**, **Come again**) open WhatsApp on your phone with the text filled in. Nothing is sent until you press send in WhatsApp.
+5. **Club QR code for posters** opens a page with the club's QR code (the Visit page, with no member's name) and **Print this page**.
+
+## Invite a guest (members)
+Every member sees **Invite a guest** in **My profile**: their own link for the next published meeting, its QR code to show on their phone, and **Copy for WhatsApp** with a ready message. A guest who registers through it shows "Invited by" that member here. A link with a wrong code still works; it just does not say who invited.
+
+## Guest emails
+Once a day at 6:30 PM India time (the same run as the weekly emails) the website can email guests who gave an email:
+- **Welcome**: at the next run after they register, before their visit.
+- **Reminder**: the day before their visit, with the map link. Not sent when they registered that same day (the welcome is enough).
+- **Thank you**, with a **Join the club** link: the day after you mark them **Came**, only if they ticked "Email me about future meetings".
+- **Come again**: 7 days after they came, only if they ticked the box and are still at **Came** (not Came again or Joined).
+
+Nobody gets the same email twice. Every email has a stop link; it stops all guest emails to that email address, also for later registrations.
+
+1. Nothing is sent until you turn it on: **Settings**, tick **Send guest emails**, **Save guest emails**. It is separate from **Send weekly emails**. Untick it to stop all guest emails at once.
+2. On each guest, **Guest emails** says which were sent, or "Stopped by the guest".
+3. Mark guests **Came** within a few days of the meeting, or the thank-you is not sent (it waits at most 6 days).
 
 ## Visitors
 1. The **Dashboard** shows how many people visited the website in the last 7 days. Tap it, or open **Visitors**.
@@ -88,7 +108,7 @@ Once a day at 6:30 PM India time the website can email members about each meetin
 - 2 days before: **Add your speech details**, to role holders whose speech title, theme or word of the day is missing.
 - 1 day before: **Final agenda** with full names, and each role holder's own line, for example "Your role: Timer, 4:20 PM to 4:25 PM".
 
-If a day is missed, the next day catches up. An email that failed is tried again by the next runs while it still matters (Roles open and Still open until the details day; the details and the final agenda until the meeting starts). Nobody gets the same email twice. Alumni, guests of honour and guests are never emailed.
+If a day is missed, the next day catches up. An email that failed is tried again by the next runs while it still matters (Roles open and Still open until the details day; the details and the final agenda until the meeting starts). Nobody gets the same email twice. Alumni, guests of honour and guests never get these weekly emails (guests have their own, see "Guest emails").
 
 1. Nothing is sent until you turn it on. First open the **Dashboard**: **This week** shows the next website meeting, each message's WhatsApp text (**Copy WhatsApp text**), an **Email preview**, and how many members it would go to.
 2. **Send test to me** sends that message to your own admin email only, marked "[Test]". Check how it looks on your phone. You can send up to 5 tests in 10 minutes.

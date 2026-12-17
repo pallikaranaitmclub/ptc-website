@@ -30,6 +30,9 @@ meeting-day run comes after the start). A sent email is never sent again.
 
 Nothing is sent until an admin turns on **Send weekly emails** in Settings. With it off, each run records `off`.
 
+The same daily call also runs the guest emails (welcome, reminder, thank-you, come again), with their own switch
+**Send guest emails**: see `ops/guest-emails.md`.
+
 ## What it needs (no service-role key)
 
 The job reads and writes only through four `weekly_job_*` database functions, with the public anon key and its own

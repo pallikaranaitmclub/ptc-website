@@ -19,7 +19,10 @@ Supabase Postgres. Migrations live in `supabase/migrations` (forward only, appli
 | newsletters | issues with PDF and cover | admins; `public_newsletters()` |
 | faqs | questions and answers | admins; `public_faqs()` |
 | guestbook_entries | wishes; pending, approved or rejected | admins; approved via `public_guestbook()` |
-| guest_registrations | guest visit sign-ups | admins only; written by a door |
+| guest_registrations | guest visit sign-ups, with `invited_by` (person, from an invite link), `email_opt_in_at`, `stage` and its dates, `emails_stopped_at` | admins only; written by a door; stage changed by admins (audited) |
+| invite_codes | one invite code per person (16 hex characters), made by a trigger | admins read only; a member reads their own with `member_invite_code()`; no audit trigger |
+| guest_email_log | one row per (registration, message) of the guest emails: status, error code, attempts; unique | admins read only; only the `guest_job_*` doors write; no audit trigger |
+| guest_email_runs | one row per run of the guest email job: time, outcome, counts, up to 10 error codes; never names or emails | admins read only; only `guest_job_record_run` writes; no audit trigger |
 | rsvps | RSVPs for a meeting | admins only; written by a door |
 | contact_messages | contact form messages | admins only; written by a door |
 | t360_meetings | T360 meetings copied by the sync: T360 id, India date, T360 number, start and end time, agenda link | admins; `public_meeting_roles()`; written by `t360_apply_snapshot` |
@@ -31,6 +34,7 @@ Supabase Postgres. Migrations live in `supabase/migrations` (forward only, appli
 | site_visits | one row per public page view or saved form (`kind` `view`, `guest_registration`, `contact`, `rsvp`): time, daily visitor code, path, referrer host, source group, utm values, device, country; never an IP address or user agent | admins read only; only `record_site_visit` writes; no audit trigger |
 | audit_log | who changed which row or storage file and which columns (never the values) | admins read; only triggers write |
 | private.form_rate_limits | form, ip_hash, time | nobody through the API |
+| private.guest_email_tokens | one stop-link token per guest registration (64 hex characters), made by a trigger | nobody through the API; only `guest_job_state` hands tokens to the job |
 | private.email_tokens | one stop-link token per person (64 hex characters), made by a trigger for each new person | nobody through the API; only `weekly_job_state` hands tokens to the job |
 | private.app_secrets | sha256 hashes of the form gate secret (`form_gate`), the T360 sync secret (`t360_sync`) and the weekly job secret (`weekly_job`, the hash of `CRON_SECRET`) | nobody through the API |
 
@@ -51,6 +55,7 @@ the keys stable; the list lives in `src/lib/content/settings.ts`.
 | president.message, president.name | "A message from our President" on the home page and /excom: plain text up to 800 characters (line breaks kept) and the President's name up to 100 | on only while president.consent is on |
 | president.consent | switch: the President agreed to the message, name and photo being on the website. The section shows only with a message, a name and this on; otherwise nothing. No photo is stored in settings: the photo is the one of the person who holds `President` in the newest term `public_excom()` returns (so only with their `consent_profile` and `consent_photo`); without one the message shows alone, alt text "<name>, President of Pallikaranai Toastmasters Club" | always on |
 | weekly.emails_on | switch: "Send weekly emails" (JSON `true` or `false`); missing means off. Saved by its own form on Settings, not in `src/lib/content/settings.ts` | always off |
+| guest.emails_on | switch: "Send guest emails" (JSON `true` or `false`); missing means off. Its own form on Settings, separate from the weekly switch | always off |
 
 ## Meeting photos by kind
 
@@ -174,6 +179,27 @@ Limits (migration `20261202090800_storage_limits.sql`): both buckets accept only
 
 Visitors (role `anon`) have no rights on any table. Everything they see or send goes through "doors": functions in schema `public` that run with the owner's rights, have an empty `search_path`, and are granted one by one. A logged-in user is an admin only if their id is in `admin_users`; every table policy checks `public.is_admin()`. A logged-in user who is not an admin sees nothing. The last admin cannot be removed, and removing an admin is refused unless the transaction is READ COMMITTED (the default; error `admin_removal_needs_read_committed`). `added_by` is always the admin who adds the row. Every insert, update and delete on the managed tables adds an `audit_log` row (actor is null for doors and maintenance jobs). New tables and functions in `public` start with no API rights, so they must be granted on purpose.
 
+## Guest invites and guest emails
+
+Migration `20261220090000_guest_invites.sql`, tests `supabase/tests/24_guest_invites_test.sql`; app code in `src/lib/guests/`, run by the weekly cron route after the weekly emails. Setup: `ops/guest-emails.md`.
+
+- `guest_registrations.stage`: `registered` (default), `came`, `came_again`, `joined`; `came_on`, `came_again_on`, `joined_on` (India dates) must be set for their stage. Admins change them directly (RLS `admin_all`, audited by the table's trigger).
+- `invited_by`: set only by `submit_guest_registration` from a known invite code; a wrong or malformed code is ignored. Set to null when the person is deleted.
+- `email_opt_in_at`: the "Email me about future meetings" box, saved only with an email. `emails_stopped_at`: set by the stop link for every registration with the same email (trimmed, lower case); a new registration with a stopped email starts stopped.
+- `guest_email_log`: `registration_id` (deleted with the registration), `message` (`welcome`, `reminder`, `thank_you`, `come_again`), `status`, `error_code`, `attempts`, `updated_at`; claimed, sent and retried exactly like `weekly_email_log`.
+
+| Function | What it does | Refusals |
+|---|---|---|
+| submit_guest_registration(..., p_invite_code, p_email_opt_in) | the guest form door, with two new optional arguments (default null and false) | as before |
+| guest_job_state(p_secret) | jsonb: `enabled` (`guest.emails_on`), `registrations` (with an email, not stopped, visit or Came date at most 10 days ago, with `opted_in` and the stop token), `log` | the secret (`weekly_job`) |
+| guest_job_claim(p_secret, p_registration_id, p_message) | true when claimed now (new, `failed`, or `sending` over 15 minutes); only while the guest may still get that message | `PT400` `invalid_input` |
+| guest_job_mark(p_secret, p_registration_id, p_message, p_ok, p_code) | a `sending` row becomes `sent` or `failed` | `PT400` `invalid_input` |
+| guest_job_record_run(p_secret, p_outcome, p_sent, p_failed, p_codes) | one run row | `PT400` `invalid_input` |
+| guest_emails_stop(p_token) | anon and authenticated: true and every guest email to that address off for a known token, false otherwise; audited with no actor | |
+| member_invite_code() | authenticated: the caller's own invite code (null when the login is not linked) | |
+
+The `guest_job_*` doors are for anon only, like the `weekly_job_*` doors.
+
 ## Doors
 
 | Door | Who may call | Returns |
@@ -204,6 +230,9 @@ Visitors (role `anon`) have no rights on any table. Everything they see or send 
 | admin_visitor_stats(p_from, p_to) | admins (authenticated; caller's rights, refuses others with 42501) | jsonb sums; see "Visitor stats" |
 | weekly_job_state, weekly_job_claim, weekly_job_mark, weekly_job_record_run | anon only (the weekly email job; needs its secret) | see "Weekly emails" |
 | weekly_emails_stop(p_token) | anon, authenticated | true when the token is known; see "Weekly emails" |
+| guest_job_state, guest_job_claim, guest_job_mark, guest_job_record_run | anon only (the guest email job; needs the weekly job secret) | see "Guest invites and guest emails" |
+| guest_emails_stop(p_token) | anon, authenticated | true when the token is known; see "Guest invites and guest emails" |
+| member_invite_code() | authenticated (a linked member) | the member's own invite code |
 | member_weekly_emails, member_set_weekly_emails | authenticated (a linked member) | see "Weekly emails" |
 | admin_weekly_test_slot() | authenticated (checks `is_admin()`) | the test-send limit; see "Weekly emails" |
 
@@ -268,7 +297,7 @@ After that, admins add other admins by email on the Team screen (`admin_add_by_e
 
 | What | When |
 |---|---|
-| guest_registrations, contact_messages | 12 months after created |
+| guest_registrations (with their guest_email_log rows and stop tokens), contact_messages | 12 months after created |
 | rsvps | 3 months after their meeting |
 | guestbook_entries with status `rejected` | 3 months after `reviewed_at` (or `created_at` if empty); approved and pending are kept |
 | audit_log | 24 months after `at` |
@@ -278,6 +307,7 @@ After that, admins add other admins by email on the Team screen (`admin_add_by_e
 | site_visits | 13 months after `occurred_at` |
 | weekly_email_log | 3 months after its meeting ends (or starts, with no end) |
 | weekly_email_runs | 90 days after `ran_at` |
+| guest_email_runs | 90 days after `ran_at` |
 
 The retention migration fails with `pg_cron_unavailable` if pg_cron cannot be enabled, so the job is never skipped quietly. Enable pg_cron (Database, Extensions) and apply it again. Only the local test runner sets `ptc.allow_missing_cron = 'on'` to skip the schedule; never set it on a real project.
 
