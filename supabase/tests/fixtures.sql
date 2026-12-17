@@ -137,3 +137,12 @@ insert into public.weekly_email_log (meeting_id, message, person_id, status) val
 
 insert into public.weekly_email_runs (ran_at, outcome, meeting_number, message, sent, failed) values
   (now() - interval '1 hour', 'ok', 1, 'roles_open', 1, 0);
+
+-- Guest invites (20261220090000_guest_invites.sql): every person already
+-- has an invite code (made by the migration's trigger); one sent welcome
+-- for the fake guest and one run of the guest job.
+insert into public.guest_email_log (registration_id, message, status) values
+  ('1b000000-0000-4000-8000-000000000001', 'welcome', 'sent');
+
+insert into public.guest_email_runs (ran_at, outcome, sent, failed) values
+  (now() - interval '1 hour', 'ok', 1, 0);
