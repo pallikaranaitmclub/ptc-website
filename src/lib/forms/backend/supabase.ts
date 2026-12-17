@@ -24,6 +24,7 @@ import {
   type MeetingRoleDoorRow,
   type SlotDoorRow,
   type MeetingAgendaDoor,
+  type SiteVisitArgs,
 } from "./types";
 
 /**
@@ -158,5 +159,9 @@ export class SupabaseFormsBackend implements DoorsBackend {
 
   async publicMeetingAgenda(number: number): Promise<MeetingAgendaDoor | null> {
     return (await this.call<MeetingAgendaDoor | null>("public_meeting_agenda", { p_number: number })) ?? null;
+  }
+
+  recordSiteVisit(args: SiteVisitArgs): Promise<boolean> {
+    return this.call<boolean>("record_site_visit", args);
   }
 }

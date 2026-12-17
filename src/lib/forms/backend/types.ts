@@ -271,6 +271,32 @@ export type MeetingAgendaDoor = {
   slots: AgendaSlotDoorRow[];
 };
 
+/** What site_visits records (20261218090000_visitor_stats.sql): a page view or a saved form. */
+export type SiteVisitKind = "view" | "guest_registration" | "contact" | "rsvp";
+export type SourceGroup = "whatsapp" | "google" | "linkedin" | "instagram" | "facebook" | "direct" | "other";
+export type DeviceKind = "phone" | "tablet" | "desktop";
+
+/** record_site_visit's arguments. Never an IP address or a user agent: only the daily visitor code. */
+export type SiteVisitArgs = {
+  p_gate_secret: string;
+  p_kind: SiteVisitKind;
+  /** 32 hex characters (src/lib/visits/visitor-code.ts). */
+  p_visitor_code: string;
+  /** From /, no query string, up to 300 characters; required for a view. */
+  p_path: string | null;
+  /** A host name only, lower case. */
+  p_referrer_host: string | null;
+  /** null for a click inside the site. */
+  p_source: SourceGroup | null;
+  /** Up to 100 characters each, no control characters. */
+  p_utm_source: string | null;
+  p_utm_medium: string | null;
+  p_utm_campaign: string | null;
+  p_device: DeviceKind | null;
+  /** Two capital letters. */
+  p_country: string | null;
+};
+
 /** Every door the site calls: the form doors above plus the celebration and guestbook doors. */
 export interface DoorsBackend extends FormsBackend {
   /** Returns the new RSVP id. Throws DoorError, including PT400 rsvp_closed. */
@@ -298,6 +324,8 @@ export interface DoorsBackend extends FormsBackend {
   publicMeetingSlots(number: number): Promise<SlotDoorRow[]>;
   /** The agenda of a published meeting booked on the website; null for any other meeting. */
   publicMeetingAgenda(number: number): Promise<MeetingAgendaDoor | null>;
+  /** Records a page view or a conversion. Throws DoorError: PT400 invalid_input, PT429 rate_limited (views only). */
+  recordSiteVisit(args: SiteVisitArgs): Promise<boolean>;
 }
 
 /** PT403 gate, PT400 input, PT429 rate limit; UNKNOWN for anything else (network, PostgREST). */

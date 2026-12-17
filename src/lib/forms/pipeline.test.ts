@@ -346,3 +346,40 @@ describe("startup checks (round 1, fixes 1 and 2)", () => {
     expect(run({ ...SUPABASE_ENV, TRUSTED_IP_HEADER: "cf-connecting-ip" }).map((l) => l.event)).toEqual(["forms_ready"]);
   });
 });
+
+describe("visit conversions (visitor stats AC6)", () => {
+  it("a saved guest registration logs one guest_registration conversion", async () => {
+    const { deps } = setup();
+    const kinds: string[] = [];
+    const result = await runGuestRegistration(guest, { ...deps, track: async (k) => void kinds.push(k) }, START);
+    expect(result.status).toBe("success");
+    expect(kinds).toEqual(["guest_registration"]);
+  });
+
+  it("a saved contact message logs one contact conversion", async () => {
+    const { deps } = setup();
+    const kinds: string[] = [];
+    expect((await runContactMessage(contact, { ...deps, track: async (k) => void kinds.push(k) })).status).toBe("success");
+    expect(kinds).toEqual(["contact"]);
+  });
+
+  it("a failing conversion log never fails the form, and is logged without personal values", async () => {
+    const { deps, logs, store } = setup();
+    const track = async () => {
+      throw new Error("database down");
+    };
+    expect(await runGuestRegistration(guest, { ...deps, track }, START)).toEqual({ status: "success", firstName: "Kavya", visitDate: "2026-12-06" });
+    expect((await runContactMessage(contact, { ...deps, track })).status).toBe("success");
+    expect(store.state.guest_registrations).toHaveLength(1);
+    expect(logs.filter((l) => l.includes("conversion_failed"))).toHaveLength(2);
+  });
+
+  it("nothing is logged for a refused form, the honeypot or a form error", async () => {
+    const kinds: string[] = [];
+    const track = async (k: string) => void kinds.push(k);
+    await runGuestRegistration({ ...guest, company: "bot" }, { ...setup().deps, track }, START);
+    await runGuestRegistration({ ...guest, phone: "" }, { ...setup().deps, track }, START);
+    await runGuestRegistration(guest, { ...setup({ human: false }).deps, track }, START);
+    expect(kinds).toEqual([]);
+  });
+});

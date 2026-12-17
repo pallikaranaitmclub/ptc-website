@@ -13,7 +13,7 @@ import {
 import { firstName, MESSAGES } from "./fields";
 import { hashIp } from "./ip";
 import { rsvpAlert } from "./mail";
-import { formDataToRaw, fromDoorError, gate, sendAlert, type PipelineDeps } from "./pipeline";
+import { formDataToRaw, fromDoorError, gate, logConversion, sendAlert, type PipelineDeps } from "./pipeline";
 
 export { formDataToRaw };
 
@@ -68,6 +68,7 @@ export async function runRsvp(raw: Raw, deps: PipelineDeps<DoorsBackend>, meetin
   }
   deps.log("info", "saved", { form });
   await sendAlert(form, null, runtime, (addresses) => rsvpAlert(input, meetingNumber, deps.now, addresses), deps.log);
+  await logConversion(deps, form, "rsvp");
   return { status: "success", firstName: firstName(input.full_name ?? ""), partySize: input.party_size };
 }
 

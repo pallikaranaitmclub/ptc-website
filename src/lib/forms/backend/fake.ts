@@ -28,6 +28,10 @@ import {
   type SlotDoorRow,
   type MeetingAgendaDoor,
   type RsvpArgs,
+  type SiteVisitArgs,
+  type SiteVisitKind,
+  type SourceGroup,
+  type DeviceKind,
 } from "./types";
 
 /**
@@ -300,6 +304,22 @@ export type FakeT360SyncRunRow = {
   error_code: string | null;
 };
 
+/** public.site_visits (20261218090000_visitor_stats.sql): no IP address or user agent, ever. */
+export type FakeSiteVisitRow = {
+  /** ISO UTC */
+  occurred_at: string;
+  kind: SiteVisitKind;
+  visitor_code: string;
+  path: string | null;
+  referrer_host: string | null;
+  source: SourceGroup | null;
+  utm_source: string | null;
+  utm_medium: string | null;
+  utm_campaign: string | null;
+  device: DeviceKind | null;
+  country: string | null;
+};
+
 export type FakeState = {
   guest_registrations: FakeGuestRow[];
   contact_messages: FakeContactRow[];
@@ -326,6 +346,7 @@ export type FakeState = {
   meeting_roles: FakeMeetingRoleRow[];
   t360_sync_runs: FakeT360SyncRunRow[];
   meeting_role_slots: FakeRoleSlotRow[];
+  site_visits: FakeSiteVisitRow[];
 };
 
 export function emptyFakeState(): FakeState {
@@ -355,6 +376,7 @@ export function emptyFakeState(): FakeState {
     meeting_roles: [],
     t360_sync_runs: [],
     meeting_role_slots: [],
+    site_visits: [],
   };
 }
 
@@ -882,6 +904,43 @@ export class FakeFormsBackend implements DoorsBackend {
     return { number: m.number, title: m.title, theme: m.theme, starts_at: m.starts_at, ends_at: m.ends_at, plan: structuredClone(m.agenda_plan ?? null), slots };
   }
 
+  /** As record_site_visit: gate, every value checked, 120 page views an hour per visitor code. */
+  async recordSiteVisit(a: SiteVisitArgs): Promise<boolean> {
+    this.checkGate(a.p_gate_secret);
+    if (!SITE_VISIT_KINDS.includes(a.p_kind)) invalid("kind");
+    if (typeof a.p_visitor_code !== "string" || !/^[0-9a-f]{32}$/.test(a.p_visitor_code)) invalid("visitor_code");
+    if ((a.p_kind === "view" && a.p_path === null) || (a.p_path !== null && ([...a.p_path].length > 300 || !VISIT_PATH.test(a.p_path)))) invalid("path");
+    if (a.p_referrer_host !== null && (a.p_referrer_host.length > 253 || !VISIT_HOST.test(a.p_referrer_host))) invalid("referrer_host");
+    if (a.p_source !== null && !SOURCE_GROUPS.includes(a.p_source)) invalid("source");
+    for (const v of [a.p_utm_source, a.p_utm_medium, a.p_utm_campaign]) {
+      if (v !== null && ([...v].length < 1 || [...v].length > 100 || UTM_CONTROL.test(v))) invalid("utm");
+    }
+    if (a.p_device !== null && !DEVICES.includes(a.p_device)) invalid("device");
+    if (a.p_country !== null && !/^[A-Z]{2}$/.test(a.p_country)) invalid("country");
+    if (a.p_kind === "view") {
+      const since = this.now().getTime() - 3600_000;
+      const recent = this.store.state.site_visits.filter(
+        (v) => v.visitor_code === a.p_visitor_code && v.kind === "view" && Date.parse(v.occurred_at) > since,
+      ).length;
+      if (recent >= 120) throw new DoorError("PT429", "rate_limited");
+    }
+    this.store.state.site_visits.push({
+      occurred_at: this.now().toISOString(),
+      kind: a.p_kind,
+      visitor_code: a.p_visitor_code,
+      path: a.p_path,
+      referrer_host: a.p_referrer_host,
+      source: a.p_source,
+      utm_source: a.p_utm_source,
+      utm_medium: a.p_utm_medium,
+      utm_campaign: a.p_utm_campaign,
+      device: a.p_device,
+      country: a.p_country,
+    });
+    this.store.persist();
+    return true;
+  }
+
   async publicCelebration(): Promise<CelebrationJson | null> {
     const now = this.now().getTime();
     const ends = (m: FakeMeetingRow) => Date.parse(m.ends_at ?? m.starts_at);
@@ -909,6 +968,14 @@ export class FakeFormsBackend implements DoorsBackend {
     };
   }
 }
+
+// site_visits checks, as in 20261218090000_visitor_stats.sql
+const SITE_VISIT_KINDS: readonly string[] = ["view", "guest_registration", "contact", "rsvp"];
+const SOURCE_GROUPS: readonly string[] = ["whatsapp", "google", "linkedin", "instagram", "facebook", "direct", "other"];
+const DEVICES: readonly string[] = ["phone", "tablet", "desktop"];
+const VISIT_PATH = /^\/[^?#\s\u0000-\u001f\u007f-\u009f]*$/;
+const VISIT_HOST = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/;
+const UTM_CONTROL = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/;
 
 function byText(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;

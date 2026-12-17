@@ -24,6 +24,8 @@
  * The meeting agenda (20261217090000_meeting_agenda.sql) adds
  * public_meeting_agenda: a published website-booked meeting's agenda plan
  * and every slot with its details, names masked as in public_meeting_slots.
+ * Visitor stats (20261218090000_visitor_stats.sql) add record_site_visit:
+ * the gate, every value checked, and 120 page views an hour per visitor code.
  */
 import { spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
@@ -55,7 +57,8 @@ type Call =
   | { door: "read"; args: { fn: ReadDoor; arg?: number | null } }
   | { door: "meeting_roles"; args: { p_number: number } }
   | { door: "meeting_slots"; args: { p_number: number } }
-  | { door: "meeting_agenda"; args: { p_number: number } };
+  | { door: "meeting_agenda"; args: { p_number: number } }
+  | { door: "record_site_visit"; args: Record<string, Value> };
 type ReadDoor =
   | "public_meetings"
   | "public_meeting"
@@ -325,6 +328,27 @@ function wish(ipName: string, over: Record<string, Value> = {}): Call {
   return {
     door: "submit_guestbook_entry",
     args: { p_gate_secret: GATE, p_ip_hash: ip(ipName), p_display_name: "Contract Wisher", p_message: "Happy 100th!", p_relation: null, ...over },
+  };
+}
+
+/** A page view by this visitor code (a hex digit, repeated to 32). */
+function visit(digit: string, over: Record<string, Value> = {}): Call {
+  return {
+    door: "record_site_visit",
+    args: {
+      p_gate_secret: GATE,
+      p_kind: "view",
+      p_visitor_code: digit.repeat(32),
+      p_path: "/visit",
+      p_referrer_host: "www.google.com",
+      p_source: "google",
+      p_utm_source: "google",
+      p_utm_medium: "cpc",
+      p_utm_campaign: "dec-poster",
+      p_device: "phone",
+      p_country: "IN",
+      ...over,
+    },
   };
 }
 
@@ -686,6 +710,31 @@ const CASES: Case[] = [
     ],
   },
   { name: "meeting agenda: a draft, T360 or unknown meeting gives none", calls: [agenda(95), agenda(100), agenda(12345)], expected: ["ok:null", "ok:null", "ok:null"] },
+
+  // Visitor stats: record_site_visit
+  { name: "visit: a page view is recorded", calls: [visit("1")], expected: ["ok:true"] },
+  {
+    name: "visit: a conversion needs only kind and code",
+    calls: [visit("1", { p_kind: "rsvp", p_path: null, p_referrer_host: null, p_source: null, p_utm_source: null, p_utm_medium: null, p_utm_campaign: null, p_device: null, p_country: null })],
+    expected: ["ok:true"],
+  },
+  { name: "visit: wrong gate", calls: [visit("2", { p_gate_secret: "wrong" })], expected: ["PT403 gate_rejected"] },
+  { name: "visit: unknown kind", calls: [visit("2", { p_kind: "click" })], expected: ["PT400 invalid_input kind"] },
+  { name: "visit: a raw IP is not a visitor code", calls: [visit("2", { p_visitor_code: "203.0.113.7" })], expected: ["PT400 invalid_input visitor_code"] },
+  { name: "visit: a view needs a path", calls: [visit("2", { p_path: null })], expected: ["PT400 invalid_input path"] },
+  { name: "visit: no query string in the path", calls: [visit("2", { p_path: "/visit?email=a@b.test" })], expected: ["PT400 invalid_input path"] },
+  { name: "visit: path over 300", calls: [visit("2", { p_path: `/${"p".repeat(300)}` })], expected: ["PT400 invalid_input path"] },
+  { name: "visit: referrer is a host only", calls: [visit("2", { p_referrer_host: "https://google.com/" })], expected: ["PT400 invalid_input referrer_host"] },
+  { name: "visit: unknown source", calls: [visit("2", { p_source: "twitter" })], expected: ["PT400 invalid_input source"] },
+  { name: "visit: utm over 100", calls: [visit("2", { p_utm_campaign: "c".repeat(101) })], expected: ["PT400 invalid_input utm"] },
+  { name: "visit: utm with a control character", calls: [visit("2", { p_utm_medium: "a\tb" })], expected: ["PT400 invalid_input utm"] },
+  { name: "visit: unknown device", calls: [visit("2", { p_device: "watch" })], expected: ["PT400 invalid_input device"] },
+  { name: "visit: country is two capital letters", calls: [visit("2", { p_country: "in" })], expected: ["PT400 invalid_input country"] },
+  {
+    name: "visit: the 121st page view in an hour is refused; conversions are not limited",
+    calls: [...Array.from({ length: 121 }, () => visit("3")), visit("3", { p_kind: "contact", p_path: null })],
+    expected: [...Array(120).fill("ok:true"), "PT429 rate_limited", "ok:true"],
+  },
 ];
 
 // The fake -----------------------------------------------------------------
@@ -729,6 +778,8 @@ async function runFake(backend: DoorsBackend, call: Call): Promise<Outcome> {
         return okJson(await backend.publicMeetingSlots(call.args.p_number));
       case "meeting_agenda":
         return okJson(await backend.publicMeetingAgenda(call.args.p_number));
+      case "record_site_visit":
+        return `ok:${await backend.recordSiteVisit(call.args as never)}`;
     }
   } catch (error) {
     if (error instanceof DoorError) return [error.code, error.reason, error.detail].filter(Boolean).join(" ");
@@ -840,7 +891,7 @@ function sqlFor(call: Call, tag: string): string {
       from public.${call.args.fn}(${arg}) with ordinality as g)`);
   } else {
     const args = Object.entries(call.args).map(([k, v]) => `${k} => ${lit(v, k)}`).join(", ");
-    const expr = call.door === "mark_alert_status" ? `public.${call.door}(${args})::text` : `case when public.${call.door}(${args}) is not null then 'uuid' end`;
+    const expr = call.door === "mark_alert_status" || call.door === "record_site_visit" ? `public.${call.door}(${args})::text` : `case when public.${call.door}(${args}) is not null then 'uuid' end`;
     body = report(expr);
   }
   return `do $$ declare v_id uuid; v_found boolean; st text; msg text; det text; begin

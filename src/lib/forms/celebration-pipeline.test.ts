@@ -251,3 +251,26 @@ describe("no trusted client IP (round 1, fix 2)", () => {
     expect(store.state.guestbook_entries).toHaveLength(0);
   });
 });
+
+describe("visit conversions (visitor stats AC6)", () => {
+  it("a saved RSVP logs one rsvp conversion; a failing log never fails the RSVP", async () => {
+    const kinds: string[] = [];
+    const a = setup();
+    expect((await runRsvp(rsvp, { ...a.deps, track: async (k) => void kinds.push(k) }, 100)).status).toBe("success");
+    expect(kinds).toEqual(["rsvp"]);
+    const b = setup();
+    const failed = await runRsvp(
+      rsvp,
+      {
+        ...b.deps,
+        track: async () => {
+          throw new Error("database down");
+        },
+      },
+      100,
+    );
+    expect(failed.status).toBe("success");
+    expect(b.store.state.rsvps).toHaveLength(1);
+    expect(b.logs.join()).toContain("conversion_failed");
+  });
+});
