@@ -71,7 +71,7 @@ begin
 end $$;
 
 -- Admin: full CRUD on every admin-managed table (all public tables
--- except audit_log and t360_sync_runs, which admins may only read).
+-- except audit_log, t360_sync_runs and site_visits, which admins may only read).
 do $$
 declare
   r record; t text; key_col text; new_key text; n bigint; c text;
@@ -99,7 +99,7 @@ declare
 begin
   for r in select c2.relname
              from pg_class c2 join pg_namespace s on s.oid = c2.relnamespace
-            where s.nspname = 'public' and c2.relkind in ('r', 'p') and c2.relname not in ('audit_log', 't360_sync_runs')
+            where s.nspname = 'public' and c2.relkind in ('r', 'p') and c2.relname not in ('audit_log', 't360_sync_runs', 'site_visits')
             order by 1 loop
     t := r.relname;
     perform tests.ok(ins ? t, format('DB2 admin test covers public.%s', t));
@@ -155,6 +155,17 @@ select tests.throws($$update public.t360_sync_runs set outcome = 'ok'$$, '42501'
 select tests.throws($$delete from public.t360_sync_runs$$, '42501', 'DB2 admin cannot delete from t360_sync_runs');
 rollback;
 
+-- site_visits: page views and conversion events, written only through
+-- record_site_visit. Admins read them; nobody writes them through the API.
+begin;
+select tests.as_user(tests.admin_id());
+select tests.ok(tests.cnt('select * from public.site_visits') > 0, 'DB2 admin can read site_visits');
+select tests.throws($$insert into public.site_visits (kind, visitor_code, path) values ('view', repeat('a', 32), '/')$$,
+                    '42501', 'DB2 admin cannot insert into site_visits');
+select tests.throws($$update public.site_visits set path = '/'$$, '42501', 'DB2 admin cannot update site_visits');
+select tests.throws($$delete from public.site_visits$$, '42501', 'DB2 admin cannot delete from site_visits');
+rollback;
+
 -- Functions in public: anon may execute only the allowlisted doors.
 do $$
 declare
@@ -164,14 +175,18 @@ declare
     'public_newsletters', 'public_faqs', 'public_guestbook', 'public_celebration',
     'submit_guest_registration', 'submit_rsvp', 'submit_guestbook_entry',
     'submit_contact_message', 'mark_alert_status', 'public_meeting_roles', 't360_apply_snapshot',
-    'public_meeting_slots', 'public_meeting_agenda'];
+    'public_meeting_slots', 'public_meeting_agenda', 'record_site_visit'];
   -- anon only: the T360 sync calls it with the anon key and its own secret.
   anon_only constant text[] := array['t360_apply_snapshot'];
   -- Callable by any logged-in user; each admin one checks is_admin() itself,
   -- each member one acts only on the caller's own people row.
   allow_admin constant text[] := array['is_admin', 'admin_add_by_email', 'admin_list_admins',
     'member_my_profile', 'member_update_profile',
-    'member_book_role', 'member_withdraw_role', 'member_update_role_details', 'member_my_roles'];
+    'member_book_role', 'member_withdraw_role', 'member_update_role_details', 'member_my_roles',
+    'admin_visitor_stats'];
+  -- Admin-only readers that run with the caller's rights, so RLS applies as well
+  -- as their own is_admin() check (never SECURITY DEFINER).
+  invoker_admin constant text[] := array['admin_visitor_stats'];
   allow_auth text[];
   got text[];
 begin
@@ -192,8 +207,13 @@ begin
 
   select coalesce(array_agg(p.proname::text), '{}') into got
     from pg_proc p join pg_namespace s on s.oid = p.pronamespace
-   where s.nspname = 'public' and p.proname = any (allow_anon || allow_admin) and not p.prosecdef;
+   where s.nspname = 'public' and p.proname = any (allow_anon || allow_admin) and p.proname <> all (invoker_admin)
+     and not p.prosecdef;
   perform tests.ok(got = '{}', 'DB2 every door is SECURITY DEFINER', array_to_string(got, ', '));
+  select coalesce(array_agg(p.proname::text), '{}') into got
+    from pg_proc p join pg_namespace s on s.oid = p.pronamespace
+   where s.nspname = 'public' and p.proname = any (invoker_admin) and p.prosecdef;
+  perform tests.ok(got = '{}', 'DB2 the admin-only readers run with the caller''s rights', array_to_string(got, ', '));
 
   select coalesce(array_agg(p.proname::text), '{}') into got
     from pg_proc p join pg_namespace s on s.oid = p.pronamespace
