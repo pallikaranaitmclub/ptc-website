@@ -4,7 +4,7 @@ import { requestIp } from "@/lib/forms/ip";
 import type { FormLogger } from "@/lib/forms/log";
 import type { FormsRuntime } from "@/lib/forms/pipeline";
 import { deviceFromWidth, isBot, isPrefetch, isTrackedPath, optedOut, sourceGroup } from "./classify";
-import { visitorCode } from "./visitor-code";
+import { ipCode, visitorCode } from "./visitor-code";
 
 /**
  * The server side of the visit counts. handleVisit runs for each beacon the
@@ -27,7 +27,7 @@ export type VisitDeps = {
 
 export type VisitOutcome =
   | "recorded"
-  | `skipped:${"not_configured" | "prefetch" | "opted_out" | "bot" | "body" | "path" | "no_ip" | "rate_limited" | "failed"}`;
+  | `skipped:${"not_configured" | "prefetch" | "cross_site" | "opted_out" | "bot" | "body" | "path" | "no_ip" | "rate_limited" | "failed"}`;
 
 /** The largest beacon body read; anything longer is not a page view. */
 export const MAX_VISIT_BODY = 2048;
@@ -70,6 +70,17 @@ function ownHosts(headers: HeaderReader, siteHostname: string | null): Set<strin
   return hosts;
 }
 
+/**
+ * The beacon is always sent by our own pages, so a browser that says the
+ * request came from anywhere else (Sec-Fetch-Site: cross-site, same-site or
+ * none) is another site or a typed URL, not a page view. Browsers that do
+ * not send the header are still counted.
+ */
+function isCrossSite(headers: HeaderReader): boolean {
+  const site = headers.get("sec-fetch-site");
+  return site !== null && site.trim().toLowerCase() !== "same-origin";
+}
+
 /** Vercel's country header, trusted only on Vercel, which sets it itself. */
 function country(headers: HeaderReader, env: Env): string | null {
   if (env.VERCEL !== "1") return null;
@@ -77,7 +88,7 @@ function country(headers: HeaderReader, env: Env): string | null {
   return /^[A-Z]{2}$/.test(c) ? c : null;
 }
 
-type Who = { ok: true; code: string; runtime: Extract<FormsRuntime<DoorsBackend>, { ok: true }> } | { ok: false; reason: "not_configured" | "opted_out" | "bot" | "no_ip" };
+type Who = { ok: true; code: string; ipCode: string; runtime: Extract<FormsRuntime<DoorsBackend>, { ok: true }> } | { ok: false; reason: "not_configured" | "opted_out" | "bot" | "no_ip" };
 
 /** The visitor's code for today, or why this request is not counted. */
 function who(headers: HeaderReader, deps: VisitDeps): Who {
@@ -88,7 +99,8 @@ function who(headers: HeaderReader, deps: VisitDeps): Who {
   if (isBot(ua)) return { ok: false, reason: "bot" };
   const ip = requestIp(headers, deps.env, runtime.config.backend);
   if (!ip.ok) return { ok: false, reason: "no_ip" };
-  return { ok: true, code: visitorCode(ip.ip, ua!, runtime.config.ipHashSalt, deps.now), runtime };
+  const salt = runtime.config.ipHashSalt;
+  return { ok: true, code: visitorCode(ip.ip, ua!, salt, deps.now), ipCode: ipCode(ip.ip, salt, deps.now), runtime };
 }
 
 async function record(runtime: Extract<FormsRuntime<DoorsBackend>, { ok: true }>, args: Omit<SiteVisitArgs, "p_gate_secret">, log: FormLogger): Promise<VisitOutcome> {
@@ -112,6 +124,7 @@ export async function handleVisit(headers: HeaderReader, bodyText: string, deps:
   try {
     if (!deps.runtime.ok) return "skipped:not_configured";
     if (isPrefetch(headers)) return "skipped:prefetch";
+    if (isCrossSite(headers)) return "skipped:cross_site";
     if (bodyText.length > MAX_VISIT_BODY) return "skipped:body";
     let body: Record<string, unknown>;
     try {
@@ -155,6 +168,7 @@ export async function handleVisit(headers: HeaderReader, bodyText: string, deps:
         p_utm_campaign: utmCampaign,
         p_device: deviceFromWidth(body.w),
         p_country: country(headers, deps.env),
+        p_ip_code: visitor.ipCode,
       },
       deps.log,
     );
@@ -192,6 +206,7 @@ export function conversionTracker(headers: HeaderReader, deps: VisitDeps): Conve
         p_utm_campaign: null,
         p_device: null,
         p_country: null,
+        p_ip_code: null,
       });
     };
   } catch {

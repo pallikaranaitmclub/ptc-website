@@ -25,7 +25,8 @@
  * public_meeting_agenda: a published website-booked meeting's agenda plan
  * and every slot with its details, names masked as in public_meeting_slots.
  * Visitor stats (20261218090000_visitor_stats.sql) add record_site_visit:
- * the gate, every value checked, and 120 page views an hour per visitor code.
+ * the gate, every value checked, 120 page views an hour per visitor code and
+ * 600 an hour per daily IP code.
  */
 import { spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
@@ -331,7 +332,7 @@ function wish(ipName: string, over: Record<string, Value> = {}): Call {
   };
 }
 
-/** A page view by this visitor code (a hex digit, repeated to 32). */
+/** A page view by this visitor code and IP code (a hex digit, repeated to 32). */
 function visit(digit: string, over: Record<string, Value> = {}): Call {
   return {
     door: "record_site_visit",
@@ -347,6 +348,7 @@ function visit(digit: string, over: Record<string, Value> = {}): Call {
       p_utm_campaign: "dec-poster",
       p_device: "phone",
       p_country: "IN",
+      p_ip_code: digit.repeat(32),
       ...over,
     },
   };
@@ -715,7 +717,7 @@ const CASES: Case[] = [
   { name: "visit: a page view is recorded", calls: [visit("1")], expected: ["ok:true"] },
   {
     name: "visit: a conversion needs only kind and code",
-    calls: [visit("1", { p_kind: "rsvp", p_path: null, p_referrer_host: null, p_source: null, p_utm_source: null, p_utm_medium: null, p_utm_campaign: null, p_device: null, p_country: null })],
+    calls: [visit("1", { p_kind: "rsvp", p_path: null, p_referrer_host: null, p_source: null, p_utm_source: null, p_utm_medium: null, p_utm_campaign: null, p_device: null, p_country: null, p_ip_code: null })],
     expected: ["ok:true"],
   },
   { name: "visit: wrong gate", calls: [visit("2", { p_gate_secret: "wrong" })], expected: ["PT403 gate_rejected"] },
@@ -730,6 +732,13 @@ const CASES: Case[] = [
   { name: "visit: utm with a control character", calls: [visit("2", { p_utm_medium: "a\tb" })], expected: ["PT400 invalid_input utm"] },
   { name: "visit: unknown device", calls: [visit("2", { p_device: "watch" })], expected: ["PT400 invalid_input device"] },
   { name: "visit: country is two capital letters", calls: [visit("2", { p_country: "in" })], expected: ["PT400 invalid_input country"] },
+  { name: "visit: a view needs an IP code", calls: [visit("2", { p_ip_code: null })], expected: ["PT400 invalid_input ip_code"] },
+  { name: "visit: a raw IP is not an IP code", calls: [visit("2", { p_ip_code: "203.0.113.7" })], expected: ["PT400 invalid_input ip_code"] },
+  {
+    name: "visit: the 601st page view in an hour from one IP code is refused, whatever the visitor code",
+    calls: Array.from({ length: 601 }, (_, i) => visit("4", { p_visitor_code: (0x4000 + i).toString(16).padStart(32, "0") })),
+    expected: [...Array(600).fill("ok:true"), "PT429 rate_limited"],
+  },
   {
     name: "visit: the 121st page view in an hour is refused; conversions are not limited",
     calls: [...Array.from({ length: 121 }, () => visit("3")), visit("3", { p_kind: "contact", p_path: null })],

@@ -17,8 +17,13 @@
 --     guarded by the forms' gate secret, so only the Next.js server calls
 --     it (src/app/api/visit/route.ts, and the form pipelines for
 --     conversions). Checks every value (PT400 invalid_input, detail = the
---     field) and allows 120 page views an hour per visitor code (PT429
---     rate_limited); conversions are not limited (the forms limit those).
+--     field) and allows 120 page views an hour per visitor code and 600 an
+--     hour per IP code (PT429 rate_limited); conversions are not limited
+--     (the forms limit those). The IP code is a second daily code, from
+--     the visitor's IP alone (src/lib/visits/visitor-code.ts), so one IP
+--     cannot get round the first limit by changing its user agent. It is
+--     kept only in private.form_rate_limits (form 'site_visit'), which the
+--     retention job clears after a day, never with the visits.
 --
 --   public.admin_visitor_stats(p_from date, p_to date): the sums for
 --     /admin/visitors, from one India date to another (both included, at
@@ -88,11 +93,18 @@ comment on column public.site_visits.visitor_code is
 comment on column public.site_visits.source is
   'whatsapp, google, linkedin, instagram, facebook, direct or other; null for a click inside the site.';
 
+-- Per-IP limit: the forms' rate-limit table, with one more form name. -------
+
+alter table private.form_rate_limits drop constraint if exists form_rate_limits_form_check;
+alter table private.form_rate_limits add constraint form_rate_limits_form_check
+  check (form in ('guest_registration', 'rsvp', 'guestbook', 'contact', 'site_visit'));
+
 -- Write door ----------------------------------------------------------------
 
 create or replace function public.record_site_visit(
   p_gate_secret text, p_kind text, p_visitor_code text, p_path text, p_referrer_host text,
-  p_source text, p_utm_source text, p_utm_medium text, p_utm_campaign text, p_device text, p_country text)
+  p_source text, p_utm_source text, p_utm_medium text, p_utm_campaign text, p_device text, p_country text,
+  p_ip_code text)
 returns boolean
 language plpgsql
 security definer
@@ -132,6 +144,9 @@ begin
   if p_country is not null and p_country !~ '^[A-Z]{2}$' then
     perform private.invalid('country', 'two capital letters');
   end if;
+  if (p_kind = 'view' and p_ip_code is null) or (p_ip_code is not null and p_ip_code !~ '^[0-9a-f]{32}$') then
+    perform private.invalid('ip_code', 'must be 32 hex characters; required for a page view');
+  end if;
 
   if p_kind = 'view' then
     perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('ptc.visit.' || p_visitor_code));
@@ -140,6 +155,13 @@ begin
            and v.occurred_at > pg_catalog.now() - interval '1 hour') >= 120 then
       raise exception 'rate_limited' using errcode = 'PT429';
     end if;
+    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('ptc.rate.site_visit.' || p_ip_code));
+    if (select pg_catalog.count(*) from private.form_rate_limits r
+         where r.form = 'site_visit' and r.ip_hash = p_ip_code
+           and r.created_at > pg_catalog.now() - interval '1 hour') >= 600 then
+      raise exception 'rate_limited' using errcode = 'PT429';
+    end if;
+    insert into private.form_rate_limits (form, ip_hash) values ('site_visit', p_ip_code);
   end if;
 
   insert into public.site_visits (kind, visitor_code, path, referrer_host, source, utm_source, utm_medium, utm_campaign, device, country)
@@ -147,8 +169,8 @@ begin
   return true;
 end;
 $$;
-revoke all on function public.record_site_visit(text, text, text, text, text, text, text, text, text, text, text) from public, anon, authenticated;
-grant execute on function public.record_site_visit(text, text, text, text, text, text, text, text, text, text, text) to anon, authenticated, service_role;
+revoke all on function public.record_site_visit(text, text, text, text, text, text, text, text, text, text, text, text) from public, anon, authenticated;
+grant execute on function public.record_site_visit(text, text, text, text, text, text, text, text, text, text, text, text) to anon, authenticated, service_role;
 
 -- Admin reader --------------------------------------------------------------
 
@@ -317,7 +339,7 @@ begin
     raise exception 'visitor_stats_assert: public.site_visits must not have an IP address or user agent column';
   end if;
   if not pg_catalog.has_function_privilege('anon',
-           'public.record_site_visit(text, text, text, text, text, text, text, text, text, text, text)', 'execute')
+           'public.record_site_visit(text, text, text, text, text, text, text, text, text, text, text, text)', 'execute')
      or pg_catalog.has_function_privilege('anon', 'public.admin_visitor_stats(date, date)', 'execute') then
     raise exception 'visitor_stats_assert: anon must execute record_site_visit and not admin_visitor_stats';
   end if;

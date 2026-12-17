@@ -295,6 +295,8 @@ export type SiteVisitArgs = {
   p_device: DeviceKind | null;
   /** Two capital letters. */
   p_country: string | null;
+  /** The daily IP code (32 hex, visitor-code.ts) for the per-IP limit; required for a view, null for a conversion. Never the IP. */
+  p_ip_code: string | null;
 };
 
 /** Every door the site calls: the form doors above plus the celebration and guestbook doors. */
@@ -324,7 +326,7 @@ export interface DoorsBackend extends FormsBackend {
   publicMeetingSlots(number: number): Promise<SlotDoorRow[]>;
   /** The agenda of a published meeting booked on the website; null for any other meeting. */
   publicMeetingAgenda(number: number): Promise<MeetingAgendaDoor | null>;
-  /** Records a page view or a conversion. Throws DoorError: PT400 invalid_input, PT429 rate_limited (views only). */
+  /** Records a page view or a conversion. Throws DoorError: PT400 invalid_input, PT429 rate_limited (views only: per visitor code and per IP code). */
   recordSiteVisit(args: SiteVisitArgs): Promise<boolean>;
 }
 

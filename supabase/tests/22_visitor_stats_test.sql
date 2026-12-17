@@ -33,12 +33,12 @@ select tests.ok(
   and not has_table_privilege('authenticated', 'public.site_visits', 'insert,update,delete,truncate'),
   'DB22 anon holds no table rights; authenticated holds select only (RLS lets admins through)');
 select tests.ok(
-  has_function_privilege('anon', 'public.record_site_visit(text,text,text,text,text,text,text,text,text,text,text)', 'execute')
+  has_function_privilege('anon', 'public.record_site_visit(text,text,text,text,text,text,text,text,text,text,text,text)', 'execute')
   and not has_function_privilege('anon', 'public.admin_visitor_stats(date,date)', 'execute')
   and has_function_privilege('authenticated', 'public.admin_visitor_stats(date,date)', 'execute'),
   'DB22 anon can execute record_site_visit but not admin_visitor_stats');
 select tests.ok(
-  (select prosecdef from pg_proc where oid = 'public.record_site_visit(text,text,text,text,text,text,text,text,text,text,text)'::regprocedure)
+  (select prosecdef from pg_proc where oid = 'public.record_site_visit(text,text,text,text,text,text,text,text,text,text,text,text)'::regprocedure)
   and not (select prosecdef from pg_proc where oid = 'public.admin_visitor_stats(date,date)'::regprocedure),
   'DB22 record_site_visit runs as definer; admin_visitor_stats runs with the caller''s rights (RLS applies)');
 
@@ -60,7 +60,7 @@ rollback;
 -- record_site_visit --------------------------------------------------------
 begin;
 select tests.as_anon();
-select tests.throws($$select public.record_site_visit('test-gate-secret-not-real', 'view', repeat('a', 32), '/', null, 'direct', null, null, null, 'phone', 'IN')$$,
+select tests.throws($$select public.record_site_visit('test-gate-secret-not-real', 'view', repeat('a', 32), '/', null, 'direct', null, null, null, 'phone', 'IN', repeat('a', 32))$$,
   'PT403', 'DB22 no configured gate hash: visit refused', 'gate_not_configured');
 rollback;
 
@@ -70,9 +70,10 @@ values ('form_gate', encode(sha256(convert_to('test-gate-secret-not-real', 'UTF8
 create or replace function tests.visit(p_kind text, p_code text, p_path text default '/',
   p_ref text default null, p_source text default 'direct', p_utm_source text default null,
   p_utm_medium text default null, p_utm_campaign text default null, p_device text default 'phone',
-  p_country text default 'IN', p_secret text default 'test-gate-secret-not-real')
+  p_country text default 'IN', p_secret text default 'test-gate-secret-not-real',
+  p_ip_code text default repeat('1', 32))
 returns boolean language sql as $$
-  select public.record_site_visit(p_secret, p_kind, p_code, p_path, p_ref, p_source, p_utm_source, p_utm_medium, p_utm_campaign, p_device, p_country)
+  select public.record_site_visit(p_secret, p_kind, p_code, p_path, p_ref, p_source, p_utm_source, p_utm_medium, p_utm_campaign, p_device, p_country, p_ip_code)
 $$;
 grant execute on function tests.visit to anon;
 
@@ -95,6 +96,8 @@ select tests.throws($$select tests.visit('view', repeat('a', 32), p_utm_campaign
 select tests.throws($$select tests.visit('view', repeat('a', 32), p_utm_source => E'wa\nme')$$, 'PT400', 'DB22 a utm value with a control character is refused', 'invalid_input');
 select tests.throws($$select tests.visit('view', repeat('a', 32), p_device => 'watch')$$, 'PT400', 'DB22 an unknown device is refused', 'invalid_input');
 select tests.throws($$select tests.visit('view', repeat('a', 32), p_country => 'India')$$, 'PT400', 'DB22 a country must be two capital letters', 'invalid_input');
+select tests.throws($$select tests.visit('view', repeat('a', 32), p_ip_code => null)$$, 'PT400', 'DB22 a page view needs an IP code', 'invalid_input');
+select tests.throws($$select tests.visit('view', repeat('a', 32), p_ip_code => '203.0.113.7')$$, 'PT400', 'DB22 a raw IP address is not an IP code', 'invalid_input');
 select tests.as_owner();
 select tests.ok((select count(*) from public.site_visits where visitor_code = repeat('a', 32)) = 2
   and (select occurred_at from public.site_visits where visitor_code = repeat('a', 32) and kind = 'view') = now(),
@@ -113,6 +116,27 @@ select tests.as_owner();
 update public.site_visits set occurred_at = now() - interval '61 minutes' where visitor_code = repeat('b', 32);
 select tests.as_anon();
 select tests.ok(tests.visit('view', repeat('b', 32)), 'DB22 views older than an hour no longer count toward the limit');
+rollback;
+
+-- Rate limit per IP: 600 page views an hour per daily IP code, whatever the
+-- visitor code (one IP rotating user agents gets a new visitor code each time).
+begin;
+select tests.as_anon();
+select count(*) from (select tests.visit('view', lpad(to_hex(g), 32, '0'), p_ip_code => repeat('7', 32))
+                        from generate_series(1, 600) g) x;
+select tests.throws($$select tests.visit('view', repeat('c', 32), p_ip_code => repeat('7', 32))$$, 'PT429',
+  'DB22 the 601st page view in an hour from one IP code is refused, even with a fresh visitor code', 'rate_limited');
+select tests.ok(tests.visit('view', repeat('c', 32), p_ip_code => repeat('8', 32)), 'DB22 the per-IP limit is per IP code');
+select tests.ok(tests.visit('contact', repeat('c', 32), null, null, null, null, null, null, null, null, p_ip_code => null),
+  'DB22 a conversion needs no IP code and is not limited');
+select tests.as_owner();
+select tests.ok((select count(*) from private.form_rate_limits where form = 'site_visit' and ip_hash = repeat('7', 32)) = 600
+  and not exists (select 1 from public.site_visits where visitor_code = repeat('7', 32)),
+  'DB22 the IP code is kept only in the forms'' rate-limit table (cleared after a day), never with the visits');
+update private.form_rate_limits set created_at = now() - interval '61 minutes' where ip_hash = repeat('7', 32);
+select tests.as_anon();
+select tests.ok(tests.visit('view', repeat('c', 32), p_ip_code => repeat('7', 32)),
+  'DB22 IP views older than an hour no longer count toward the limit');
 rollback;
 
 -- admin_visitor_stats ------------------------------------------------------

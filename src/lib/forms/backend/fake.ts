@@ -904,7 +904,7 @@ export class FakeFormsBackend implements DoorsBackend {
     return { number: m.number, title: m.title, theme: m.theme, starts_at: m.starts_at, ends_at: m.ends_at, plan: structuredClone(m.agenda_plan ?? null), slots };
   }
 
-  /** As record_site_visit: gate, every value checked, 120 page views an hour per visitor code. */
+  /** As record_site_visit: gate, every value checked, 120 page views an hour per visitor code, 600 per IP code. */
   async recordSiteVisit(a: SiteVisitArgs): Promise<boolean> {
     this.checkGate(a.p_gate_secret);
     if (!SITE_VISIT_KINDS.includes(a.p_kind)) invalid("kind");
@@ -917,12 +917,18 @@ export class FakeFormsBackend implements DoorsBackend {
     }
     if (a.p_device !== null && !DEVICES.includes(a.p_device)) invalid("device");
     if (a.p_country !== null && !/^[A-Z]{2}$/.test(a.p_country)) invalid("country");
+    if ((a.p_kind === "view" && a.p_ip_code === null) || (a.p_ip_code !== null && !/^[0-9a-f]{32}$/.test(a.p_ip_code))) invalid("ip_code");
     if (a.p_kind === "view") {
       const since = this.now().getTime() - 3600_000;
       const recent = this.store.state.site_visits.filter(
         (v) => v.visitor_code === a.p_visitor_code && v.kind === "view" && Date.parse(v.occurred_at) > since,
       ).length;
       if (recent >= 120) throw new DoorError("PT429", "rate_limited");
+      const fromIp = this.store.state.form_rate_limits.filter(
+        (r) => r.form === "site_visit" && r.ip_hash === a.p_ip_code && Date.parse(r.created_at) > since,
+      ).length;
+      if (fromIp >= 600) throw new DoorError("PT429", "rate_limited");
+      this.store.state.form_rate_limits.push({ form: "site_visit", ip_hash: a.p_ip_code!, created_at: this.now().toISOString() });
     }
     this.store.state.site_visits.push({
       occurred_at: this.now().toISOString(),

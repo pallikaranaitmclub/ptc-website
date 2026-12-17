@@ -5,7 +5,7 @@ import type { FormsConfig } from "@/lib/forms/config";
 import type { FormsRuntime } from "@/lib/forms/pipeline";
 import { deviceFromWidth, isBot, isPrefetch, isTrackedPath, optedOut, sourceGroup } from "./classify";
 import { conversionTracker, handleVisit, type VisitDeps } from "./record";
-import { visitorCode } from "./visitor-code";
+import { ipCode, visitorCode } from "./visitor-code";
 
 const GATE = "test-gate-secret-not-real";
 const SALT = "test-salt-not-real";
@@ -81,6 +81,17 @@ describe("visitor code (AC5)", () => {
 
   it("refuses an empty salt", () => {
     expect(() => visitorCode(IP, UA, "", NOW)).toThrow();
+  });
+
+  it("the IP code is 32 hex characters, the same whatever the browser, new each India day, never the IP", () => {
+    const a = ipCode(IP, SALT, NOW);
+    expect(a).toMatch(/^[0-9a-f]{32}$/);
+    expect(ipCode(IP, SALT, new Date("2026-12-02T18:29:00Z"))).toBe(a);
+    expect(ipCode(IP, SALT, new Date("2026-12-02T18:31:00Z"))).not.toBe(a);
+    expect(ipCode("203.0.113.8", SALT, NOW)).not.toBe(a);
+    expect(a).not.toBe(visitorCode(IP, UA, SALT, NOW));
+    expect(a).not.toContain("203");
+    expect(() => ipCode(IP, "", NOW)).toThrow();
   });
 });
 
@@ -244,6 +255,39 @@ describe("the visit handler", () => {
     for (let i = 0; i < 120; i++) await handleVisit(headers(), body(), s.deps());
     expect(await handleVisit(headers(), body(), s.deps())).toBe("skipped:rate_limited");
     expect(s.visits()).toHaveLength(120);
+  });
+
+  it("one IP rotating user agents stops at 600 views an hour (per-IP limit in the door)", async () => {
+    const s = setup();
+    for (let i = 0; i < 600; i++) {
+      expect(await handleVisit(headers({ "user-agent": `${UA} r${i % 7}-${Math.floor(i / 7)}` }), body(), s.deps())).toBe("recorded");
+    }
+    expect(await handleVisit(headers({ "user-agent": `${UA} fresh` }), body(), s.deps())).toBe("skipped:rate_limited");
+    expect(await handleVisit(headers({ "user-agent": `${UA} fresh`, "x-real-ip": "203.0.113.8" }), body(), s.deps())).toBe("recorded");
+    expect(s.visits()).toHaveLength(601);
+    // The IP itself is never stored: only its daily code, in the rate-limit table.
+    expect(JSON.stringify(s.store.state)).not.toContain(IP);
+  });
+
+  it("passes the daily IP code with a page view, and none with a conversion", async () => {
+    const calls: SiteVisitArgs[] = [];
+    const backend = { recordSiteVisit: async (a: SiteVisitArgs) => (calls.push(a), true) } as unknown as DoorsBackend;
+    const s = setup({ backend });
+    await handleVisit(headers(), body(), s.deps());
+    await conversionTracker(headers(), s.deps())!("contact");
+    expect(calls[0].p_ip_code).toBe(ipCode(IP, SALT, NOW));
+    expect(calls[1].p_ip_code).toBeNull();
+  });
+
+  it("a beacon from another site is ignored: Sec-Fetch-Site present and not same-origin (nothing stored)", async () => {
+    const s = setup();
+    expect(await handleVisit(headers({ "sec-fetch-site": "cross-site" }), body(), s.deps())).toBe("skipped:cross_site");
+    expect(await handleVisit(headers({ "sec-fetch-site": "same-site" }), body(), s.deps())).toBe("skipped:cross_site");
+    expect(await handleVisit(headers({ "sec-fetch-site": "none" }), body(), s.deps())).toBe("skipped:cross_site");
+    expect(s.visits()).toHaveLength(0);
+    expect(await handleVisit(headers({ "sec-fetch-site": "same-origin" }), body(), s.deps())).toBe("recorded");
+    expect(await handleVisit(headers({ "sec-fetch-site": null }), body(), s.deps())).toBe("recorded");
+    expect(s.visits()).toHaveLength(2);
   });
 
   it("a failing database never throws out of the handler", async () => {
