@@ -199,4 +199,29 @@ describe("the agenda page's 404 (meeting agenda, scenario 6)", () => {
     const { config } = await import("./proxy");
     expect(config.matcher).toContain("/meetings/:number/agenda");
   });
+
+  it("an agenda page comes down once its meeting has ended (ends_at, else starts_at)", async () => {
+    const past = { title: "Meeting #210", theme: null, plan: null, slots: [] };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (url.endsWith("/rpc/public_meetings")) return Response.json([{ number: 210 }, { number: 211 }, { number: 212 }]);
+        if (url.endsWith("/rpc/public_meeting_agenda")) {
+          const { p_number } = JSON.parse(String(init?.body)) as { p_number: number };
+          if (p_number === 210) return Response.json({ ...past, number: 210, starts_at: "2020-01-05T10:15:00+00:00", ends_at: "2020-01-05T12:30:00+00:00" });
+          if (p_number === 211) return Response.json({ ...past, number: 211, starts_at: "2020-01-12T10:15:00+00:00", ends_at: null });
+          return Response.json({ ...past, number: 212, starts_at: "2099-01-05T10:15:00+00:00", ends_at: "2099-01-05T12:30:00+00:00" });
+        }
+        return new Response("not found", { status: 404 });
+      }),
+    );
+    vi.resetModules(); // a fresh proxy, so the earlier tests' meeting lists and answers are not kept
+    const { proxy: freshProxy } = await import("./proxy");
+    const rewrite = async (path: string) => (await freshProxy(new NextRequest(`http://localhost:3000${path}`))).headers.get("x-middleware-rewrite") ?? "";
+    expect(await rewrite("/meetings/210/agenda")).toContain("/_not-found-meeting");
+    expect(await rewrite("/meetings/211/agenda")).toContain("/_not-found-meeting");
+    expect(await rewrite("/meetings/212/agenda")).toBe("");
+    expect(await rewrite("/meetings/210")).toBe("");
+  });
 });
