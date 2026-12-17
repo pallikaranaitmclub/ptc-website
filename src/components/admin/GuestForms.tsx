@@ -71,7 +71,7 @@ export function GuestSwitchForm({ on, action }: { on: boolean; action: Action })
         id="guest_emails_on"
         name="guest_emails_on"
         label="Send guest emails"
-        explanation={"Every day at 6:30 PM India time the website emails guests who gave an email: a welcome after they register and a reminder the day before their visit. After you mark them as Came, those who ticked \u201cEmail me about future meetings\u201d get a thank-you and, a week later, an invitation to come again. Every email has a stop link."}
+        explanation={"The website emails guests who gave an email: a welcome as soon as they register, and at 6:30 PM India time the day before their visit, a reminder. After you mark them as Came, those who ticked \u201cEmail me about future meetings\u201d get a thank-you and, from the Thursday after, an invitation to come again that Sunday. Every email has a stop link."}
         defaultChecked={on}
       />
       <button type="submit" disabled={pending} className={buttonClasses("primary", "w-full sm:w-auto")}>

@@ -49,7 +49,16 @@ export type PipelineDeps<B extends FormsBackend = FormsBackend> = {
    * Missing when this visitor is not counted. Its failures never fail the form.
    */
   track?: ((kind: "guest_registration" | "contact" | "rsvp") => Promise<void>) | null;
+  /**
+   * Sends a guest who gave an email the welcome at once
+   * (src/lib/guests/welcome.ts). Missing when guest emails are not set up.
+   * It never fails or holds up the form: see WELCOME_WAIT_MS.
+   */
+  welcome?: ((registrationId: string) => Promise<unknown>) | null;
 };
+
+/** The longest the guest waits for the welcome email; after that the form answers and the send goes on (or the daily run retries it). */
+export const WELCOME_WAIT_MS = 3_000;
 
 type Raw = Record<string, string | undefined>;
 
@@ -210,6 +219,7 @@ export async function runGuestRegistration(raw: Raw, deps: PipelineDeps, meeting
   }
   log("info", "saved", { form });
   await sendAlert(form, id, runtime, (addresses) => guestAlert(input, deps.now, addresses), log);
+  if (input.email) await sendWelcome(deps, id);
   await logConversion(deps, form, "guest_registration");
   return { status: "success", firstName: firstName(input.full_name ?? ""), visitDate: input.visit_date ?? "" };
 }
@@ -252,6 +262,25 @@ export async function runContactMessage(raw: Raw, deps: PipelineDeps): Promise<C
   await sendAlert(form, id, runtime, (addresses) => contactAlert(input, deps.now, addresses), log);
   await logConversion(deps, form, "contact");
   return { status: "success", firstName: firstName(input.full_name ?? "") };
+}
+
+/** The welcome at once. A failure or a slow send is logged by code and never reaches the guest. */
+async function sendWelcome(deps: PipelineDeps<FormsBackend>, id: string): Promise<void> {
+  if (!deps.welcome) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const slow = new Promise<"slow">((resolve) => {
+    timer = setTimeout(() => resolve("slow"), WELCOME_WAIT_MS);
+  });
+  try {
+    const sending = deps.welcome(id).catch((error: unknown) => {
+      deps.log("warn", "welcome_failed", { form: "guest_registration", code: isDoorError(error) ? error.code : error instanceof Error ? error.name : "unknown" });
+    });
+    if ((await Promise.race([sending, slow])) === "slow") deps.log("warn", "welcome_slow", { form: "guest_registration" });
+  } catch (error) {
+    deps.log("warn", "welcome_failed", { form: "guest_registration", code: error instanceof Error ? error.name : "unknown" });
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Logs the conversion for the visitor stats. A failure is logged and never reaches the visitor. */

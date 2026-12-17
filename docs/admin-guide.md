@@ -34,8 +34,8 @@ A short guide to the club website's admin pages. Screenshots will be added later
 Every member sees **Invite a guest** in **My profile**: their own link for the next published meeting, its QR code to show on their phone, and **Copy for WhatsApp** with a ready message. A guest who registers through it shows "Invited by" that member here. A link with a wrong code still works; it just does not say who invited.
 
 ## Guest emails
-Once a day at 6:30 PM India time (the same run as the weekly emails) the website can email guests who gave an email:
-- **Welcome**: at the next run after they register, before their visit.
+The website can email guests who gave an email. The welcome goes as soon as they register; the others go once a day at 6:30 PM India time (the same run as the weekly emails):
+- **Welcome**: at once, when they register. If it could not go, the 6:30 PM run sends it, before their visit.
 - **Reminder**: the day before their visit, with the map link. Not sent when they registered that same day (the welcome is enough).
 - **Thank you**, with a **Join the club** link: the day after you mark them **Came**, only if they ticked "Email me about future meetings".
 - **Come again this Sunday**: Thursday to Saturday after the Sunday they came, inviting them to the very next Sunday meeting (with its date). Only if they ticked the box and are still at **Came** (not Came again or Joined). If the thank-you goes the same evening, the nudge waits until the next evening.

@@ -2,7 +2,7 @@
 
 Spec "Guest invites and follow-up". Two parts: invite links and QR codes (no setup), and the guest emails, which run
 inside the daily weekly-emails job (`/api/cron/weekly`, 6:30 PM India time) with the same sender, key and secret
-(`ops/weekly-emails.md`).
+(`ops/weekly-emails.md`). The welcome also goes at once from the guest form; the daily run is its fallback.
 
 ## Invite links and QR codes
 
@@ -21,11 +21,19 @@ inside the daily weekly-emails job (`/api/cron/weekly`, 6:30 PM India time) with
 
 | Message | When | To |
 | --- | --- | --- |
-| Welcome | the next run after the registration, while the visit is still ahead | every guest with an email |
-| Reminder (with the map link) | the run the day before the visit (or the day itself, before the start); not when the welcome goes in the same run | every guest with an email |
+| Welcome | at once, when the guest form saves; if that fails, the next run, while the visit is still ahead | every guest with an email |
+| Reminder (with the map link) | the run the day before the visit (or the day itself, before the start); not the evening a welcome goes or went (at once from the form that India day) | every guest with an email |
 | Thank you, with "Join the club" (a WhatsApp message to the club contact) | 1 to 6 days after the **Came** date | guests at Came or Came again who ticked "Email me about future meetings" |
 | Come again this Sunday (names the next Sunday's date) | 4 to 6 days after the **Came** date (Thursday to Saturday after a Sunday visit); not the evening a thank-you goes or went, the next one instead | guests still at Came (not Came again or Joined) who ticked the box |
 
+- **The welcome at once** (`src/lib/guests/welcome.ts`): after the guest form saves a registration with an email and
+  sends the VPM alert, the server reads the guest switch and claims, sends and marks the welcome through the same doors
+  as the daily run (`guest_job_state`, `guest_job_claim`, `guest_job_mark`, with `CRON_SECRET` from the server's
+  environment, never sent to the browser). No new door. It needs the same settings as the daily run
+  (`CRON_SECRET`, `RESEND_API_KEY`, `WEEKLY_FROM_EMAIL`, `NEXT_PUBLIC_SITE_URL`) and the switch on; otherwise
+  nothing is claimed or sent. The guest waits at most 3 seconds for it (`WELCOME_WAIT_MS`); a slower send carries on
+  after the answer (Next.js `after()`). A failed send is marked failed (code only in the logs, event `guest_welcome`
+  or `welcome_failed`/`welcome_slow`) and the 6:30 PM run sends it, as before.
 - Each email goes at most once per registration (`guest_email_log`, unique per registration and message). A failed send,
   or one left `sending` for more than 15 minutes, is tried again by later runs while its window lasts; a sent one never.
 - The job reads registrations whose visit (or Came date) is at most 10 days ago, with an email and not stopped.

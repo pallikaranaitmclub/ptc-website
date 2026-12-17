@@ -6,7 +6,7 @@ import { MESSAGES } from "./fields";
 import { hashIp } from "./ip";
 import type { FormLogger } from "./log";
 import type { MailTransport } from "./mail";
-import { runContactMessage, runGuestRegistration, type FormsRuntime, type PipelineDeps } from "./pipeline";
+import { runContactMessage, runGuestRegistration, WELCOME_WAIT_MS, type FormsRuntime, type PipelineDeps } from "./pipeline";
 import { buildFormsRuntime, checkFormsAtStartup } from "./runtime";
 
 const NOW = new Date("2026-12-02T05:30:00.000Z"); // Wednesday, 11:00 AM India time
@@ -95,7 +95,7 @@ describe("guest registration pipeline", () => {
     expect(logs.join("\n")).not.toMatch(/Kavya|90000|203\.0\.113|example\.com/);
   });
 
-  it("guest invites, scenarios 1 and 7: the link's invite code and the opt-in reach the door; a forged code is ignored; the guest gets no email at once", async () => {
+  it("guest invites, scenarios 1 and 7: the link's invite code and the opt-in reach the door; a forged code is ignored; with no welcome sender set up only the VPM alerts go", async () => {
     const { store, deps } = setup();
     store.state.invite_codes.push({ person_id: "p-asha", code: "0123456789abcdef" });
     const ok = await runGuestRegistration({ ...guest, by: "0123456789abcdef", email_opt_in: "on" }, deps, START);
@@ -104,7 +104,7 @@ describe("guest registration pipeline", () => {
     const forged = await runGuestRegistration({ ...guest, phone: "+91 90000 00002", by: "fedcba9876543210" }, deps, START);
     expect(forged.status).toBe("success");
     expect(store.state.guest_registrations[1]).toMatchObject({ invited_by: null, email_opt_in_at: null });
-    // only the alerts to the VPM: the welcome goes with the next daily run
+    // no welcome sender (guest emails not set up): only the alerts to the VPM
     expect(store.state.outbox.map((m) => m.to)).toEqual(["vpm-alerts@example.com", "vpm-alerts@example.com"]);
   });
 
@@ -122,6 +122,55 @@ describe("guest registration pipeline", () => {
     expect((await runGuestRegistration({ ...guest, phone: "+91 90000 00003", by: "0123456789abcdef" }, deps, START)).status).toBe("success");
     expect(submit.mock.calls[2][0]).toMatchObject({ p_invite_code: "0123456789abcdef" });
     expect(Object.keys(submit.mock.calls[2][0])).not.toContain("p_email_opt_in");
+  });
+
+  describe("the welcome at once (guest invites, scenario 1)", () => {
+    it("a guest with an email: after the save and the VPM alert, the welcome sender gets the new registration's id", async () => {
+      const { store, deps } = setup();
+      const order: string[] = [];
+      const welcome = vi.fn(async (id: string) => {
+        order.push(`welcome:${id}`, `outbox:${store.state.outbox.length}`);
+      });
+      const result = await runGuestRegistration(guest, { ...deps, welcome }, START);
+      expect(result.status).toBe("success");
+      const id = store.state.guest_registrations[0].id;
+      expect(welcome).toHaveBeenCalledTimes(1);
+      expect(order).toEqual([`welcome:${id}`, "outbox:1"]);
+    });
+
+    it("no email, a form error or the honeypot: no welcome", async () => {
+      const { deps } = setup();
+      const welcome = vi.fn(async () => {});
+      expect((await runGuestRegistration({ ...guest, email: "" }, { ...deps, welcome }, START)).status).toBe("success");
+      expect((await runGuestRegistration({ ...guest, full_name: "" }, { ...deps, welcome }, START)).status).toBe("error");
+      expect((await runGuestRegistration({ ...guest, company: "bot" }, { ...deps, welcome }, START)).status).toBe("success");
+      expect(welcome).not.toHaveBeenCalled();
+    });
+
+    it("a failing welcome never fails the registration, and is logged without personal values", async () => {
+      const { store, deps, logs } = setup();
+      const welcome = vi.fn(async () => {
+        throw new Error("Kavya kavya@example.com");
+      });
+      expect(await runGuestRegistration(guest, { ...deps, welcome }, START)).toMatchObject({ status: "success", firstName: "Kavya" });
+      expect(store.state.guest_registrations).toHaveLength(1);
+      expect(logs.join("\n")).toContain("welcome_failed");
+      expect(logs.join("\n")).not.toMatch(/Kavya|example\.com|90000/);
+    });
+
+    it("a slow welcome never holds the guest longer than WELCOME_WAIT_MS", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        const { deps, logs } = setup();
+        const welcome = vi.fn(() => new Promise<void>(() => {}));
+        const pending = runGuestRegistration(guest, { ...deps, welcome }, START);
+        await vi.advanceTimersByTimeAsync(WELCOME_WAIT_MS);
+        expect(await pending).toMatchObject({ status: "success" });
+        expect(logs.join("\n")).toContain("welcome_slow");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   it("F3 shows field errors and saves nothing", async () => {

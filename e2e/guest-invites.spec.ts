@@ -21,11 +21,11 @@ async function phone(page: Page) {
   await pinBrowserClock(page, T_BEFORE);
 }
 
-async function register(page: Page, name: string, optIn: boolean) {
+async function register(page: Page, name: string, optIn: boolean, email = "invite.guest@example.com") {
   const form = page.getByRole("form", { name: "Guest registration" });
   await form.getByLabel("Full name").fill(name);
   await form.getByLabel(/Mobile number/).fill("+91 90000 00001");
-  await form.getByRole("textbox", { name: /^Email/ }).fill("invite.guest@example.com");
+  await form.getByRole("textbox", { name: /^Email/ }).fill(email);
   await form.getByLabel(/How did you hear about us/).selectOption("Google");
   if (optIn) await form.getByRole("checkbox", { name: /Email me about future meetings/ }).check();
   await form.getByRole("checkbox", { name: /I agree that the club may contact me/ }).check();
@@ -126,6 +126,34 @@ test.describe("on the admin server", () => {
     await expectNotice(page, "The guest emails are on");
     expect(store().site_settings.find((r) => r.key === "guest.emails_on")).toMatchObject({ value: true, is_public: false });
     expect(store().audit_log.some((a) => a.table_name === "site_settings" && a.row_id === "guest.emails_on")).toBe(true);
+    await page.getByRole("checkbox", { name: "Send guest emails" }).uncheck();
+    await submit(page, page.getByRole("button", { name: "Save guest emails" }));
+    await expectNotice(page, "The guest emails are off.");
+  });
+
+  test("scenario 1: with Send guest emails on, a guest who gives an email gets the welcome at once, with a stop link; never twice", async ({ page, browser }) => {
+    await signIn(page, FAKE_ADMIN);
+    await page.goto("/admin/settings");
+    await page.getByRole("checkbox", { name: "Send guest emails" }).check();
+    await submit(page, page.getByRole("button", { name: "Save guest emails" }));
+    await expectNotice(page, "The guest emails are on");
+
+    const email = `${uniqueName("welcome").toLowerCase().replace(/[^a-z0-9]/g, "")}@example.com`;
+    const visitor = await browser.newPage({ baseURL: ADMIN_URL });
+    await phone(visitor);
+    await useUniqueIp(visitor);
+    await visitor.goto("/visit");
+    await register(visitor, uniqueName("Welcome"), false, email);
+    await visitor.close();
+
+    // the welcome is in the outbox when the thank-you shows (or moments after, when slow)
+    await expect.poll(() => store().outbox.filter((m) => m.to === email).map((m) => m.subject)).toEqual([expect.stringMatching(/^See you /)]);
+    const welcome = store().outbox.find((m) => m.to === email);
+    expect(welcome?.from).toBe("Club Weekly Test <weekly@example.com>");
+    expect(welcome?.text).toMatch(/\/emails\/guest-stop\/[0-9a-f]{64}/);
+    const id = store().guest_registrations.find((g) => g.email === email)?.id;
+    expect(store().guest_email_log.filter((l) => l.registration_id === id)).toMatchObject([{ message: "welcome", status: "sent" }]);
+
     await page.getByRole("checkbox", { name: "Send guest emails" }).uncheck();
     await submit(page, page.getByRole("button", { name: "Save guest emails" }));
     await expectNotice(page, "The guest emails are off.");

@@ -5,13 +5,14 @@ import { selectBackendKind, type Env } from "@/lib/forms/config";
 import { formLog } from "@/lib/forms/log";
 import { directionsUrl, fullAddress } from "@/lib/links";
 import { serverNow } from "@/lib/test-clock";
-import type { WeeklyConfig } from "@/lib/weekly/config";
+import { readWeeklyConfig, type WeeklyConfig } from "@/lib/weekly/config";
 import { weeklyFakeStore, weeklyMail } from "@/lib/weekly/runtime";
 import { FakeGuestStore } from "./fake-store";
 import { runGuestJob } from "./job";
 import type { GuestContext } from "./messages";
 import { SupabaseGuestStore } from "./supabase-store";
 import type { GuestJobStore, GuestRun } from "./store";
+import { sendWelcomeNow, type WelcomeOutcome } from "./welcome";
 
 /**
  * Builds one run of the guest email job from the environment: the same
@@ -48,6 +49,27 @@ function guestStore(env: Env, config: WeeklyConfig): GuestJobStore | null {
   return SupabaseGuestStore.connect(url, anonKey, config.cronSecret);
 }
 
+/** The sender: WEEKLY_FROM_EMAIL. With the fake backend (its outbox needs no Resend key) also without RESEND_API_KEY. */
+function guestFrom(env: Env, config: WeeklyConfig): string | null {
+  if (config.mail) return config.mail.from;
+  return selectBackendKind(env) === "fake" ? env.WEEKLY_FROM_EMAIL?.trim() || null : null;
+}
+
+/**
+ * The welcome at once for the guest form (src/lib/forms/action-deps.ts):
+ * the same doors, secret, sender and switch as the daily run, on the server
+ * only. CRON_SECRET never leaves the server.
+ */
+export function guestWelcomeSender(env: Env = process.env): (registrationId: string) => Promise<WelcomeOutcome> {
+  return (registrationId) => {
+    const config = readWeeklyConfig(env);
+    return sendWelcomeNow(
+      { now: serverNow(env), store: guestStore(env, config), mail: weeklyMail(config), from: guestFrom(env, config), siteUrl: config.siteUrl, club: guestClub, log: formLog },
+      registrationId,
+    );
+  };
+}
+
 /** budgetMs: what is left of the route's time budget after the weekly emails. */
 export async function runGuestFromEnv(config: WeeklyConfig, budgetMs: number, env: Env = process.env): Promise<GuestRun> {
   const store = guestStore(env, config);
@@ -59,7 +81,7 @@ export async function runGuestFromEnv(config: WeeklyConfig, budgetMs: number, en
     now: serverNow(env),
     store,
     mail: weeklyMail(config),
-    from: config.mail?.from ?? null,
+    from: guestFrom(env, config),
     siteUrl: config.siteUrl,
     club: await guestClub(),
     log: formLog,
