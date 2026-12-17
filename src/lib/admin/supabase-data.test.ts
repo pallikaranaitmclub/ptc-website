@@ -353,3 +353,56 @@ describe("visitor stats (admin_visitor_stats)", () => {
     expect(empty.calls).toEqual([]);
   });
 });
+
+describe("weekly emails status through the admin's session", () => {
+  type Call = { table: string; op: string; args: unknown[] };
+  function stubDb(rowsFor: (table: string) => unknown) {
+    const calls: Call[] = [];
+    const db = {
+      from: (table: string) => {
+        const q: Record<string, unknown> = {};
+        for (const op of ["select", "eq", "order", "limit"]) {
+          q[op] = (...args: unknown[]) => {
+            calls.push({ table, op, args });
+            return q;
+          };
+        }
+        q.then = (resolve: (r: unknown) => unknown) => resolve({ data: rowsFor(table), error: null });
+        return q;
+      },
+    };
+    return { calls, data: new SupabaseAdminData(db as unknown as SupabaseClient, "00000000-0000-4000-8000-00000000a001") };
+  }
+  const M = "33333333-0000-4000-8000-000000000001";
+  const P = "11111111-0000-4000-8000-000000000001";
+
+  it("reads the newest run, counts the meeting's log by message, and lists the people with the emails off", async () => {
+    const { calls, data } = stubDb((t) =>
+      t === "weekly_email_runs"
+        ? [{ ran_at: "2026-12-02T13:00:00+00:00", outcome: "ok", meeting_number: 105, message: "roles_open", sent: 2, failed: 0, error_codes: [] }]
+        : t === "weekly_email_log"
+          ? [
+              { message: "roles_open", status: "sent" },
+              { message: "roles_open", status: "failed" },
+              { message: "roles_open", status: "sending" },
+            ]
+          : [{ id: P }],
+    );
+    expect(await data.weeklyStatus(M)).toEqual({
+      lastRun: { ranAt: "2026-12-02T13:00:00.000Z", outcome: "ok", meetingNumber: 105, message: "roles_open", sent: 2, failed: 0, codes: [] },
+      counts: [{ message: "roles_open", sent: 1, failed: 1 }],
+      emailsOff: [P],
+    });
+    expect(calls.filter((c) => c.op === "eq")).toEqual([
+      { table: "weekly_email_log", op: "eq", args: ["meeting_id", M] },
+      { table: "people", op: "eq", args: ["weekly_emails", false] },
+    ]);
+    expect(calls.find((c) => c.table === "weekly_email_runs" && c.op === "order")?.args).toEqual(["ran_at", { ascending: false }]);
+  });
+
+  it("with no meeting the log is not read; no runs is a null last run", async () => {
+    const { calls, data } = stubDb(() => []);
+    expect(await data.weeklyStatus(null)).toEqual({ lastRun: null, counts: [], emailsOff: [] });
+    expect(calls.some((c) => c.table === "weekly_email_log")).toBe(false);
+  });
+});

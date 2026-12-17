@@ -48,3 +48,15 @@ export class WeeklyStoreError extends Error {
 
 /** Short codes only: lower-case letters, digits and underscores, up to 40. */
 export const isCode = (v: unknown): v is string => typeof v === "string" && /^[a-z0-9_]{1,40}$/.test(v);
+
+/** Send-log rows counted by message, in message order; "sending" rows count nowhere. */
+export function countLog(rows: readonly { message: WeeklyMessage; status: string }[]): { message: WeeklyMessage; sent: number; failed: number }[] {
+  const order: WeeklyMessage[] = ["roles_open", "still_open", "details", "final_agenda"];
+  return order
+    .filter((m) => rows.some((r) => r.message === m))
+    .map((m) => ({
+      message: m,
+      sent: rows.filter((r) => r.message === m && r.status === "sent").length,
+      failed: rows.filter((r) => r.message === m && r.status === "failed").length,
+    }));
+}

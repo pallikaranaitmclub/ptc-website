@@ -48,7 +48,10 @@ import {
   type SlotHolder,
   type VisitorStats,
   type Wish,
+  type WeeklyStatus,
 } from "./types";
+import { countLog, type WeeklyRunOutcome } from "@/lib/weekly/store";
+import type { WeeklyMessage } from "@/lib/weekly/planner";
 
 /**
  * Admin reads and writes as plain table access through PostgREST, with the
@@ -785,6 +788,23 @@ export class SupabaseAdminData implements AdminData {
       lastOkAt: okRow ? iso(okRow.ran_at) : null,
       lastRun: lastRow ? { ranAt: iso(lastRow.ran_at), outcome: lastRow.outcome, errorCode: lastRow.error_code } : null,
       wrongSecretLastHour: wrong.count ?? 0,
+    };
+  }
+
+  async weeklyStatus(meetingId: string | null): Promise<WeeklyStatus> {
+    const [runs, log, off] = await Promise.all([
+      this.db.from("weekly_email_runs").select("ran_at, outcome, meeting_number, message, sent, failed, error_codes").order("ran_at", { ascending: false }).limit(1),
+      meetingId ? this.db.from("weekly_email_log").select("message, status").eq("meeting_id", meetingId) : Promise.resolve({ data: [], error: null }),
+      this.db.from("people").select("id").eq("weekly_emails", false),
+    ]);
+    type RunRow = { ran_at: string; outcome: WeeklyRunOutcome; meeting_number: number | null; message: WeeklyMessage | null; sent: number; failed: number; error_codes: string[] | null };
+    const last = (check(runs) as RunRow[])[0];
+    return {
+      lastRun: last
+        ? { ranAt: iso(last.ran_at), outcome: last.outcome, meetingNumber: last.meeting_number, message: last.message, sent: last.sent, failed: last.failed, codes: last.error_codes ?? [] }
+        : null,
+      counts: countLog(check(log) as { message: WeeklyMessage; status: string }[]),
+      emailsOff: (check(off) as { id: string }[]).map((r) => r.id),
     };
   }
 

@@ -13,6 +13,8 @@ export type MeetingKind = "regular" | "milestone" | "contest";
 export type MeetingStatus = "draft" | "published";
 export type PersonKind = "member" | "alumni" | "guest_of_honour";
 import type { PhotoKind } from "@/lib/forms/backend/types";
+import type { WeeklyMessage } from "@/lib/weekly/planner";
+import type { WeeklyRun } from "@/lib/weekly/store";
 export type { PhotoKind } from "@/lib/forms/backend/types";
 
 export type GuestRegistration = {
@@ -161,6 +163,16 @@ export type T360SyncSummary = {
   lastRun: { ranAt: string; outcome: "ok" | "refused"; errorCode: string | null } | null;
   /** Wrong-secret calls (outcome unauthorized) logged in the last hour; the log keeps at most 30 an hour. */
   wrongSecretLastHour: number;
+};
+
+/** The weekly emails as an admin sees them: counts and codes only, never names or emails. */
+export type WeeklyStatus = {
+  /** The newest row of public.weekly_email_runs, or null when the job has never run. */
+  lastRun: (WeeklyRun & { ranAt: string }) | null;
+  /** The meeting's public.weekly_email_log by message ("sending" rows counted nowhere). */
+  counts: { message: WeeklyMessage; sent: number; failed: number }[];
+  /** People who turned the emails off (people.weekly_emails false). */
+  emailsOff: string[];
 };
 
 export type Setting = { key: string; value: unknown; isPublic: boolean };
@@ -362,6 +374,9 @@ export interface AdminData {
 
   listSettings(): Promise<Setting[]>;
   saveSettings(rows: Setting[]): Promise<void>;
+
+  /** The weekly emails' newest run, this meeting's send counts (none for null) and who turned them off. */
+  weeklyStatus(meetingId: string | null): Promise<WeeklyStatus>;
 
   /** Newest first. */
   listAwards(): Promise<AdminAward[]>;

@@ -51,7 +51,9 @@ import {
   type T360SyncSummary,
   type VisitorStats,
   type Wish,
+  type WeeklyStatus,
 } from "./types";
+import { countLog } from "@/lib/weekly/store";
 
 /** RoleDetails key to its meeting_role_slots column. */
 const SLOT_DETAIL_COLUMN = {
@@ -502,6 +504,19 @@ export class FakeAdminData implements AdminData {
       lastOkAt: ok ? new Date(ok.ran_at).toISOString() : null,
       lastRun: last && last.outcome !== "unauthorized" ? { ranAt: new Date(last.ran_at).toISOString(), outcome: last.outcome, errorCode: last.error_code } : null,
       wrongSecretLastHour: runs.filter((r) => r.outcome === "unauthorized" && Date.parse(r.ran_at) > hourAgo).length,
+    };
+  }
+
+  async weeklyStatus(meetingId: string | null): Promise<WeeklyStatus> {
+    const runs = [...this.rows(this.s.weekly_email_runs ?? [])].sort((a, b) => Date.parse(b.ran_at) - Date.parse(a.ran_at));
+    const last = runs[0];
+    const log = meetingId ? this.rows(this.s.weekly_email_log ?? []).filter((r) => r.meeting_id === meetingId) : [];
+    return {
+      lastRun: last
+        ? { ranAt: new Date(last.ran_at).toISOString(), outcome: last.outcome, meetingNumber: last.meeting_number, message: last.message, sent: last.sent, failed: last.failed, codes: [...last.error_codes] }
+        : null,
+      counts: countLog(log),
+      emailsOff: this.rows(this.s.people).filter((p) => p.weekly_emails === false).map((p) => p.id),
     };
   }
 

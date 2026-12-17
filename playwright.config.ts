@@ -69,7 +69,7 @@ export default defineConfig({
       url: `http://localhost:${ADMIN_PORT}`,
       timeout: 60_000,
       reuseExistingServer: !process.env.CI,
-      env: { ...env, PTC_ADMIN_AUTH: "fake", PTC_TEST_NOW: T_BEFORE, PTC_FAKE_STORE_FILE: store(ADMIN_PORT), PTC_FAKE_SEED_FILE: adminSeed },
+      env: { ...env, PTC_ADMIN_AUTH: "fake", WEEKLY_FROM_EMAIL: "Club Weekly Test <weekly@example.com>", PTC_TEST_NOW: T_BEFORE, PTC_FAKE_STORE_FILE: store(ADMIN_PORT), PTC_FAKE_SEED_FILE: adminSeed },
     },
   ],
 });

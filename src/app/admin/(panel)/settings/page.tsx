@@ -4,6 +4,8 @@ import { PageHeading } from "@/components/admin/ui";
 import { siteSettings } from "@/content/seed";
 import { SETTING_KEYS } from "@/lib/content/settings";
 import { saveSettings } from "../../_actions/settings";
+import { saveWeeklySwitch } from "../../_actions/weekly";
+import { WeeklySwitchForm } from "@/components/admin/WeeklyForms";
 import { adminPageData } from "../../_lib";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -35,6 +37,9 @@ export default async function SettingsPage() {
         intro="The details every page of the website shows: when and where we meet, who guests can contact, and the President's message. Changes show on the website as soon as you save."
       />
       <SettingsForm settings={settings} action={saveSettings} />
+      <div id="weekly">
+        <WeeklySwitchForm on={rows.find((r) => r.key === "weekly.emails_on")?.value === true} action={saveWeeklySwitch} />
+      </div>
     </div>
   );
 }

@@ -6,6 +6,12 @@ import { formatInIndia } from "@/lib/datetime";
 import { nextMeeting } from "@/lib/admin/dashboard";
 import { rangeDates } from "@/lib/admin/visitors";
 import { serverNow } from "@/lib/test-clock";
+import { WeeklyPanel } from "@/components/admin/WeeklyPanel";
+import { loadWeeklyPanel } from "@/lib/weekly/admin-panel";
+import { readWeeklyConfig } from "@/lib/weekly/config";
+import { weeklyVenue } from "@/lib/weekly/runtime";
+import { siteUrl } from "@/lib/site";
+import { sendWeeklyTest } from "../_actions/weekly";
 import { adminPageData } from "../_lib";
 
 export const metadata: Metadata = { title: "Dashboard" };
@@ -24,6 +30,10 @@ export default async function DashboardPage() {
     // unique visitors in the last 7 days; a failure here never breaks the dashboard
     data.visitorStats(week.from, week.to).then((s) => s.uniques).catch(() => null),
   ]);
+  // the weekly emails panel; a failure here never breaks the dashboard
+  const weekly = await weeklyVenue()
+    .then((venue) => loadWeeklyPanel(data, { now: clock, venue, siteUrl: readWeeklyConfig(process.env).siteUrl ?? siteUrl() }))
+    .catch(() => null);
   const now = clock.getTime();
   // only a late T360 sync needs attention here; the Meetings screen always shows the last update (AC11)
   const syncNotice = sync ? syncStatusNotice(clock, sync) : null;
@@ -105,6 +115,8 @@ export default async function DashboardPage() {
           )}
         </section>
       </div>
+
+      {weekly && <WeeklyPanel panel={weekly} testAction={sendWeeklyTest} />}
     </div>
   );
 }
