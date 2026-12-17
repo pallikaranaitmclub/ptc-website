@@ -1,7 +1,8 @@
 import { formLog } from "@/lib/forms/log";
 import { getFormsRuntime } from "@/lib/forms/runtime";
 import { serverNow } from "@/lib/test-clock";
-import { handleVisit, MAX_VISIT_BODY } from "@/lib/visits/record";
+import { MAX_VISIT_BODY_BYTES, readBodyCapped } from "@/lib/visits/body";
+import { handleVisit } from "@/lib/visits/record";
 
 /**
  * The visit beacon (src/components/site/VisitBeacon.tsx). Always answers 204
@@ -10,7 +11,9 @@ import { handleVisit, MAX_VISIT_BODY } from "@/lib/visits/record";
  */
 export async function POST(request: Request): Promise<Response> {
   try {
-    const text = await readCapped(request, MAX_VISIT_BODY + 1);
+    // Read with a byte counter and dropped past the cap; Content-Length is not trusted.
+    const text = await readBodyCapped(request.body, MAX_VISIT_BODY_BYTES);
+    if (text === null) return noContent();
     let runtime: ReturnType<typeof getFormsRuntime>;
     try {
       runtime = getFormsRuntime();
@@ -21,13 +24,9 @@ export async function POST(request: Request): Promise<Response> {
   } catch {
     formLog("error", "visit_failed", { step: "route" });
   }
-  return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
+  return noContent();
 }
 
-/** At most `max` characters of the body, so a huge body is never read whole. */
-async function readCapped(request: Request, max: number): Promise<string> {
-  const declared = Number(request.headers.get("content-length") ?? "0");
-  if (declared > max * 4) return "";
-  const text = await request.text();
-  return text.length > max ? text.slice(0, max) : text;
+function noContent(): Response {
+  return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
 }
