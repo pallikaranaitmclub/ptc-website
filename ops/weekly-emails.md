@@ -1,8 +1,9 @@
 # Weekly emails (announcement cycle)
 
 The daily job that emails members about the next meeting booked on the website (spec "Weekly announcement cycle").
-Vercel calls `/api/cron/weekly` once a day at 6:30 PM India time. The job picks the next published meeting with
-"Book on website" that starts within 7 days, and sends the message whose day it is:
+Vercel calls `/api/cron/weekly` once a day at 6:30 PM India time. The job takes every published meeting with
+"Book on website" that starts within 7 days (a special meeting midweek does not hide Sunday's), and for each sends the
+message whose day it is:
 
 | Days before (India dates) | Message | To |
 | --- | --- | --- |
@@ -12,8 +13,20 @@ Vercel calls `/api/cron/weekly` once a day at 6:30 PM India time. The job picks 
 | 1 (or the day itself, before the start) | Final agenda | every member with an email |
 
 Only `kind` = member, with an email and **Meeting reminder emails** on. Never alumni, guests of honour or guests.
-Each email goes at most once per person (the send log is unique per meeting, message and person). A failed send is
-tried again by the next run. Every email ends with the member's own stop link.
+Each email goes at most once per person (the send log is unique per meeting, message and person). Every email ends with
+the member's own stop link.
+
+**Retries.** A failed send, or a row left `sending` for more than 15 minutes by a run that was stopped, is tried again
+by each later run while the message still matters, and only if the person would still get it today:
+
+| Message | Retried until |
+| --- | --- |
+| Roles open, Still open | the details day (2 days before) |
+| Add your speech details | the meeting starts (not once the details are in) |
+| Final agenda | the meeting starts |
+
+The daily run is at 6:30 PM, so for an afternoon meeting a final agenda that failed the day before is not retried (the
+meeting-day run comes after the start). A sent email is never sent again.
 
 Nothing is sent until an admin turns on **Send weekly emails** in Settings. With it off, each run records `off`.
 
@@ -66,10 +79,11 @@ two runs (the SQL replaces the old hash).
 | --- | --- |
 | `ok` | Today's message went to everyone due |
 | `nothing_due` | No website meeting in the next 7 days, no message today, everyone already has it, or Still open with every main role booked |
-| `some_failed` | Some sends failed; their rows are `failed` and the next run tries them again |
+| `some_failed` | Some sends failed; their rows are `failed` and later runs try them again (see Retries) |
+| `partial` | The run stopped starting new sends after 40 seconds (code `out_of_time`); the people it did not reach were not claimed and the next run sends theirs |
 | `off` | **Send weekly emails** is off |
 | `not_configured` | `RESEND_API_KEY`, `WEEKLY_FROM_EMAIL` or the site address is missing |
-| `failed` | The job could not read or claim (codes `state_failed`, `claim_failed`); nothing was sent |
+| `failed` | The job could not read or claim (codes `state_failed`, `claim_failed`); nothing was sent. A claim that fails after some sends ends the run as `some_failed` with `claim_failed` |
 
 ## Error codes
 
@@ -80,6 +94,7 @@ two runs (the SQL replaces the old hash).
 | `resend_429` | Too many requests: the job sends about 2 a second; the failed ones go again the next day |
 | `resend_5xx` | Resend had a problem; the next run tries again |
 | `timeout`, `network` | Resend did not answer in time; the next run tries again |
+| `out_of_time` | The run reached its 40-second budget; the rest go at the next run |
 | `state_failed`, `claim_failed` | The database refused or could not be reached. In the Vercel logs, `bad_secret` means the hash in `private.app_secrets` is not the sha256 of `CRON_SECRET`; `weekly_job_not_configured` means the hash was never stored |
 
 A wrong or missing `Authorization` header gets 401 with no run row; with no `CRON_SECRET` set, the route answers 503 to
@@ -87,10 +102,17 @@ every call.
 
 ## Good to know
 
-- Each run sends one email at a time, about 2 a second (Resend's limit), so 50 members take about 30 seconds. The route
-  may run for 60 seconds.
-- A row left `sending` by a crash in the middle of a send is never sent again, so nobody gets a copy. That person
-  misses that one message.
+- Each run claims and sends one email at a time, about 1 to 2 a second (Resend allows 2), and stops starting new sends
+  after 40 seconds, so it always records its run within the route's 60 seconds (`maxDuration` 60: the longest a Hobby
+  function may run without fluid compute; raise it and the budget in `src/lib/weekly/job.ts` only once the plan and the
+  fluid compute setting are confirmed). A club of about 40 members fits in one run; with more, the first day of each
+  window sends the first part and the second day the rest (Still open and the final agenda have a second day; Add your
+  speech details does not, so a very large club may miss some of those).
+- A row left `sending` (the run was stopped in the middle of a send) is treated as failed after 15 minutes and tried
+  again, so in the rare case that the email did leave before the stop, that person may get it twice.
+- **This week** on the Dashboard shows per message how many were sent, failed (including rows left `sending` over 15
+  minutes) and are being sent now.
+- **Send test to me** is limited to 5 per admin in 10 minutes (`admin_weekly_test_slot`).
 - The final agenda email has full names (it goes to members only). A guest an admin typed in always shows as "Guest".
 - The stop link changes nothing when it is opened (mail scanners open links); only its button turns the emails off.
 - Logs and `weekly_email_runs` hold counts and codes only, never names or emails. The send log keeps rows for 3 months

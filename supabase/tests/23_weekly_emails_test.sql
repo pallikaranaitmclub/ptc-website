@@ -155,7 +155,20 @@ select tests.ok((tests.wk_state() ->> 'enabled')::boolean, 'DB24 the switch read
 select tests.ok(tests.wk_ids(tests.wk_state() -> 'people', 'id') = concat_ws(',', tests.wp(1), tests.wp(2)),
                 'DB24 a member who stopped the emails is left out');
 select tests.as_owner();
-update public.meetings set starts_at = now() + interval '8 days', ends_at = null where id = tests.wm(201);
+update public.meetings set starts_at = now() + interval '5 days' where id = tests.wm(203);
+select tests.as_anon();
+do $$
+declare s jsonb := tests.wk_state();
+begin
+  perform tests.ok((select string_agg(x ->> 'number', ',' order by ord) from jsonb_array_elements(s -> 'meetings') with ordinality a(x, ord)) = '201,203',
+                   'DB24 the state lists every published website meeting within 7 days, earliest first (a special meeting does not hide the next)',
+                   s ->> 'meetings');
+  perform tests.ok(jsonb_array_length(s -> 'slots') = 5
+               and (select x ->> 'meeting_id' from jsonb_array_elements(s -> 'slots') x where x ->> 'id' = tests.ws(5)::text) = tests.wm(203)::text,
+                   'DB24 each slot names its meeting');
+end $$;
+select tests.as_owner();
+update public.meetings set starts_at = now() + interval '8 days', ends_at = null where id in (tests.wm(201), tests.wm(203));
 select tests.as_anon();
 select tests.ok(jsonb_array_length(tests.wk_state() -> 'meetings') = 0, 'DB24 no website meeting within 7 days: no meeting');
 rollback;
@@ -204,9 +217,11 @@ begin
   perform tests.ok(got = '{}', 'DB24 a member who stopped the emails is never claimed');
 
   perform tests.ok((tests.wk_state() -> 'log') @> jsonb_build_array(
-                      jsonb_build_object('message', 'roles_open', 'person_id', tests.wp(1), 'status', 'sent'),
-                      jsonb_build_object('message', 'roles_open', 'person_id', tests.wp(2), 'status', 'sending')),
-                   'DB24 the state lists the send log of the meeting');
+                      jsonb_build_object('meeting_id', tests.wm(201), 'message', 'roles_open', 'person_id', tests.wp(1), 'status', 'sent'),
+                      jsonb_build_object('meeting_id', tests.wm(201), 'message', 'roles_open', 'person_id', tests.wp(2), 'status', 'sending')),
+                   'DB24 the state lists the send log of the meeting, with the meeting');
+  perform tests.ok((select bool_and(x ? 'updated_at') from jsonb_array_elements(tests.wk_state() -> 'log') x),
+                   'DB24 each log row says when it last changed (a stale sending row is retried)');
 end $$;
 select tests.throws($$select public.weekly_job_claim(tests.wk_secret(), tests.wm(201), 'spam', array[tests.wp(1)])$$,
                     'PT400', 'DB24 an unknown message kind is refused', 'invalid_input');
@@ -223,6 +238,23 @@ select tests.ok(not exists (select 1 from public.audit_log where table_name in (
                 'DB24 the logs are not audited (system logs, like t360_sync_runs)');
 rollback;
 
+-- A row left 'sending' by a stopped run: claimable again after 15 minutes, never sooner.
+begin;
+insert into public.weekly_email_log (meeting_id, message, person_id, status, updated_at) values
+  (tests.wm(201), 'details', tests.wp(1), 'sending', now() - interval '16 minutes'),
+  (tests.wm(201), 'details', tests.wp(2), 'sending', now() - interval '10 minutes');
+select tests.as_anon();
+do $$
+declare got uuid[]; r record;
+begin
+  got := public.weekly_job_claim(tests.wk_secret(), tests.wm(201), 'details', array[tests.wp(1), tests.wp(2)]);
+  perform tests.ok(got = array[tests.wp(1)], 'DB24 a row left sending for over 15 minutes is claimed again; a newer one is not', got::text);
+  perform tests.as_owner();
+  select * into r from public.weekly_email_log where person_id = tests.wp(1) and meeting_id = tests.wm(201) and message = 'details';
+  perform tests.ok(r.status = 'sending' and r.attempts = 2 and r.updated_at = now(), 'DB24 the reclaim counts the attempt and restarts the clock');
+end $$;
+rollback;
+
 -- ---------------------------------------------------------------------
 -- Run records: counts and codes only.
 -- ---------------------------------------------------------------------
@@ -230,8 +262,10 @@ begin;
 select tests.as_anon();
 select public.weekly_job_record_run(tests.wk_secret(), 'some_failed', 201, 'roles_open', 2, 1, array['resend_500']);
 select public.weekly_job_record_run(tests.wk_secret(), 'off', null, null, 0, 0, '{}');
+select public.weekly_job_record_run(tests.wk_secret(), 'partial', 201, 'roles_open', 40, 0, array['out_of_time']);
 select tests.as_owner();
-select tests.ok((select count(*) from public.weekly_email_runs where outcome in ('some_failed', 'off')) = 2, 'DB24 runs are recorded');
+select tests.ok((select count(*) from public.weekly_email_runs where outcome in ('some_failed', 'off', 'partial')) = 3,
+                'DB24 runs are recorded (partial: the run stopped at its time budget)');
 select tests.ok((select error_codes = array['resend_500'] and sent = 2 and failed = 1 and meeting_number = 201
                    from public.weekly_email_runs where outcome = 'some_failed'), 'DB24 a run keeps its counts and codes');
 select tests.as_anon();
@@ -306,6 +340,36 @@ begin
   perform tests.as_owner();
 end $$;
 rollback;
+
+-- ---------------------------------------------------------------------
+-- Test sends: at most 5 per admin in 10 minutes.
+-- ---------------------------------------------------------------------
+begin;
+select tests.as_user(tests.admin_id());
+do $$
+declare i int; ok boolean;
+begin
+  for i in 1..5 loop
+    ok := public.admin_weekly_test_slot();
+    perform tests.ok(ok, 'DB24 an admin may send test ' || i || ' of 5');
+  end loop;
+  perform tests.ok(not public.admin_weekly_test_slot(), 'DB24 the sixth test send in 10 minutes is refused');
+  perform tests.as_owner();
+  update private.form_rate_limits set created_at = now() - interval '11 minutes' where form = 'weekly_test';
+  perform tests.as_user(tests.admin_id());
+  perform tests.ok(public.admin_weekly_test_slot(), 'DB24 after 10 minutes the admin may send again');
+  perform tests.as_owner();
+  perform tests.ok((select bool_and(ip_hash = tests.admin_id()::text) from private.form_rate_limits where form = 'weekly_test'),
+                   'DB24 the limit is kept per admin (their user id), nothing else');
+end $$;
+select tests.as_user(tests.user_id());
+select tests.throws('select public.admin_weekly_test_slot()', '42501', 'DB24 a non-admin cannot use the test-send limit');
+rollback;
+do $$
+begin
+  perform tests.ok(not has_function_privilege('anon', 'public.admin_weekly_test_slot()', 'execute'),
+                   'DB24 anon cannot call the test-send limit');
+end $$;
 
 -- ---------------------------------------------------------------------
 -- Who may call what.

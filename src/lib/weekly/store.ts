@@ -4,12 +4,12 @@
  * (the anon key and the job's secret) and fake-store.ts (tests and local
  * runs only).
  */
-import type { WeeklyLogRow, WeeklyMeeting, WeeklyMessage, WeeklyPerson, WeeklySlot } from "./planner";
+import { isRetryable, type WeeklyLogRow, type WeeklyMeeting, type WeeklyMessage, type WeeklyPerson, type WeeklySlot } from "./planner";
 
 export type WeeklyState = {
   /** The master switch (site_settings weekly.emails_on). */
   enabled: boolean;
-  /** The next published website meeting starting within 7 days, or none. */
+  /** Every published website meeting starting within 7 days (none, one or more). */
   meetings: WeeklyMeeting[];
   slots: WeeklySlot[];
   /** Members with an email and the emails on, with their stop-link token. */
@@ -17,7 +17,8 @@ export type WeeklyState = {
   log: WeeklyLogRow[];
 };
 
-export type WeeklyRunOutcome = "ok" | "nothing_due" | "some_failed" | "off" | "not_configured" | "failed";
+/** partial: the run stopped starting new sends at its time budget; the rest go at the next run. */
+export type WeeklyRunOutcome = "ok" | "nothing_due" | "some_failed" | "partial" | "off" | "not_configured" | "failed";
 
 /** One run as weekly_email_runs keeps it: counts and codes only. */
 export type WeeklyRun = {
@@ -31,7 +32,7 @@ export type WeeklyRun = {
 
 export interface WeeklyJobStore {
   state(): Promise<WeeklyState>;
-  /** The people claimed now (new, or failed before); never one already sent or being sent. */
+  /** The people claimed now (new, failed before, or left "sending" for over 15 minutes); never one sent or being sent. */
   claim(meetingId: string, message: WeeklyMessage, personIds: string[]): Promise<string[]>;
   /** A claimed row becomes sent, or failed with a short code. */
   mark(meetingId: string, message: WeeklyMessage, personId: string, ok: boolean, code: string | null): Promise<void>;
@@ -49,14 +50,26 @@ export class WeeklyStoreError extends Error {
 /** Short codes only: lower-case letters, digits and underscores, up to 40. */
 export const isCode = (v: unknown): v is string => typeof v === "string" && /^[a-z0-9_]{1,40}$/.test(v);
 
-/** Send-log rows counted by message, in message order; "sending" rows count nowhere. */
-export function countLog(rows: readonly { message: WeeklyMessage; status: string }[]): { message: WeeklyMessage; sent: number; failed: number }[] {
+/**
+ * Send-log rows counted by message, in message order. A row left "sending"
+ * for more than 15 minutes (a stopped run) counts as failed: the next run
+ * retries it. A fresh "sending" row is a send in progress.
+ */
+export function countLog(
+  rows: readonly { message: WeeklyMessage; status: string; updatedAt?: string }[],
+  now: Date,
+): { message: WeeklyMessage; sent: number; failed: number; sending: number }[] {
   const order: WeeklyMessage[] = ["roles_open", "still_open", "details", "final_agenda"];
+  const failed = (r: (typeof rows)[number]) => (r.status === "failed" || r.status === "sending") && isRetryable({ status: r.status, updatedAt: r.updatedAt }, now);
   return order
     .filter((m) => rows.some((r) => r.message === m))
-    .map((m) => ({
-      message: m,
-      sent: rows.filter((r) => r.message === m && r.status === "sent").length,
-      failed: rows.filter((r) => r.message === m && r.status === "failed").length,
-    }));
+    .map((m) => {
+      const mine = rows.filter((r) => r.message === m);
+      return {
+        message: m,
+        sent: mine.filter((r) => r.status === "sent").length,
+        failed: mine.filter(failed).length,
+        sending: mine.filter((r) => r.status === "sending" && !failed(r)).length,
+      };
+    });
 }

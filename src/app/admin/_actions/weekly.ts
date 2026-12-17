@@ -31,6 +31,7 @@ const isMessage = (v: unknown): v is WeeklyMessage => typeof v === "string" && (
  * "Send test to me": the chosen message for the next website meeting, sent
  * only to the signed-in admin's own email (never an address from the form),
  * marked [Test], with no stop link. Nothing is written to the send log.
+ * At most 5 per admin in 10 minutes (admin_weekly_test_slot).
  */
 export async function sendWeeklyTest(_prev: AdminActionState, fd: FormData): Promise<AdminActionState> {
   const gate = await adminGate();
@@ -43,6 +44,11 @@ export async function sendWeeklyTest(_prev: AdminActionState, fd: FormData): Pro
   const from = process.env.WEEKLY_FROM_EMAIL?.trim();
   const transport = weeklyMail(config);
   if (!from || !config.siteUrl || !transport) return failed("The weekly emails are not set up yet (see ops/weekly-emails.md).");
+  try {
+    if (!(await gate.data.weeklyTestSlot())) return failed("You have sent 5 test emails in the last 10 minutes. Please wait a few minutes and try again.");
+  } catch (e) {
+    return failed(adminErrorMessage(e));
+  }
   try {
     const panel = await loadWeeklyPanel(gate.data, { now: serverNow(), venue: await weeklyVenue(), siteUrl: config.siteUrl });
     if (!panel.meeting) return failed("There is no upcoming meeting booked on the website to preview.");

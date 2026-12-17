@@ -315,7 +315,7 @@ export type FakeWeeklyLogRow = {
 export type FakeWeeklyRunRow = {
   id: number;
   ran_at: string;
-  outcome: "ok" | "nothing_due" | "some_failed" | "off" | "not_configured" | "failed";
+  outcome: "ok" | "nothing_due" | "some_failed" | "partial" | "off" | "not_configured" | "failed";
   meeting_number: number | null;
   message: FakeWeeklyLogRow["message"] | null;
   sent: number;

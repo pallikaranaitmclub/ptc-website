@@ -135,6 +135,15 @@ describe("the final agenda", () => {
     expect(email.text).not.toContain("Your role");
   });
 
+  it("says tomorrow or today by the India date it is sent on", () => {
+    const sat = { ...CTX, now: new Date("2027-01-02T13:00:00Z") }; // Saturday 6:30 PM, the day before
+    const sun = { ...CTX, now: new Date("2027-01-03T03:00:00Z") }; // Sunday 8:30 AM, a catch-up on the day
+    expect(weeklyEmail("final_agenda", sat, NOROLE).text).toContain("See you tomorrow at Meeting #106.");
+    expect(weeklyEmail("final_agenda", sun, NOROLE).text).toContain("See you today at Meeting #106.");
+    expect(weeklyEmail("final_agenda", sun, NOROLE).text).not.toContain("tomorrow");
+    expect(weeklyEmail("final_agenda", CTX, NOROLE).text).toContain("See you tomorrow at Meeting #106."); // previews read as the day before
+  });
+
   it("gives each role holder their own line with the time", () => {
     expect(personalLines(CTX, "asha")).toEqual(["Your role: Timer, 4:35 PM to 4:40 PM"]);
     expect(personalLines(CTX, "ravi")).toEqual(["Your role: Prepared Speaker 1, 4:40 PM to 5:10 PM"]);

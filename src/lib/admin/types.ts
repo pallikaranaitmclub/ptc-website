@@ -169,8 +169,8 @@ export type T360SyncSummary = {
 export type WeeklyStatus = {
   /** The newest row of public.weekly_email_runs, or null when the job has never run. */
   lastRun: (WeeklyRun & { ranAt: string }) | null;
-  /** The meeting's public.weekly_email_log by message ("sending" rows counted nowhere). */
-  counts: { message: WeeklyMessage; sent: number; failed: number }[];
+  /** The meeting's public.weekly_email_log by message. failed includes rows left "sending" over 15 minutes (a stopped run); sending: in progress. */
+  counts: { message: WeeklyMessage; sent: number; failed: number; sending: number }[];
   /** People who turned the emails off (people.weekly_emails false). */
   emailsOff: string[];
 };
@@ -376,7 +376,10 @@ export interface AdminData {
   saveSettings(rows: Setting[]): Promise<void>;
 
   /** The weekly emails' newest run, this meeting's send counts (none for null) and who turned them off. */
-  weeklyStatus(meetingId: string | null): Promise<WeeklyStatus>;
+  /** now: for telling a send in progress from one a stopped run left behind. */
+  weeklyStatus(meetingId: string | null, now: Date): Promise<WeeklyStatus>;
+  /** A test send may go: true (and counted) when the admin sent fewer than 5 in 10 minutes (admin_weekly_test_slot). */
+  weeklyTestSlot(): Promise<boolean>;
 
   /** Newest first. */
   listAwards(): Promise<AdminAward[]>;

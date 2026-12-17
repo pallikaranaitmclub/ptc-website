@@ -1,10 +1,12 @@
 /**
  * The weekly announcement cycle (spec "Weekly announcement cycle",
- * migration 20261219090000_weekly_emails.sql): which meeting, which message
- * today, and who gets it. Pure functions; "now" is passed in.
+ * migration 20261219090000_weekly_emails.sql): which meetings, which
+ * messages today, and who gets them. Pure functions; "now" is passed in.
  *
- * Only the next published meeting booked on the website that starts within
- * 7 days. Days count in India dates before the meeting's India date:
+ * Every published meeting booked on the website that starts within 7 days
+ * (a special meeting midweek and Sunday's meeting are both planned; a
+ * member may get two emails on one day). Days count in India dates before
+ * the meeting's India date:
  *   6 (and 5): Roles open, to every member with an email;
  *   4 (and 3): Still open, to members with no role in the meeting, and not
  *              at all when no main role is open;
@@ -13,8 +15,12 @@
  *              without a theme, Grammarian without a word of the day);
  *   1 (and the day itself, until the start): the final agenda, to every
  *              member with an email.
- * The second day of each window catches a run that was missed or failed;
- * the send log makes sure nobody gets a message twice.
+ * The second day of each window catches a run that was missed. A send that
+ * failed (or a row left "sending" for more than 15 minutes by a run that was
+ * stopped) is retried by later runs while its message still matters: Roles
+ * open and Still open until the details day, the details and the final
+ * agenda until the meeting starts, and only to people the message would
+ * still go to. The send log makes sure nobody gets a sent message twice.
  */
 import { classifyRole } from "@/lib/roles/roles";
 import { slotKind, type RoleDetails } from "@/lib/roles/site-booking";
@@ -59,7 +65,8 @@ export type WeeklyPerson = {
   token: string | null;
 };
 
-export type WeeklyLogRow = { meetingId: string; message: WeeklyMessage; personId: string; status: "sending" | "sent" | "failed" };
+/** updatedAt: ISO UTC, when the row was claimed or marked. */
+export type WeeklyLogRow = { meetingId: string; message: WeeklyMessage; personId: string; status: "sending" | "sent" | "failed"; updatedAt?: string };
 
 export type WeeklyInput = {
   now: Date;
@@ -71,13 +78,18 @@ export type WeeklyInput = {
 
 export type DueEmail = { message: WeeklyMessage; personId: string };
 
-export type WeeklyPlan = {
-  meeting: WeeklyMeeting | null;
-  message: WeeklyMessage | null;
+/** One message of one meeting in a run: today's window message (retry false), or a retry of an earlier one. */
+export type WeeklyPlanItem = {
+  meeting: WeeklyMeeting;
+  message: WeeklyMessage;
+  retry: boolean;
   due: DueEmail[];
   /** Why today's message goes to nobody on purpose. */
   skipped?: "no_open_main_role";
 };
+
+/** Meetings earliest first; for each, today's window message (when there is one), then retries of earlier messages that have someone due. */
+export type WeeklyPlan = { items: WeeklyPlanItem[] };
 
 const DAY_MS = 86_400_000;
 const WEEK_MS = 7 * DAY_MS;
@@ -90,15 +102,25 @@ export const MESSAGE_DAYS: Record<WeeklyMessage, { first: number; last: number }
   final_agenda: { first: 1, last: 0 },
 };
 
-/** The next published website meeting that has not started and starts within 7 days, or null. */
-export function weeklyMeeting(now: Date, meetings: readonly WeeklyMeeting[]): WeeklyMeeting | null {
+/** The last day before the meeting a failed send of each message is still retried (always only before the start). */
+export const RETRY_UNTIL: Record<WeeklyMessage, number> = { roles_open: 2, still_open: 2, details: 0, final_agenda: 0 };
+
+/** A row left "sending" this long was stopped half way (the route may run 60 seconds): it counts as failed. */
+export const STALE_SENDING_MS = 15 * 60 * 1000;
+
+/** Failed, or "sending" for longer than STALE_SENDING_MS (no updatedAt: not stale). */
+export function isRetryable(row: Pick<WeeklyLogRow, "status" | "updatedAt">, now: Date): boolean {
+  if (row.status === "failed") return true;
+  return row.status === "sending" && row.updatedAt !== undefined && now.getTime() - Date.parse(row.updatedAt) > STALE_SENDING_MS;
+}
+
+/** Every published website meeting that has not started and starts within 7 days, earliest first. */
+export function weeklyMeetings(now: Date, meetings: readonly WeeklyMeeting[]): WeeklyMeeting[] {
   const t = now.getTime();
-  return (
-    meetings
-      .filter((m) => m.status === "published" && m.roleBooking === "site")
-      .filter((m) => Date.parse(m.startsAt) > t && Date.parse(m.startsAt) - t <= WEEK_MS)
-      .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt) || a.number - b.number)[0] ?? null
-  );
+  return meetings
+    .filter((m) => m.status === "published" && m.roleBooking === "site")
+    .filter((m) => Date.parse(m.startsAt) > t && Date.parse(m.startsAt) - t <= WEEK_MS)
+    .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt) || a.number - b.number);
 }
 
 /** Whole India days from now's date to the meeting's date. */
@@ -153,19 +175,44 @@ export function recipients(message: WeeklyMessage, slots: readonly WeeklySlot[],
   }
 }
 
-/** Today's emails: the window's message to each recipient with no sent or sending row in the log. */
-export function planWeekly(input: WeeklyInput): WeeklyPlan {
-  const meeting = weeklyMeeting(input.now, input.meetings);
-  if (!meeting) return { meeting: null, message: null, due: [] };
-  const message = windowMessage(input.now, meeting);
-  if (!message) return { meeting, message: null, due: [] };
+/** One meeting's items: today's window message to each recipient not already sent (or being sent), then retries of earlier messages. */
+function planMeeting(input: WeeklyInput, meeting: WeeklyMeeting): WeeklyPlanItem[] {
+  const now = input.now;
   const slots = input.slots.filter((s) => s.meetingId === meeting.id);
-  if (message === "still_open" && openMainSlots(slots).length === 0) return { meeting, message, due: [], skipped: "no_open_main_role" };
-  const done = new Set(
-    input.log.filter((l) => l.meetingId === meeting.id && l.message === message && l.status !== "failed").map((l) => l.personId),
-  );
-  const due = recipients(message, slots, input.people)
-    .filter((p) => !done.has(p.id))
-    .map((p) => ({ message, personId: p.id }));
-  return { meeting, message, due };
+  const log = input.log.filter((l) => l.meetingId === meeting.id);
+  const rowOf = (message: WeeklyMessage, personId: string) => log.find((l) => l.message === message && l.personId === personId);
+  const d = daysBefore(now, meeting.startsAt);
+  const items: WeeklyPlanItem[] = [];
+
+  const message = windowMessage(now, meeting);
+  if (message) {
+    if (message === "still_open" && openMainSlots(slots).length === 0) {
+      items.push({ meeting, message, retry: false, due: [], skipped: "no_open_main_role" });
+    } else {
+      const due = recipients(message, slots, input.people)
+        .filter((p) => {
+          const row = rowOf(message, p.id);
+          return !row || isRetryable(row, now);
+        })
+        .map((p) => ({ message, personId: p.id }));
+      items.push({ meeting, message, retry: false, due });
+    }
+  }
+
+  for (const earlier of WEEKLY_MESSAGES) {
+    if (MESSAGE_DAYS[earlier].last <= d || d < RETRY_UNTIL[earlier]) continue; // its window is not over, or it no longer matters
+    const due = recipients(earlier, slots, input.people)
+      .filter((p) => {
+        const row = rowOf(earlier, p.id);
+        return row !== undefined && isRetryable(row, now);
+      })
+      .map((p) => ({ message: earlier, personId: p.id }));
+    if (due.length > 0) items.push({ meeting, message: earlier, retry: true, due });
+  }
+  return items;
+}
+
+/** Today's emails, for every website meeting in the next 7 days. */
+export function planWeekly(input: WeeklyInput): WeeklyPlan {
+  return { items: weeklyMeetings(input.now, input.meetings).flatMap((m) => planMeeting(input, m)) };
 }

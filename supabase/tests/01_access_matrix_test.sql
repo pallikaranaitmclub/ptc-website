@@ -199,7 +199,7 @@ declare
     'member_my_profile', 'member_update_profile',
     'member_book_role', 'member_withdraw_role', 'member_update_role_details', 'member_my_roles',
     'member_weekly_emails', 'member_set_weekly_emails',
-    'admin_visitor_stats'];
+    'admin_visitor_stats', 'admin_weekly_test_slot'];
   -- Admin-only readers that run with the caller's rights, so RLS applies as well
   -- as their own is_admin() check (never SECURITY DEFINER).
   invoker_admin constant text[] := array['admin_visitor_stats'];

@@ -1,7 +1,7 @@
 -- PTC website: weekly announcement cycle.
 -- Spec "Weekly announcement cycle" (17 Dec 2026). Once a day (Vercel cron,
 -- 6:30 PM India time) the server job src/app/api/cron/weekly/route.ts
--- emails members about the next meeting booked on the website: "Roles
+-- emails members about each meeting booked on the website: "Roles
 -- open" 6 days before, "Still open" 4 days before, "Add your speech
 -- details" 2 days before, the final agenda 1 day before. Nothing is sent
 -- until an admin turns the master switch on.
@@ -18,9 +18,10 @@
 --     setting (RLS admin_all, audited).
 --   public.weekly_email_log: one row per (meeting, message, person),
 --     unique, so an email goes at most once. The job claims rows before it
---     sends ('sending'), then marks each 'sent' or 'failed' with an error
---     code. Only a 'failed' row can be claimed again (the next run
---     retries it); a row left 'sending' by a crash is never sent again.
+--     sends ('sending', one person at a time), then marks it 'sent' or
+--     'failed' with an error code. A 'failed' row, or a row left 'sending'
+--     for more than 15 minutes by a run that was stopped (the route runs
+--     at most 60 seconds), can be claimed again; a 'sent' row never.
 --   public.weekly_email_runs: one row per run: time, outcome, counts and
 --     error codes. Never names or emails.
 --   Both logs: admins read; nobody writes through the API. Not audited:
@@ -31,13 +32,15 @@
 -- every call is refused with PT403 weekly_job_not_configured, and a wrong
 -- secret is PT403 bad_secret). The job needs no service-role key: these
 -- doors give it exactly what it needs and nothing more.
---   weekly_job_state(secret): jsonb { enabled, meetings: [the next
---     published website meeting starting within 7 days, or none], slots
---     (holder_name: the member's full name, 'Guest' for a guest typed by
---     an admin), people (members with an email and the emails on, with
---     their token), log (that meeting's send log) }.
+--   weekly_job_state(secret): jsonb { enabled, meetings: [every
+--     published website meeting starting within 7 days, earliest first],
+--     slots (with meeting_id; holder_name: the member's full name, 'Guest'
+--     for a guest typed by an admin), people (members with an email and
+--     the emails on, with their token), log (those meetings' send log,
+--     with meeting_id and updated_at) }.
 --   weekly_job_claim(secret, meeting, message, person ids): uuid[] of the
---     people claimed now: new rows, and failed rows (attempts + 1). Only
+--     people claimed now: new rows, failed rows and rows left 'sending'
+--     for more than 15 minutes (attempts + 1). Only
 --     members with an email and the emails on; only a published website
 --     meeting that has not started (else PT404 meeting_not_found).
 --   weekly_job_mark(secret, meeting, message, person, ok, code): a
@@ -49,6 +52,9 @@
 --   otherwise. No login: the token is the only key.
 -- My profile: member_weekly_emails() (the caller's own switch, null when
 --   the login is not linked) and member_set_weekly_emails(on).
+-- Test sends: admin_weekly_test_slot() for admins: true and counted when
+--   the admin has sent fewer than 5 tests in 10 minutes, else false. Kept
+--   in private.form_rate_limits (form 'weekly_test', the admin's user id).
 --
 -- Retention (private.run_retention, replaced in place): send log rows 3
 -- months after their meeting, runs after 90 days.
@@ -145,7 +151,7 @@ create table if not exists public.weekly_email_runs (
   ran_at          timestamptz not null default now(),
   outcome         text not null
                   constraint weekly_email_runs_outcome_check
-                  check (outcome in ('ok', 'nothing_due', 'some_failed', 'off', 'not_configured', 'failed')),
+                  check (outcome in ('ok', 'nothing_due', 'some_failed', 'partial', 'off', 'not_configured', 'failed')),
   meeting_number  integer constraint weekly_email_runs_meeting_number_check check (meeting_number > 0),
   message         text constraint weekly_email_runs_message_check
                   check (message in ('roles_open', 'still_open', 'details', 'final_agenda')),
@@ -213,46 +219,50 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_meeting record;
+  v_ids uuid[];
 begin
   perform private.check_weekly_secret(p_secret);
-  select m.id, m.number, m.title, m.theme, m.starts_at, m.ends_at, m.venue_override, m.agenda_plan into v_meeting
+  select coalesce(pg_catalog.array_agg(m.id order by m.starts_at, m.number), '{}') into v_ids
     from public.meetings m
    where m.status = 'published' and m.role_booking = 'site'
-     and m.starts_at > pg_catalog.now() and m.starts_at <= pg_catalog.now() + interval '7 days'
-   order by m.starts_at, m.number
-   limit 1;
+     and m.starts_at > pg_catalog.now() and m.starts_at <= pg_catalog.now() + interval '7 days';
 
   return pg_catalog.jsonb_build_object(
     'enabled', coalesce((select s.value = 'true'::jsonb from public.site_settings s where s.key = 'weekly.emails_on'), false),
-    'meetings', case when v_meeting.id is null then '[]'::jsonb else pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
-                  'id', v_meeting.id, 'number', v_meeting.number, 'title', v_meeting.title, 'theme', v_meeting.theme,
-                  'starts_at', v_meeting.starts_at, 'ends_at', v_meeting.ends_at,
-                  'venue_override', v_meeting.venue_override, 'agenda_plan', v_meeting.agenda_plan)) end,
+    'meetings', coalesce((
+      select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+               'id', m.id, 'number', m.number, 'title', m.title, 'theme', m.theme,
+               'starts_at', m.starts_at, 'ends_at', m.ends_at,
+               'venue_override', m.venue_override, 'agenda_plan', m.agenda_plan)
+             order by m.starts_at, m.number)
+        from public.meetings m
+       where m.id = any (v_ids)), '[]'::jsonb),
     'slots', coalesce((
       select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
-               'id', s.id, 'role_name', s.role_name, 'person_id', s.person_id,
+               'id', s.id, 'meeting_id', s.meeting_id, 'role_name', s.role_name, 'person_id', s.person_id,
                'holder_name', case when s.guest_name is not null then 'Guest' else p.full_name end,
                'guest', s.guest_name is not null,
                'speech_title', s.speech_title, 'pathways_path', s.pathways_path, 'pathways_level', s.pathways_level,
                'project', s.project, 'minutes_min', s.minutes_min, 'minutes_max', s.minutes_max,
                'word', s.word, 'idiom', s.idiom, 'quote', s.quote, 'theme', s.theme)
-             order by s.role_name, s.id)
+             order by s.meeting_id, s.role_name, s.id)
         from public.meeting_role_slots s
         left join public.people p on p.id = s.person_id
-       where s.meeting_id = v_meeting.id), '[]'::jsonb),
+       where s.meeting_id = any (v_ids)), '[]'::jsonb),
     'people', coalesce((
       select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
                'id', p.id, 'full_name', p.full_name, 'email', pg_catalog.btrim(p.email), 'token', t.token)
              order by p.id)
         from public.people p
         join private.email_tokens t on t.person_id = p.id
-       where v_meeting.id is not null and private.weekly_recipient(p.id)), '[]'::jsonb),
+       where cardinality(v_ids) > 0 and private.weekly_recipient(p.id)), '[]'::jsonb),
     'log', coalesce((
-      select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('message', l.message, 'person_id', l.person_id, 'status', l.status)
+      select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+               'meeting_id', l.meeting_id, 'message', l.message, 'person_id', l.person_id, 'status', l.status,
+               'updated_at', l.updated_at)
              order by l.id)
         from public.weekly_email_log l
-       where l.meeting_id = v_meeting.id), '[]'::jsonb));
+       where l.meeting_id = any (v_ids)), '[]'::jsonb));
 end;
 $$;
 revoke all on function public.weekly_job_state(text) from public, anon, authenticated;
@@ -289,6 +299,7 @@ begin
     on conflict (meeting_id, message, person_id) do update
        set status = 'sending', attempts = l.attempts + 1, error_code = null
      where l.status = 'failed'
+        or (l.status = 'sending' and l.updated_at < pg_catalog.now() - interval '15 minutes')
     returning l.person_id
   )
   select coalesce(pg_catalog.array_agg(ins.person_id order by pg_catalog.array_position(p_person_ids, ins.person_id)), '{}')
@@ -334,7 +345,7 @@ set search_path = ''
 as $$
 begin
   perform private.check_weekly_secret(p_secret);
-  if p_outcome is null or p_outcome not in ('ok', 'nothing_due', 'some_failed', 'off', 'not_configured', 'failed') then
+  if p_outcome is null or p_outcome not in ('ok', 'nothing_due', 'some_failed', 'partial', 'off', 'not_configured', 'failed') then
     raise exception 'invalid_input' using errcode = 'PT400', detail = 'outcome';
   end if;
   if p_message is not null and p_message not in ('roles_open', 'still_open', 'details', 'final_agenda') then
@@ -424,6 +435,38 @@ end;
 $$;
 revoke all on function public.member_set_weekly_emails(boolean) from public, anon, authenticated;
 grant execute on function public.member_set_weekly_emails(boolean) to authenticated;
+
+-- Test sends: at most 5 per admin in 10 minutes ------------------------------
+
+alter table private.form_rate_limits drop constraint if exists form_rate_limits_form_check;
+alter table private.form_rate_limits add constraint form_rate_limits_form_check
+  check (form in ('guest_registration', 'rsvp', 'guestbook', 'contact', 'site_visit', 'weekly_test'));
+
+create or replace function public.admin_weekly_test_slot()
+returns boolean
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := auth.uid();
+begin
+  if v_uid is null or not public.is_admin() then
+    raise exception 'not_allowed' using errcode = '42501';
+  end if;
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('ptc.rate.weekly_test.' || v_uid::text));
+  if (select pg_catalog.count(*) from private.form_rate_limits r
+       where r.form = 'weekly_test' and r.ip_hash = v_uid::text
+         and r.created_at > pg_catalog.now() - interval '10 minutes') >= 5 then
+    return false;
+  end if;
+  insert into private.form_rate_limits (form, ip_hash) values ('weekly_test', v_uid::text);
+  return true;
+end;
+$$;
+revoke all on function public.admin_weekly_test_slot() from public, anon, authenticated;
+grant execute on function public.admin_weekly_test_slot() to authenticated;
 
 -- Retention: as 20261218090000_visitor_stats.sql, plus the two weekly logs.
 

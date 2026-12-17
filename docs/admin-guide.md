@@ -81,18 +81,18 @@ A meeting booked on the website gets an agenda page at `/meetings/<number>/agend
 6. Every change is kept in the change log.
 
 ## Weekly emails
-Once a day at 6:30 PM India time the website can email members about the next meeting booked on the website (not T360 meetings), when it starts within 7 days:
+Once a day at 6:30 PM India time the website can email members about each meeting booked on the website (not T360 meetings) that starts within 7 days. With a special meeting midweek, members may get two emails on one day, one for each meeting:
 - 6 days before: **Roles open**, to every member with an email.
 - 4 days before: **Still open**, to members with no role yet. Not sent when every main role is booked.
 - 2 days before: **Add your speech details**, to role holders whose speech title, theme or word of the day is missing.
 - 1 day before: **Final agenda** with full names, and each role holder's own line, for example "Your role: Timer, 4:20 PM to 4:25 PM".
 
-If a day is missed (the website was down, or an email failed), the next day tries again. Nobody gets the same email twice. Alumni, guests of honour and guests are never emailed.
+If a day is missed, the next day catches up. An email that failed is tried again by the next runs while it still matters (Roles open and Still open until the details day; the details and the final agenda until the meeting starts). Nobody gets the same email twice. Alumni, guests of honour and guests are never emailed.
 
 1. Nothing is sent until you turn it on. First open the **Dashboard**: **This week** shows the next website meeting, each message's WhatsApp text (**Copy WhatsApp text**), an **Email preview**, and how many members it would go to.
-2. **Send test to me** sends that message to your own admin email only, marked "[Test]". Check how it looks on your phone.
+2. **Send test to me** sends that message to your own admin email only, marked "[Test]". Check how it looks on your phone. You can send up to 5 tests in 10 minutes.
 3. When you are happy, open **Settings**, tick **Send weekly emails** and tap **Save weekly emails**. Untick it to stop all weekly emails at once.
-4. **This week** also shows the last run: when, what happened, how many were sent and failed, and short failure codes (for example `resend_422`). It never shows who. Tell the person who looks after the website if "The run failed" or "Not set up yet" stays for more than a day.
+4. **This week** shows, for each message, how many were sent, failed (tried again later) and are being sent now, and the last run: when, what happened, how many were sent and failed, and short failure codes (for example `resend_422`). It never shows who. Tell the person who looks after the website if "The run failed" or "Not set up yet" stays for more than a day.
 5. Every email has a stop link. A member can also turn **Meeting reminder emails** off and on in **My profile**. You cannot change this for a member; ask them.
 
 ## Change contact details

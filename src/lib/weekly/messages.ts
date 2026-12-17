@@ -9,7 +9,7 @@ import { formatInIndia } from "@/lib/datetime";
 import { agendaShareText, buildAgenda, agendaTimeText, type AgendaSlot, type TemplateKey } from "@/lib/roles/agenda";
 import { cleanRoleText, groupBoard, type BoardRole } from "@/lib/roles/roles";
 import { slotNameKey } from "@/lib/roles/site-booking";
-import { missingDetails, openMainSlots, type WeeklyMeeting, type WeeklyMessage, type WeeklyPerson, type WeeklySlot } from "./planner";
+import { daysBefore, missingDetails, openMainSlots, type WeeklyMeeting, type WeeklyMessage, type WeeklyPerson, type WeeklySlot } from "./planner";
 
 export type WeeklyContext = {
   meeting: WeeklyMeeting;
@@ -19,6 +19,8 @@ export type WeeklyContext = {
   venue: string;
   /** The site's origin, no trailing slash. */
   siteUrl: string;
+  /** When the email goes (the final agenda says "tomorrow" or "today"); previews leave it out and read as the day before. */
+  now?: Date;
 };
 
 export type WeeklyEmail = { subject: string; text: string };
@@ -137,7 +139,9 @@ export function weeklyEmail(message: WeeklyMessage, ctx: WeeklyContext, person: 
       subject = `Agenda for Meeting #${m.number}`;
       const mine = personalLines(ctx, person.id);
       const agenda = agendaShareText({ meetingNumber: m.number, startsAt: m.startsAt, theme: m.theme, agenda: agendaOf(ctx), pageUrl: agendaUrl(ctx), format: "email" });
-      body = [hello, "", `See you tomorrow at Meeting #${m.number}. Where: ${oneLine(m.venueOverride ?? ctx.venue)}`, ...(mine.length > 0 ? ["", ...mine] : []), "", agenda];
+      const d = ctx.now ? daysBefore(ctx.now, m.startsAt) : 1;
+      const day = d <= 0 ? "today" : d === 1 ? "tomorrow" : `on ${formatInIndia(m.startsAt, "date")}`;
+      body = [hello, "", `See you ${day} at Meeting #${m.number}. Where: ${oneLine(m.venueOverride ?? ctx.venue)}`, ...(mine.length > 0 ? ["", ...mine] : []), "", agenda];
       break;
     }
   }

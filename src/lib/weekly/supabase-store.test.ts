@@ -16,13 +16,20 @@ function stub(answer: { data?: unknown; error?: unknown }) {
 
 const DOOR_STATE = {
   enabled: true,
-  meetings: [{ id: "m1", number: 106, title: "Meeting #106", theme: null, starts_at: "2027-01-03T10:30:00+00:00", ends_at: null, venue_override: null, agenda_plan: null }],
+  meetings: [
+    { id: "m1", number: 106, title: "Meeting #106", theme: null, starts_at: "2027-01-03T10:30:00+00:00", ends_at: null, venue_override: null, agenda_plan: null },
+    { id: "m2", number: 150, title: "Meeting #150", theme: null, starts_at: "2027-01-06T10:30:00+00:00", ends_at: null, venue_override: null, agenda_plan: null },
+  ],
   slots: [
-    { id: "s1", role_name: "Timer", person_id: "p1", holder_name: "Asha Testmember", guest: false, speech_title: null, pathways_path: null, pathways_level: null, project: null, minutes_min: null, minutes_max: null, word: null, idiom: null, quote: null, theme: null },
-    { id: "s2", role_name: "Prepared Speaker 1", person_id: null, holder_name: null, guest: false, speech_title: "Title", pathways_path: null, pathways_level: 2, project: null, minutes_min: 5, minutes_max: 7, word: null, idiom: null, quote: null, theme: null },
+    { id: "s1", meeting_id: "m1", role_name: "Timer", person_id: "p1", holder_name: "Asha Testmember", guest: false, speech_title: null, pathways_path: null, pathways_level: null, project: null, minutes_min: null, minutes_max: null, word: null, idiom: null, quote: null, theme: null },
+    { id: "s2", meeting_id: "m1", role_name: "Prepared Speaker 1", person_id: null, holder_name: null, guest: false, speech_title: "Title", pathways_path: null, pathways_level: 2, project: null, minutes_min: 5, minutes_max: 7, word: null, idiom: null, quote: null, theme: null },
+    { id: "s3", meeting_id: "m2", role_name: "General Evaluator", person_id: null, holder_name: null, guest: false, speech_title: null, pathways_path: null, pathways_level: null, project: null, minutes_min: null, minutes_max: null, word: null, idiom: null, quote: null, theme: null },
   ],
   people: [{ id: "p1", full_name: "Asha Testmember", email: "asha.test@example.com", token: "a".repeat(64) }],
-  log: [{ message: "roles_open", person_id: "p1", status: "sent" }],
+  log: [
+    { meeting_id: "m1", message: "roles_open", person_id: "p1", status: "sent", updated_at: "2026-12-28T13:00:05+00:00" },
+    { meeting_id: "m2", message: "roles_open", person_id: "p1", status: "failed", updated_at: "2026-12-31T13:00:05+00:00" },
+  ],
 };
 
 describe("SupabaseWeeklyStore", () => {
@@ -35,7 +42,16 @@ describe("SupabaseWeeklyStore", () => {
     expect(s.slots[0]).toMatchObject({ meetingId: "m1", roleName: "Timer", personId: "p1", holderName: "Asha Testmember" });
     expect(s.slots[1].details).toMatchObject({ speechTitle: "Title", pathwaysLevel: 2, minutesMin: 5, minutesMax: 7 });
     expect(s.people).toEqual([{ id: "p1", fullName: "Asha Testmember", email: "asha.test@example.com", kind: "member", weeklyEmails: true, token: "a".repeat(64) }]);
-    expect(s.log).toEqual([{ meetingId: "m1", message: "roles_open", personId: "p1", status: "sent" }]);
+    expect(s.meetings.map((m) => m.number)).toEqual([106, 150]);
+    expect(s.slots.map((x) => [x.id, x.meetingId])).toEqual([
+      ["s1", "m1"],
+      ["s2", "m1"],
+      ["s3", "m2"],
+    ]);
+    expect(s.log).toEqual([
+      { meetingId: "m1", message: "roles_open", personId: "p1", status: "sent", updatedAt: "2026-12-28T13:00:05.000Z" },
+      { meetingId: "m2", message: "roles_open", personId: "p1", status: "failed", updatedAt: "2026-12-31T13:00:05.000Z" },
+    ]);
   });
 
   it("claims, marks and records through their doors", async () => {

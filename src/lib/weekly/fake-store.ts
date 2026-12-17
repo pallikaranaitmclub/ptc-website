@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { FakeStore, FakeWeeklyLogRow } from "@/lib/forms/backend/fake";
 import { parseAgendaPlan } from "@/lib/roles/agenda";
 import type { RoleDetails } from "@/lib/roles/site-booking";
-import { isRecipient, weeklyMeeting, WEEKLY_MESSAGES, type WeeklyMeeting, type WeeklyMessage, type WeeklyPerson } from "./planner";
+import { isRecipient, isRetryable, weeklyMeetings, WEEKLY_MESSAGES, type WeeklyMeeting, type WeeklyMessage, type WeeklyPerson } from "./planner";
 import { isCode, WeeklyStoreError, type WeeklyJobStore, type WeeklyRun, type WeeklyState } from "./store";
 
 /**
@@ -72,11 +72,12 @@ export class FakeWeeklyStore implements WeeklyJobStore {
   }
 
   async state(): Promise<WeeklyState> {
-    const meeting = weeklyMeeting(this.now(), this.meetings());
+    const meetings = weeklyMeetings(this.now(), this.meetings());
+    const ids = new Set(meetings.map((m) => m.id));
     const enabled = this.s.site_settings.find((r) => r.key === "weekly.emails_on")?.value === true;
-    if (!meeting) return { enabled, meetings: [], slots: [], people: [], log: [] };
+    if (meetings.length === 0) return { enabled, meetings: [], slots: [], people: [], log: [] };
     const slots = this.s.meeting_role_slots
-      .filter((r) => r.meeting_id === meeting.id)
+      .filter((r) => ids.has(r.meeting_id))
       .map((r) => ({
         id: r.id,
         meetingId: r.meeting_id,
@@ -91,9 +92,9 @@ export class FakeWeeklyStore implements WeeklyJobStore {
       .map((p) => ({ ...p, token: fakeEmailToken(this.store, p.id) }));
     this.store.persist();
     const log = this.s.weekly_email_log
-      .filter((l) => l.meeting_id === meeting.id)
-      .map((l) => ({ meetingId: l.meeting_id, message: l.message, personId: l.person_id, status: l.status }));
-    return { enabled, meetings: [meeting], slots, people, log };
+      .filter((l) => ids.has(l.meeting_id))
+      .map((l) => ({ meetingId: l.meeting_id, message: l.message, personId: l.person_id, status: l.status, updatedAt: new Date(l.updated_at).toISOString() }));
+    return { enabled, meetings, slots, people, log };
   }
 
   async claim(meetingId: string, message: WeeklyMessage, personIds: string[]): Promise<string[]> {
@@ -112,7 +113,7 @@ export class FakeWeeklyStore implements WeeklyJobStore {
         const fresh: FakeWeeklyLogRow = { id, meeting_id: meetingId, message, person_id: personId, status: "sending", error_code: null, attempts: 1, updated_at: this.now().toISOString() };
         this.s.weekly_email_log.push(fresh);
         claimed.push(personId);
-      } else if (row.status === "failed") {
+      } else if (isRetryable({ status: row.status, updatedAt: row.updated_at }, this.now())) {
         Object.assign(row, { status: "sending", error_code: null, attempts: row.attempts + 1, updated_at: this.now().toISOString() });
         claimed.push(personId);
       }

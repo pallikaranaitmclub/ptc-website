@@ -791,10 +791,10 @@ export class SupabaseAdminData implements AdminData {
     };
   }
 
-  async weeklyStatus(meetingId: string | null): Promise<WeeklyStatus> {
+  async weeklyStatus(meetingId: string | null, now: Date): Promise<WeeklyStatus> {
     const [runs, log, off] = await Promise.all([
       this.db.from("weekly_email_runs").select("ran_at, outcome, meeting_number, message, sent, failed, error_codes").order("ran_at", { ascending: false }).limit(1),
-      meetingId ? this.db.from("weekly_email_log").select("message, status").eq("meeting_id", meetingId) : Promise.resolve({ data: [], error: null }),
+      meetingId ? this.db.from("weekly_email_log").select("message, status, updated_at").eq("meeting_id", meetingId) : Promise.resolve({ data: [], error: null }),
       this.db.from("people").select("id").eq("weekly_emails", false),
     ]);
     type RunRow = { ran_at: string; outcome: WeeklyRunOutcome; meeting_number: number | null; message: WeeklyMessage | null; sent: number; failed: number; error_codes: string[] | null };
@@ -803,9 +803,16 @@ export class SupabaseAdminData implements AdminData {
       lastRun: last
         ? { ranAt: iso(last.ran_at), outcome: last.outcome, meetingNumber: last.meeting_number, message: last.message, sent: last.sent, failed: last.failed, codes: last.error_codes ?? [] }
         : null,
-      counts: countLog(check(log) as { message: WeeklyMessage; status: string }[]),
+      counts: countLog(
+        (check(log) as { message: WeeklyMessage; status: string; updated_at: string }[]).map((r) => ({ message: r.message, status: r.status, updatedAt: iso(r.updated_at) })),
+        now,
+      ),
       emailsOff: (check(off) as { id: string }[]).map((r) => r.id),
     };
+  }
+
+  async weeklyTestSlot(): Promise<boolean> {
+    return check(await this.db.rpc("admin_weekly_test_slot")) === true;
   }
 
   async listSettings(): Promise<Setting[]> {

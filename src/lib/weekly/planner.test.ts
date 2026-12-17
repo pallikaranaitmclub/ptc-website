@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { EMPTY_DETAILS } from "@/lib/roles/site-booking";
-import { missingDetails, planWeekly, weeklyMeeting, windowMessage, type WeeklyInput, type WeeklyLogRow, type WeeklyMeeting, type WeeklyPerson, type WeeklySlot } from "./planner";
+import { missingDetails, planWeekly, weeklyMeetings, windowMessage, type WeeklyInput, type WeeklyLogRow, type WeeklyMeeting, type WeeklyPerson, type WeeklyPlan, type WeeklySlot } from "./planner";
 
 const at = (iso: string) => new Date(iso);
 const MON = at("2026-12-28T13:00:00Z");
@@ -73,11 +73,15 @@ const input = (now: Date, over: Partial<WeeklyInput> = {}): WeeklyInput => ({
   ...over,
 });
 
-const due = (i: WeeklyInput) => planWeekly(i).due.map((d) => d.personId);
+/** Every email due in the run, in order: "message:person" when more than one message is due, else the person ids. */
+const due = (i: WeeklyInput) => planWeekly(i).items.flatMap((it) => it.due.map((d) => d.personId));
+const dueAll = (i: WeeklyInput) => planWeekly(i).items.flatMap((it) => it.due.map((d) => `${it.meeting.number}:${d.message}:${d.personId}`));
+/** Today's window item (the first of the first meeting), as the tests before multi-meeting plans read it. */
+const today = (plan: WeeklyPlan) => ({ meeting: plan.items[0]?.meeting ?? null, message: plan.items[0]?.message ?? null, due: plan.items[0]?.due ?? [], skipped: plan.items[0]?.skipped });
 
 describe("which meeting and which message", () => {
   it("scenario 1: on Monday 28 Dec at 6:30 PM members with an email get Roles open", () => {
-    const plan = planWeekly(input(MON));
+    const plan = today(planWeekly(input(MON)));
     expect(plan.meeting?.number).toBe(106);
     expect(plan.message).toBe("roles_open");
     expect(plan.due).toEqual([
@@ -87,18 +91,37 @@ describe("which meeting and which message", () => {
   });
 
   it("scenario 1: a meeting booked in T360 gets nothing", () => {
-    expect(weeklyMeeting(MON, [T360_MEETING])).toBeNull();
+    expect(weeklyMeetings(MON, [T360_MEETING])).toEqual([]);
     const plan = planWeekly(input(at("2026-12-25T13:00:00Z"), { meetings: [T360_MEETING] }));
-    expect(plan).toMatchObject({ meeting: null, message: null, due: [] });
+    expect(plan.items).toEqual([]);
   });
 
-  it("only the next published website meeting starting within 7 days", () => {
-    expect(weeklyMeeting(MON, [meeting({ status: "draft" })])).toBeNull();
-    expect(weeklyMeeting(at("2026-12-27T10:29:00Z"), [meeting()])).toBeNull(); // 7 days and a minute before
-    expect(weeklyMeeting(at("2026-12-27T10:30:00Z"), [meeting()])?.number).toBe(106);
-    expect(weeklyMeeting(at("2027-01-03T10:30:00Z"), [meeting()])).toBeNull(); // started
+  it("every published website meeting starting within 7 days, earliest first", () => {
+    const numbers = (now: Date, ms: WeeklyMeeting[]) => weeklyMeetings(now, ms).map((m) => m.number);
+    expect(numbers(MON, [meeting({ status: "draft" })])).toEqual([]);
+    expect(numbers(at("2026-12-27T10:29:00Z"), [meeting()])).toEqual([]); // 7 days and a minute before
+    expect(numbers(at("2026-12-27T10:30:00Z"), [meeting()])).toEqual([106]);
+    expect(numbers(at("2027-01-03T10:30:00Z"), [meeting()])).toEqual([]); // started
     const later = meeting({ id: "m107", number: 107, startsAt: "2027-01-04T10:30:00.000Z" });
-    expect(weeklyMeeting(MON, [later, meeting()])?.number).toBe(106);
+    expect(numbers(MON, [later, meeting()])).toEqual([106, 107]);
+  });
+
+  it("a special website meeting midweek does not hide Sunday's Roles open: both are planned", () => {
+    // Monday 28 Dec: a special meeting on Thursday 31 Dec (3 days, Still open) and #106 on Sunday (6 days, Roles open).
+    const special = meeting({ id: "m150", number: 150, startsAt: "2026-12-31T10:30:00.000Z" });
+    const slots = [slot("s1", "Timer", "asha"), slot("s2", "Prepared Speaker 1"), slot("x1", "General Evaluator", null, { meetingId: "m150" })];
+    const plan = planWeekly(input(MON, { meetings: [meeting(), special, T360_MEETING], slots }));
+    expect(plan.items.map((i) => [i.meeting.number, i.message])).toEqual([
+      [150, "still_open"],
+      [106, "roles_open"],
+    ]);
+    // Still open for #150 counts only #150's slots: nobody holds a role there, so both members get it.
+    expect(dueAll(input(MON, { meetings: [meeting(), special], slots }))).toEqual([
+      "150:still_open:asha",
+      "150:still_open:ravi",
+      "106:roles_open:asha",
+      "106:roles_open:ravi",
+    ]);
   });
 
   it("the day counts in India dates: 6 and 5 days before is Roles open, 4 and 3 Still open, 2 details, 1 and the day itself the agenda", () => {
@@ -116,20 +139,57 @@ describe("which meeting and which message", () => {
 });
 
 describe("never twice", () => {
-  const log = (personId: string, status: WeeklyLogRow["status"], message: WeeklyLogRow["message"] = "roles_open"): WeeklyLogRow => ({ meetingId: "m106", message, personId, status });
+  const log = (personId: string, status: WeeklyLogRow["status"], message: WeeklyLogRow["message"] = "roles_open", updatedAt = "2026-12-28T12:59:00.000Z"): WeeklyLogRow => ({
+    meetingId: "m106",
+    message,
+    personId,
+    status,
+    updatedAt,
+  });
 
   it("scenario 2: a second run the same day sends nobody a second copy", () => {
     expect(due(input(MON, { log: [log("asha", "sent"), log("ravi", "sent")] }))).toEqual([]);
   });
 
-  it("a row still being sent (a run that stopped half way) is never sent again", () => {
+  it("a row being sent right now (another run) is not sent again", () => {
     expect(due(input(MON, { log: [log("asha", "sending")] }))).toEqual(["ravi"]);
+  });
+
+  it("a row left sending for more than 15 minutes (a run that was stopped) counts as failed and is due again", () => {
+    expect(due(input(MON, { log: [log("asha", "sending", "roles_open", "2026-12-28T12:44:59.000Z")] }))).toEqual(["asha", "ravi"]);
+    expect(due(input(MON, { log: [log("asha", "sending", "roles_open", "2026-12-28T12:45:00.000Z")] }))).toEqual(["ravi"]);
   });
 
   it("a failed send is due again on the next run, also the next day while Roles open is still the message", () => {
     expect(due(input(MON, { log: [log("asha", "sent"), log("ravi", "failed")] }))).toEqual(["ravi"]);
     expect(due(input(TUE, { log: [log("asha", "sent"), log("ravi", "failed")] }))).toEqual(["ravi"]);
-    expect(planWeekly(input(WED, { log: [log("asha", "sent"), log("ravi", "failed")] })).message).toBe("still_open");
+    expect(today(planWeekly(input(WED, { log: [log("asha", "sent"), log("ravi", "failed")] }))).message).toBe("still_open");
+  });
+
+  it("scenario 7: a failed send of an earlier message is retried while that message still matters, never a second sent copy", () => {
+    const slots = [slot("s1", "Timer", "asha"), slot("s2", "Prepared Speaker 1", "ravi"), slot("s3", "General Evaluator")];
+    // Roles open failed for Ravi on Tuesday: Wednesday's run retries it next to Still open (Asha, who holds a role, gets no Still open).
+    const failedRoles = [log("asha", "sent"), log("ravi", "failed")];
+    expect(dueAll(input(WED, { slots, log: failedRoles }))).toEqual(["106:roles_open:ravi"]);
+    expect(dueAll(input(FRI, { slots, log: failedRoles }))).toEqual(["106:details:ravi", "106:roles_open:ravi"]); // the details day is the last
+    expect(dueAll(input(SAT, { slots, log: failedRoles }))).toEqual(["106:final_agenda:asha", "106:final_agenda:ravi"]); // too late for Roles open
+    // Add your speech details failed on Friday: Saturday retries it while the title is still missing.
+    const failedDetails = [log("ravi", "failed", "details")];
+    expect(dueAll(input(SAT, { slots, log: failedDetails }))).toEqual(["106:final_agenda:asha", "106:final_agenda:ravi", "106:details:ravi"]);
+    const titled = slots.map((s) => (s.id === "s2" ? { ...s, details: { ...EMPTY_DETAILS, speechTitle: "A Quiet Lake" } } : s));
+    expect(dueAll(input(SAT, { slots: titled, log: failedDetails }))).toEqual(["106:final_agenda:asha", "106:final_agenda:ravi"]);
+    // The final agenda failed on Saturday: a run on Sunday before the start retries it; after the start nothing goes.
+    const failedAgenda = [log("asha", "sent", "final_agenda"), log("ravi", "failed", "final_agenda")];
+    expect(dueAll(input(at("2027-01-03T03:00:00Z"), { slots, log: failedAgenda }))).toEqual(["106:final_agenda:ravi"]);
+    expect(dueAll(input(at("2027-01-03T13:00:00Z"), { slots, log: failedAgenda }))).toEqual([]);
+    // A stale sending row of an earlier message is retried too; a sent one never.
+    expect(dueAll(input(SAT, { slots, log: [...failedAgenda, log("ravi", "sending", "details", "2027-01-01T13:00:00.000Z"), log("asha", "sent", "details")] }))).toEqual([
+      "106:final_agenda:ravi",
+      "106:details:ravi",
+    ]);
+    // Never retried: Still open when every main role is now booked.
+    const booked = [slot("s1", "Timer", "asha"), slot("s3", "General Evaluator", "ravi")];
+    expect(dueAll(input(THU, { slots: booked, log: [log("asha", "failed", "still_open")] }))).toEqual([]);
   });
 
   it("the log of another meeting or message does not count", () => {
@@ -139,7 +199,7 @@ describe("never twice", () => {
 
 describe("Still open (Wednesday)", () => {
   it("scenario 3: Asha holds Timer and gets no Still open; Ravi, with no role, does", () => {
-    const plan = planWeekly(input(WED));
+    const plan = today(planWeekly(input(WED)));
     expect(plan.message).toBe("still_open");
     expect(plan.due.map((d) => d.personId)).toEqual(["ravi"]);
   });
@@ -149,14 +209,14 @@ describe("Still open (Wednesday)", () => {
   });
 
   it("is skipped when no main role is open (an open extra role does not count)", () => {
-    const plan = planWeekly(input(WED, { slots: [slot("s1", "Timer", "asha"), slot("s4", "Listener"), slot("s5", "Quiz Master")] }));
+    const plan = today(planWeekly(input(WED, { slots: [slot("s1", "Timer", "asha"), slot("s4", "Listener"), slot("s5", "Quiz Master")] })));
     expect(plan).toMatchObject({ message: "still_open", due: [], skipped: "no_open_main_role" });
   });
 });
 
 describe("Add your speech details (Friday)", () => {
   it("scenario 4: Ravi is Prepared Speaker 1 with no title and gets it; Asha (Timer) does not", () => {
-    const plan = planWeekly(input(FRI, { slots: [slot("s1", "Timer", "asha"), slot("s2", "Prepared Speaker 1", "ravi")] }));
+    const plan = today(planWeekly(input(FRI, { slots: [slot("s1", "Timer", "asha"), slot("s2", "Prepared Speaker 1", "ravi")] })));
     expect(plan.message).toBe("details");
     expect(plan.due).toEqual([{ message: "details", personId: "ravi" }]);
   });
@@ -190,7 +250,7 @@ describe("Add your speech details (Friday)", () => {
 
 describe("the final agenda (Saturday)", () => {
   it("goes to every member with an email", () => {
-    const plan = planWeekly(input(SAT));
+    const plan = today(planWeekly(input(SAT)));
     expect(plan.message).toBe("final_agenda");
     expect(plan.due.map((d) => d.personId)).toEqual(["asha", "ravi"]);
   });

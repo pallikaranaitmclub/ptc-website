@@ -102,6 +102,16 @@ describe("sendWeeklyTest", () => {
     expect(mail.sent).toEqual([]);
   });
 
+  it("allows 5 test sends per admin in 10 minutes, then says to wait", async () => {
+    setup();
+    for (let i = 0; i < 5; i++) expect(await sendWeeklyTest(IDLE, form({ message: "roles_open" }))).toMatchObject({ status: "ok" });
+    expect(await sendWeeklyTest(IDLE, form({ message: "roles_open" }))).toMatchObject({
+      status: "error",
+      message: "You have sent 5 test emails in the last 10 minutes. Please wait a few minutes and try again.",
+    });
+    expect(mail.sent).toHaveLength(5);
+  });
+
   it("says plainly when the send fails", async () => {
     setup();
     mail.fail = true;

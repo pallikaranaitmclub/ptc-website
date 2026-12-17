@@ -181,6 +181,102 @@ describe("the weekly job", () => {
   });
 });
 
+describe("the time budget and retries", () => {
+  const MALA = person("mala", "Mala Testmember", "mala.test@example.com");
+
+  /** A clock that moves only when an email is sent (each send takes `perSend` ms). */
+  function slowTransport(perSend: number) {
+    let t = 0;
+    const sent: MailMessage[] = [];
+    const mail: MailTransport = {
+      async send(m) {
+        t += perSend;
+        sent.push(m);
+      },
+    };
+    return { sent, mail, clock: () => t };
+  }
+
+  it("stops starting new sends after the time budget, records the run with what it did, and leaves the rest unclaimed for the next run", async () => {
+    const store = setup({ people: [person("asha", "Asha Testmember", "asha.test@example.com"), person("ravi", "Ravi Testmember", "ravi.test@example.com"), MALA] });
+    const slow = slowTransport(25_000);
+    const run = await runWeeklyJob(deps(store, slow.mail, { clock: slow.clock, budgetMs: 40_000 }));
+    expect(run).toEqual({ outcome: "partial", meetingNumber: 106, message: "roles_open", sent: 2, failed: 0, codes: ["out_of_time"] });
+    expect(slow.sent.map((m) => m.to)).toEqual(["asha.test@example.com", "ravi.test@example.com"]);
+    expect(store.state.weekly_email_log.map((l) => [l.person_id, l.status])).toEqual([
+      ["asha", "sent"],
+      ["ravi", "sent"],
+    ]); // Mala is not claimed, so nothing is stuck
+    expect(store.state.weekly_email_runs.map((r) => [r.outcome, r.sent])).toEqual([["partial", 2]]);
+
+    const next = transport();
+    expect(await runWeeklyJob(deps(store, next.mail))).toMatchObject({ outcome: "ok", sent: 1 });
+    expect(next.sent.map((m) => m.to)).toEqual(["mala.test@example.com"]);
+  });
+
+  it("claims one person at a time, just before their email", async () => {
+    const store = setup();
+    const d = deps(store, transport().mail);
+    const claim = vi.spyOn(d.store, "claim");
+    await runWeeklyJob(d);
+    expect(claim.mock.calls.map((c) => c[2])).toEqual([["asha"], ["ravi"]]);
+  });
+
+  it("a row left sending for more than 15 minutes by a stopped run is sent again; a fresh one is not", async () => {
+    const store = setup();
+    const row = (person_id: string, updated_at: string) => ({ id: store.state.weekly_email_log.length + 1, meeting_id: MEETING_ID, message: "roles_open" as const, person_id, status: "sending" as const, error_code: null, attempts: 1, updated_at });
+    store.state.weekly_email_log.push(row("asha", "2026-12-28T12:40:00.000Z"), row("ravi", "2026-12-28T12:55:00.000Z"));
+    const { sent, mail } = transport();
+    expect(await runWeeklyJob(deps(store, mail))).toMatchObject({ outcome: "ok", sent: 1 });
+    expect(sent.map((m) => m.to)).toEqual(["asha.test@example.com"]);
+    expect(store.state.weekly_email_log.find((l) => l.person_id === "asha")).toMatchObject({ status: "sent", attempts: 2 });
+    expect(store.state.weekly_email_log.find((l) => l.person_id === "ravi")).toMatchObject({ status: "sending" });
+  });
+
+  it("scenario 7: a failed earlier message is retried by the next day's run next to that day's message", async () => {
+    const store = setup();
+    const first = transport(["ravi.test@example.com"]);
+    await runWeeklyJob(deps(store, first.mail, { now: new Date("2026-12-29T13:00:00Z"), store: new FakeWeeklyStore(store, () => new Date("2026-12-29T13:00:00Z")) }));
+    const WED = new Date("2026-12-30T13:00:00Z");
+    const second = transport();
+    const run = await runWeeklyJob(deps(store, second.mail, { now: WED, store: new FakeWeeklyStore(store, () => WED) }));
+    expect(run).toEqual({ outcome: "ok", meetingNumber: 106, message: "still_open", sent: 2, failed: 0, codes: [] });
+    expect(second.sent.map((m) => [m.to, m.subject])).toEqual([
+      ["ravi.test@example.com", "Still open for Meeting #106"],
+      ["ravi.test@example.com", "Roles open for Meeting #106"],
+    ]);
+    // Never a second copy: a third run sends nothing.
+    const third = transport();
+    expect(await runWeeklyJob(deps(store, third.mail, { now: WED, store: new FakeWeeklyStore(store, () => WED) }))).toMatchObject({ outcome: "nothing_due" });
+    expect(third.sent).toHaveLength(0);
+  });
+
+  it("a final agenda sent on the meeting day itself says today, not tomorrow", async () => {
+    const store = setup();
+    const SUN = new Date("2027-01-03T03:00:00Z");
+    const { sent, mail } = transport();
+    await runWeeklyJob(deps(store, mail, { now: SUN, store: new FakeWeeklyStore(store, () => SUN) }));
+    expect(sent.map((m) => m.subject)).toEqual(["Agenda for Meeting #106", "Agenda for Meeting #106"]);
+    expect(sent[0].text).toContain("See you today at Meeting #106.");
+  });
+
+  it("plans every website meeting within 7 days: a special midweek meeting does not hide Sunday's Roles open", async () => {
+    const store = setup();
+    const SPECIAL = "00000000-0000-4000-8000-000000000150";
+    store.state.meetings = [...meetings, { ...meetings[0], id: SPECIAL, number: 150, title: "Meeting #150", starts_at: "2026-12-31T10:30:00.000Z" }];
+    store.state.meeting_role_slots = [...slots, { id: "00000000-0000-4000-8000-0000000001b1", meeting_id: SPECIAL, role_name: "General Evaluator", person_id: null, guest_name: null }];
+    const { sent, mail } = transport();
+    const run = await runWeeklyJob(deps(store, mail));
+    expect(run).toMatchObject({ outcome: "ok", meetingNumber: 150, message: "still_open", sent: 4 });
+    expect(sent.map((m) => [m.to, m.subject])).toEqual([
+      ["asha.test@example.com", "Still open for Meeting #150"],
+      ["ravi.test@example.com", "Still open for Meeting #150"],
+      ["asha.test@example.com", "Roles open for Meeting #106"],
+      ["ravi.test@example.com", "Roles open for Meeting #106"],
+    ]);
+  });
+});
+
 describe("send error codes", () => {
   it("are short codes from the error, never its text", () => {
     expect(sendErrorCode(new Error("Resend answered 429"))).toBe("resend_429");

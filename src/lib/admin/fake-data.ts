@@ -507,7 +507,7 @@ export class FakeAdminData implements AdminData {
     };
   }
 
-  async weeklyStatus(meetingId: string | null): Promise<WeeklyStatus> {
+  async weeklyStatus(meetingId: string | null, now: Date): Promise<WeeklyStatus> {
     const runs = [...this.rows(this.s.weekly_email_runs ?? [])].sort((a, b) => Date.parse(b.ran_at) - Date.parse(a.ran_at));
     const last = runs[0];
     const log = meetingId ? this.rows(this.s.weekly_email_log ?? []).filter((r) => r.meeting_id === meetingId) : [];
@@ -515,10 +515,24 @@ export class FakeAdminData implements AdminData {
       lastRun: last
         ? { ranAt: new Date(last.ran_at).toISOString(), outcome: last.outcome, meetingNumber: last.meeting_number, message: last.message, sent: last.sent, failed: last.failed, codes: [...last.error_codes] }
         : null,
-      counts: countLog(log),
+      counts: countLog(
+        log.map((r) => ({ message: r.message, status: r.status, updatedAt: new Date(r.updated_at).toISOString() })),
+        now,
+      ),
       emailsOff: this.rows(this.s.people).filter((p) => p.weekly_emails === false).map((p) => p.id),
     };
   }
+  /** As admin_weekly_test_slot: at most 5 test sends per admin in 10 minutes. */
+  async weeklyTestSlot(): Promise<boolean> {
+    this.mustBeAdmin();
+    const since = this.now().getTime() - 10 * 60_000;
+    const recent = this.s.form_rate_limits.filter((r) => r.form === "weekly_test" && r.ip_hash === this.userId && Date.parse(r.created_at) > since);
+    if (recent.length >= 5) return false;
+    this.s.form_rate_limits.push({ form: "weekly_test", ip_hash: this.userId, created_at: this.now().toISOString() });
+    this.store.persist();
+    return true;
+  }
+
 
   async listSettings(): Promise<Setting[]> {
     return this.rows(this.s.site_settings).map((r) => ({ key: r.key, value: structuredClone(r.value), isPublic: r.is_public }));

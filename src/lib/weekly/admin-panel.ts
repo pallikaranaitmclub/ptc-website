@@ -79,7 +79,7 @@ async function nextSiteMeeting(data: AdminData, now: Date): Promise<{ meeting: W
 
 export async function loadWeeklyPanel(data: AdminData, opts: WeeklyPanelOptions): Promise<WeeklyPanel> {
   const [settings, next] = await Promise.all([data.listSettings(), nextSiteMeeting(data, opts.now)]);
-  const status = await data.weeklyStatus(next?.meeting.id ?? null);
+  const status = await data.weeklyStatus(next?.meeting.id ?? null, opts.now);
   const enabled = settings.find((s) => s.key === "weekly.emails_on")?.value === true;
   const base = { enabled, lastRun: status.lastRun, counts: status.counts };
   if (!next) {

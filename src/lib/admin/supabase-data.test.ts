@@ -382,15 +382,17 @@ describe("weekly emails status through the admin's session", () => {
         ? [{ ran_at: "2026-12-02T13:00:00+00:00", outcome: "ok", meeting_number: 105, message: "roles_open", sent: 2, failed: 0, error_codes: [] }]
         : t === "weekly_email_log"
           ? [
-              { message: "roles_open", status: "sent" },
-              { message: "roles_open", status: "failed" },
-              { message: "roles_open", status: "sending" },
+              { message: "roles_open", status: "sent", updated_at: "2026-12-02T13:00:00+00:00" },
+              { message: "roles_open", status: "failed", updated_at: "2026-12-02T13:00:00+00:00" },
+              { message: "roles_open", status: "sending", updated_at: "2026-12-02T13:00:00+00:00" },
+              { message: "roles_open", status: "sending", updated_at: "2026-12-02T13:10:00+00:00" },
             ]
           : [{ id: P }],
     );
-    expect(await data.weeklyStatus(M)).toEqual({
+    // At 13:20 the first sending row is 20 minutes old (stuck: counts as failed), the second 10 minutes (in progress).
+    expect(await data.weeklyStatus(M, new Date("2026-12-02T13:20:00Z"))).toEqual({
       lastRun: { ranAt: "2026-12-02T13:00:00.000Z", outcome: "ok", meetingNumber: 105, message: "roles_open", sent: 2, failed: 0, codes: [] },
-      counts: [{ message: "roles_open", sent: 1, failed: 1 }],
+      counts: [{ message: "roles_open", sent: 1, failed: 2, sending: 1 }],
       emailsOff: [P],
     });
     expect(calls.filter((c) => c.op === "eq")).toEqual([
@@ -402,7 +404,19 @@ describe("weekly emails status through the admin's session", () => {
 
   it("with no meeting the log is not read; no runs is a null last run", async () => {
     const { calls, data } = stubDb(() => []);
-    expect(await data.weeklyStatus(null)).toEqual({ lastRun: null, counts: [], emailsOff: [] });
+    expect(await data.weeklyStatus(null, new Date())).toEqual({ lastRun: null, counts: [], emailsOff: [] });
     expect(calls.some((c) => c.table === "weekly_email_log")).toBe(false);
+  });
+
+  it("asks admin_weekly_test_slot before a test send; 42501 means not an admin", async () => {
+    const calls: { fn: string; args: unknown }[] = [];
+    const reply = (data: unknown, error: unknown = null) => ({
+      rpc: async (fn: string, args?: unknown) => (calls.push({ fn, args }), { data, error }),
+    });
+    expect(await new SupabaseAdminData(reply(true) as unknown as SupabaseClient, "00000000-0000-4000-8000-00000000a001").weeklyTestSlot()).toBe(true);
+    expect(await new SupabaseAdminData(reply(false) as unknown as SupabaseClient, "00000000-0000-4000-8000-00000000a001").weeklyTestSlot()).toBe(false);
+    expect(calls.map((c) => c.fn)).toEqual(["admin_weekly_test_slot", "admin_weekly_test_slot"]);
+    const refused = new SupabaseAdminData(reply(null, { code: "42501", message: "not_allowed" }) as unknown as SupabaseClient, "00000000-0000-4000-8000-00000000a001");
+    expect(await refused.weeklyTestSlot().catch((e: unknown) => e)).toMatchObject({ code: "not_allowed" });
   });
 });

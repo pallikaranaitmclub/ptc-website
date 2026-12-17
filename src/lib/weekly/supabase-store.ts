@@ -23,9 +23,9 @@ function toStoreError(error: RpcError): WeeklyStoreError {
 type DoorState = {
   enabled: boolean;
   meetings: { id: string; number: number; title: string; theme: string | null; starts_at: string; ends_at: string | null; venue_override: string | null; agenda_plan: unknown }[];
-  slots: ({ id: string; role_name: string; person_id: string | null; holder_name: string | null; guest: boolean } & Record<string, string | number | null | boolean>)[];
+  slots: ({ id: string; meeting_id: string; role_name: string; person_id: string | null; holder_name: string | null; guest: boolean } & Record<string, string | number | null | boolean>)[];
   people: { id: string; full_name: string; email: string; token: string }[];
-  log: { message: WeeklyMessage; person_id: string; status: "sending" | "sent" | "failed" }[];
+  log: { meeting_id: string; message: WeeklyMessage; person_id: string; status: "sending" | "sent" | "failed"; updated_at: string }[];
 };
 
 function isDoorState(v: unknown): v is DoorState {
@@ -59,7 +59,6 @@ export class SupabaseWeeklyStore implements WeeklyJobStore {
   async state(): Promise<WeeklyState> {
     const s = await this.call<unknown>("weekly_job_state", {});
     if (!isDoorState(s)) throw new WeeklyStoreError("bad_response");
-    const meetingId = s.meetings[0]?.id ?? "";
     return {
       enabled: s.enabled,
       meetings: s.meetings.map((m) => {
@@ -79,7 +78,7 @@ export class SupabaseWeeklyStore implements WeeklyJobStore {
       }),
       slots: s.slots.map((r) => ({
         id: r.id,
-        meetingId,
+        meetingId: r.meeting_id,
         roleName: r.role_name,
         personId: r.person_id,
         holderName: r.holder_name,
@@ -99,7 +98,7 @@ export class SupabaseWeeklyStore implements WeeklyJobStore {
       })),
       // The door returns only members with an email and the emails on.
       people: s.people.map((p) => ({ id: p.id, fullName: p.full_name, email: p.email, kind: "member" as const, weeklyEmails: true, token: p.token })),
-      log: s.log.map((l) => ({ meetingId, message: l.message, personId: l.person_id, status: l.status })),
+      log: s.log.map((l) => ({ meetingId: l.meeting_id, message: l.message, personId: l.person_id, status: l.status, updatedAt: new Date(l.updated_at).toISOString() })),
     };
   }
 

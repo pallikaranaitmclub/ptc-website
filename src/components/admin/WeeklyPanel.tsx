@@ -14,6 +14,7 @@ const OUTCOMES: Record<WeeklyRunOutcome, string> = {
   ok: "Sent",
   nothing_due: "Nothing to send that day",
   some_failed: "Some emails failed; they are tried again at the next run",
+  partial: "Ran out of time; the rest go at the next run",
   off: "Weekly emails are off",
   not_configured: "Not set up yet (email settings missing)",
   failed: "The run failed",
@@ -60,7 +61,9 @@ export function WeeklyPanel({ panel, testAction }: { panel: Panel; testAction: A
                   </h3>
                   <p className="text-small">
                     Would go to {m.recipients} {m.recipients === 1 ? "member" : "members"}.
-                    {count ? ` Sent so far: ${count.sent}, failed: ${count.failed}.` : ""}
+                    {count ? ` Sent so far: ${count.sent}.` : ""}
+                    {count && count.failed > 0 ? ` Failed: ${count.failed} (tried again at the next run).` : ""}
+                    {count && count.sending > 0 ? ` Sending now: ${count.sending}.` : ""}
                   </p>
                   <CopyText id={`weekly-wa-${m.message}`} label={`Copy WhatsApp text: ${m.label}`} hint="For the club WhatsApp group." text={m.whatsapp} />
                   <details>

@@ -124,19 +124,20 @@ Migration `20261219090000_weekly_emails.sql`, tests `supabase/tests/23_weekly_em
 
 - `people.weekly_emails`: on by default; off through the stop link or My profile. Changes are audited by the `people` trigger (the stop link with no actor).
 - `private.email_tokens`: `person_id` (primary key, deleted with the person), `token` (unique, `^[0-9a-f]{64}$`, from two random UUIDs). A trigger makes one for each new person; existing people got one when the migration ran.
-- `weekly_email_log`: `meeting_id`, `message` (`roles_open`, `still_open`, `details`, `final_agenda`), `person_id`, `status`, `error_code` (`^[a-z0-9_]{1,40}$`), `attempts`, `updated_at`; unique on (meeting, message, person). The job claims rows (`sending`) before it sends, then marks each `sent` or `failed`. Only a `failed` row can be claimed again; a row left `sending` by a crash is never sent again.
-- `weekly_email_runs`: `ran_at`, `outcome` (`ok`, `nothing_due`, `some_failed`, `off`, `not_configured`, `failed`), `meeting_number`, `message`, `sent`, `failed`, `error_codes` (at most 10).
+- `weekly_email_log`: `meeting_id`, `message` (`roles_open`, `still_open`, `details`, `final_agenda`), `person_id`, `status`, `error_code` (`^[a-z0-9_]{1,40}$`), `attempts`, `updated_at`; unique on (meeting, message, person). The job claims one row (`sending`) just before it sends, then marks it `sent` or `failed`. A `failed` row, or a row left `sending` for more than 15 minutes by a stopped run, can be claimed again; a `sent` row never. The job stops starting new sends after 40 seconds, so the people it did not reach stay unclaimed.
+- `weekly_email_runs`: `ran_at`, `outcome` (`ok`, `nothing_due`, `some_failed`, `partial` (stopped at its 40-second time budget), `off`, `not_configured`, `failed`), `meeting_number`, `message`, `sent`, `failed`, `error_codes` (at most 10).
 
 The job uses the anon key and its own secret (`CRON_SECRET`; its sha256 hash is `weekly_job` in `private.app_secrets`), never the service-role key. Each door checks the secret first: no hash is `PT403` `weekly_job_not_configured`, another secret `PT403` `bad_secret`.
 
 | Function | What it does | Refusals |
 |---|---|---|
-| weekly_job_state(p_secret) | jsonb: `enabled` (the switch), `meetings` (the next published `site` meeting starting within 7 days, or none), `slots` (holder: the member's full name, `Guest` for a guest), `people` (members with an email and the emails on, with their token), `log` (that meeting's send log) | the secret |
-| weekly_job_claim(p_secret, p_meeting_id, p_message, p_person_ids) | uuid[] of the people claimed now: new rows and `failed` rows (attempts + 1); only recipients | `PT400` `invalid_input`, `PT404` `meeting_not_found` (draft, `t360` or started) |
+| weekly_job_state(p_secret) | jsonb: `enabled` (the switch), `meetings` (every published `site` meeting starting within 7 days, earliest first), `slots` (with `meeting_id`; holder: the member's full name, `Guest` for a guest), `people` (members with an email and the emails on, with their token), `log` (those meetings' send log, with `meeting_id` and `updated_at`) | the secret |
+| weekly_job_claim(p_secret, p_meeting_id, p_message, p_person_ids) | uuid[] of the people claimed now: new rows, `failed` rows and rows left `sending` for over 15 minutes (attempts + 1); only recipients | `PT400` `invalid_input`, `PT404` `meeting_not_found` (draft, `t360` or started) |
 | weekly_job_mark(p_secret, p_meeting_id, p_message, p_person_id, p_ok, p_code) | a `sending` row becomes `sent` or `failed` with the code | `PT400` `invalid_input` |
 | weekly_job_record_run(p_secret, p_outcome, p_meeting_number, p_message, p_sent, p_failed, p_codes) | one run row | `PT400` `invalid_input` |
 | weekly_emails_stop(p_token) | anon and authenticated: true and the emails off for a known token, false otherwise | |
 | member_weekly_emails(), member_set_weekly_emails(p_on) | authenticated: the caller's own switch (null when the login is not linked) | `42501` signed out, `PT404` `no_linked_person`, `PT400` `invalid_input` (null) |
+| admin_weekly_test_slot() | admins: true (and counted in `private.form_rate_limits`, form `weekly_test`, keyed by the admin's user id) when they sent fewer than 5 test emails in 10 minutes, else false | `42501` not an admin |
 
 The `weekly_job_*` doors are for anon only (not authenticated). The site's switch is `site_settings` `weekly.emails_on` (not public); admins change it like any setting.
 
@@ -204,6 +205,7 @@ Visitors (role `anon`) have no rights on any table. Everything they see or send 
 | weekly_job_state, weekly_job_claim, weekly_job_mark, weekly_job_record_run | anon only (the weekly email job; needs its secret) | see "Weekly emails" |
 | weekly_emails_stop(p_token) | anon, authenticated | true when the token is known; see "Weekly emails" |
 | member_weekly_emails, member_set_weekly_emails | authenticated (a linked member) | see "Weekly emails" |
+| admin_weekly_test_slot() | authenticated (checks `is_admin()`) | the test-send limit; see "Weekly emails" |
 
 `is_admin()` is callable by logged-in users only, like the two admin functions. Everything else (helpers, triggers, retention) lives in schema `private`, which the API cannot reach. The first migration revokes the API roles' default rights and turns RLS on for each table as it is created, so nothing is reachable before the access rules exist.
 
