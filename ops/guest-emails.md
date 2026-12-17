@@ -39,6 +39,12 @@ inside the daily weekly-emails job (`/api/cron/weekly`, 6:30 PM India time) with
 
 ## Setup (Suresh, once)
 
+Apply migration 20261220090000 before you click Merge.
+
+The app is safe for a short while either way: without an invite code or the opt-in the guest form leaves the two new
+arguments out, so the old `submit_guest_registration` still matches, and the admin guest list falls back to the old
+columns. But invite links, the opt-in, stages and the guest emails need the migration, so apply it first.
+
 1. The weekly emails' setup must be done first (Resend domain, `RESEND_API_KEY`, `WEEKLY_FROM_EMAIL`, `CRON_SECRET`
    and its hash in `private.app_secrets`). The guest emails use the same sender and secret; nothing new to set.
 2. **Apply the migration** `supabase/migrations/20261220090000_guest_invites.sql` to the live database (waits for

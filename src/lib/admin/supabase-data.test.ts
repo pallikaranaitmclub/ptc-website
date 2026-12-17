@@ -200,6 +200,36 @@ describe("leaders' messages and officer notes reach the tables through the admin
     expect(calls.find((c) => c.op === "select")?.columns).toContain("inviter:people!guest_registrations_invited_by_fkey(full_name)");
   });
 
+  it("deploy order: before the guest invites migration, listGuestRegistrations falls back to the old columns instead of failing", async () => {
+    for (const code of ["42703", "PGRST200"]) {
+      const selects: string[] = [];
+      const db = {
+        from: () => {
+          let columns = "";
+          const q: Record<string, unknown> = {};
+          for (const op of ["eq", "order", "limit"]) q[op] = () => q;
+          q.select = (c: string) => ((columns = c), selects.push(c), q);
+          q.then = (resolve: (r: unknown) => unknown) =>
+            resolve(
+              columns.includes("stage")
+                ? { data: null, error: { code, message: "column guest_registrations.stage does not exist" } }
+                : {
+                    data: [{ id: A, full_name: "Priya Testguest", phone: "+91 90000 00101", email: null, visit_date: "2026-12-06", heard_from: null, alert_status: "sent", handled: false, created_at: "2026-12-01T06:00:00+00:00" }],
+                    error: null,
+                  },
+            );
+          return q;
+        },
+      };
+      const data = new SupabaseAdminData(db as unknown as SupabaseClient, "00000000-0000-4000-8000-00000000a001");
+      expect(await data.listGuestRegistrations()).toEqual([
+        expect.objectContaining({ id: A, fullName: "Priya Testguest", invitedBy: null, stage: "registered", cameOn: null, emailOptIn: false, emailsStopped: false, emailsSent: [] }),
+      ]);
+      expect(selects).toHaveLength(2);
+      expect(selects[1]).not.toContain("stage");
+    }
+  });
+
   it("saveOfficer writes the note and listOfficers reads it", async () => {
     const { calls, data } = stubDb({ id: A });
     await data.saveOfficer(null, { personId: A, role: "Secretary", termLabel: "2026-27", sortOrder: 4, note: "A note" });

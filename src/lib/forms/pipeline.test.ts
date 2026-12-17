@@ -108,6 +108,22 @@ describe("guest registration pipeline", () => {
     expect(store.state.outbox.map((m) => m.to)).toEqual(["vpm-alerts@example.com", "vpm-alerts@example.com"]);
   });
 
+  it("deploy order: without an invite code or the opt-in, the door call leaves both new arguments out, so the old function still matches", async () => {
+    const { store, deps } = setup();
+    if (!deps.runtime.ok) throw new Error("runtime");
+    const submit = vi.spyOn(deps.runtime.backend, "submitGuestRegistration");
+    store.state.invite_codes.push({ person_id: "p-asha", code: "0123456789abcdef" });
+    expect((await runGuestRegistration(guest, deps, START)).status).toBe("success");
+    const plain = submit.mock.calls[0][0];
+    expect(Object.keys(plain)).not.toContain("p_invite_code");
+    expect(Object.keys(plain)).not.toContain("p_email_opt_in");
+    expect((await runGuestRegistration({ ...guest, phone: "+91 90000 00002", by: "0123456789abcdef", email_opt_in: "on" }, deps, START)).status).toBe("success");
+    expect(submit.mock.calls[1][0]).toMatchObject({ p_invite_code: "0123456789abcdef", p_email_opt_in: true });
+    expect((await runGuestRegistration({ ...guest, phone: "+91 90000 00003", by: "0123456789abcdef" }, deps, START)).status).toBe("success");
+    expect(submit.mock.calls[2][0]).toMatchObject({ p_invite_code: "0123456789abcdef" });
+    expect(Object.keys(submit.mock.calls[2][0])).not.toContain("p_email_opt_in");
+  });
+
   it("F3 shows field errors and saves nothing", async () => {
     for (const bad of [
       { full_name: "" },

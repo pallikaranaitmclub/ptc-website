@@ -139,6 +139,9 @@ type GuestRow = {
   guest_email_log: { message: GuestMessage; status: string }[] | null;
 };
 
+const GUEST_COLUMNS_BEFORE_INVITES = "id, full_name, phone, email, visit_date, heard_from, alert_status, handled, created_at";
+const GUEST_COLUMNS = `${GUEST_COLUMNS_BEFORE_INVITES}, invited_by, email_opt_in_at, stage, came_on, came_again_on, joined_on, emails_stopped_at, inviter:people!guest_registrations_invited_by_fkey(full_name), guest_email_log(message, status)`;
+
 /** The column each stage's date goes in. */
 export const STAGE_DATE_COLUMN: Record<GuestStage, "came_on" | "came_again_on" | "joined_on" | null> = {
   registered: null,
@@ -522,15 +525,13 @@ export class SupabaseAdminData implements AdminData {
   }
 
   async listGuestRegistrations(): Promise<GuestRegistration[]> {
-    const rows = check(
-      await this.db
-        .from("guest_registrations")
-        .select(
-          "id, full_name, phone, email, visit_date, heard_from, alert_status, handled, created_at, invited_by, email_opt_in_at, stage, came_on, came_again_on, joined_on, emails_stopped_at, inviter:people!guest_registrations_invited_by_fkey(full_name), guest_email_log(message, status)",
-        )
-        .order("created_at", { ascending: false })
-        .limit(LIST_LIMIT),
-    ) as unknown as GuestRow[];
+    const read = (columns: string) => this.db.from("guest_registrations").select(columns).order("created_at", { ascending: false }).limit(LIST_LIMIT);
+    let result = await read(GUEST_COLUMNS);
+    // Deploy order: until migration 20261220090000 is applied the new columns
+    // (42703) and the inviter and log links (PGRST200) are missing. Show the
+    // list as before rather than an error.
+    if (result.error && (result.error.code === "42703" || result.error.code === "PGRST200")) result = await read(GUEST_COLUMNS_BEFORE_INVITES);
+    const rows = check(result) as unknown as GuestRow[];
     return rows.map((g) => ({
       id: g.id,
       fullName: g.full_name,
