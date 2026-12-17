@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { VISIT_ENDPOINT, buildVisitPayload, sendVisit, type PageFacts } from "./beacon";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import NotFound from "@/app/not-found";
+import { NOT_FOUND_MARKER, VISIT_ENDPOINT, buildVisitPayload, sendVisit, type PageFacts } from "./beacon";
 
 const page = (over: Partial<PageFacts> = {}): PageFacts => ({
   pathname: "/visit",
@@ -11,6 +14,7 @@ const page = (over: Partial<PageFacts> = {}): PageFacts => ({
   globalPrivacyControl: undefined,
   prerendering: false,
   landing: true,
+  notFound: false,
   ...over,
 });
 
@@ -32,6 +36,16 @@ describe("buildVisitPayload", () => {
     expect(buildVisitPayload(page({ doNotTrack: "1" }))).toBeNull();
     expect(buildVisitPayload(page({ globalPrivacyControl: true }))).toBeNull();
     expect(buildVisitPayload(page({ prerendering: true }))).toBeNull();
+  });
+
+  it("is null when the page shown is the site's not-found page, so 404s and scanner probes are not top pages", () => {
+    expect(buildVisitPayload(page({ pathname: "/wp-login.php", notFound: true }))).toBeNull();
+    expect(buildVisitPayload(page({ pathname: "/meetings/99999", notFound: true }))).toBeNull();
+  });
+
+  it("the not-found page carries the marker the beacon looks for (also used by the meeting not-found rewrite)", () => {
+    expect(NOT_FOUND_MARKER).toMatch(/^data-[a-z-]+$/);
+    expect(renderToStaticMarkup(createElement(NotFound))).toContain(`${NOT_FOUND_MARKER}=""`);
   });
 
   it("a referrer that is not a URL is left out", () => {

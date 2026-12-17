@@ -60,7 +60,25 @@ test.describe("the page view beacon", () => {
     }
   });
 
-  test("V3 a failing beacon never breaks the page (AC9)", async ({ page }) => {
+  test("V7 the not-found page sends nothing: an unknown path or an unknown meeting is not a page view", async ({ page }) => {
+    const sent: string[] = [];
+    page.on("request", (r) => {
+      if (r.url().endsWith("/api/visit")) sent.push(r.url());
+    });
+    for (const path of ["/wp-login.php", "/meetings/99999"]) {
+      const response = await page.goto(path);
+      expect(response?.status(), path).toBe(404);
+      await expect(page.getByRole("heading", { level: 1, name: /can.t find that page/ })).toBeVisible();
+      await page.waitForLoadState("networkidle");
+    }
+    expect(sent).toEqual([]);
+    // A real page after it is still counted.
+    const next = beacon(page);
+    await page.goto("/faq");
+    expect((await next).status()).toBe(204);
+  });
+
+    test("V3 a failing beacon never breaks the page (AC9)", async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
     await page.route("**/api/visit", (route) => route.abort("failed"));

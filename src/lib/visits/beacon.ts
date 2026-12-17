@@ -7,6 +7,14 @@
 
 export const VISIT_ENDPOINT = "/api/visit";
 
+/**
+ * Set on the site's not-found page (src/app/not-found.tsx), which also shows
+ * for an unknown meeting or topic number (the rewrite in src/proxy.ts). A
+ * page that carries it is not counted, so 404s and scanner probes never
+ * become top pages.
+ */
+export const NOT_FOUND_MARKER = "data-not-found";
+
 /** What the page knows when it opens. */
 export type PageFacts = {
   pathname: string;
@@ -26,6 +34,8 @@ export type PageFacts = {
   prerendering: boolean;
   /** The first page of this visit (a full page load); false after a click inside the site. */
   landing: boolean;
+  /** The page shown is the site's not-found page (it carries NOT_FOUND_MARKER). */
+  notFound: boolean;
 };
 
 /** p path, r referrer host ("" when none or our own), s/m/c utm source, medium and campaign, w screen width, l 1 on the landing page. */
@@ -35,7 +45,7 @@ const bare = (host: string) => host.toLowerCase().replace(/^www\./, "");
 
 /** The beacon's body, or null when this page view must not be counted. */
 export function buildVisitPayload(page: PageFacts): VisitPayload | null {
-  if (page.prerendering) return null;
+  if (page.prerendering || page.notFound) return null;
   if (page.doNotTrack === "1" || page.globalPrivacyControl === true) return null;
   const lower = page.pathname.toLowerCase();
   if (lower === "/admin" || lower.startsWith("/admin/")) return null;

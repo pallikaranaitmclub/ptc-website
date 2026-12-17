@@ -2,14 +2,14 @@
 
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
-import { buildVisitPayload, sendVisit } from "@/lib/visits/beacon";
+import { NOT_FOUND_MARKER, buildVisitPayload, sendVisit } from "@/lib/visits/beacon";
 
 /**
  * Counts a page view each time the visitor opens a page (src/lib/visits/).
  * Fires on a real navigation only: the first load, then each change of the
  * path. Router prefetches never change the path, and a page the browser
- * prerenders waits until it is shown. Admin pages, Do Not Track and Global
- * Privacy Control send nothing. No cookies. Renders nothing.
+ * prerenders waits until it is shown. Admin pages, the not-found page, Do Not
+ * Track and Global Privacy Control send nothing. No cookies. Renders nothing.
  */
 export function VisitBeacon() {
   const pathname = usePathname();
@@ -34,6 +34,7 @@ export function VisitBeacon() {
           globalPrivacyControl: nav.globalPrivacyControl,
           prerendering: false,
           landing: isLanding,
+          notFound: document.querySelector(`[${NOT_FOUND_MARKER}]`) !== null,
         });
         if (!payload) return;
         sendVisit(payload, {
