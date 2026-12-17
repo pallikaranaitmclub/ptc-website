@@ -54,6 +54,10 @@ export interface MemberData {
   withdrawRole(slotId: string): Promise<void>;
   /** member_update_role_details: the details of the member's own slot (only those its kind of role has). */
   updateRoleDetails(slotId: string, details: RoleDetails): Promise<void>;
+  /** member_weekly_emails: whether the member gets the weekly meeting emails; null when not linked. */
+  myWeeklyEmails(): Promise<boolean | null>;
+  /** member_set_weekly_emails: turns the member's own weekly meeting emails on or off. */
+  setMyWeeklyEmails(on: boolean): Promise<void>;
 }
 
 /**

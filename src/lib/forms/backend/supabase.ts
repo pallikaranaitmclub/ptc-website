@@ -164,4 +164,8 @@ export class SupabaseFormsBackend implements DoorsBackend {
   recordSiteVisit(args: SiteVisitArgs): Promise<boolean> {
     return this.call<boolean>("record_site_visit", args);
   }
+
+  async weeklyEmailsStop(token: string | null): Promise<boolean> {
+    return (await this.call<boolean>("weekly_emails_stop", { p_token: token })) === true;
+  }
 }

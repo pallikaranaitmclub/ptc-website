@@ -39,7 +39,10 @@ type Call =
   /** the newest audit row of people: [actor login, row id, changed columns] */
   | { op: "audit" }
   /** the photo file is put in public-media (as the owner) */
-  | { op: "file" };
+  | { op: "file" }
+  /** member_weekly_emails / member_set_weekly_emails (20261219090000_weekly_emails.sql) */
+  | { op: "weekly"; as: Who }
+  | { op: "setWeekly"; as: Who; on: boolean };
 type Outcome = string;
 
 const save = (as: Who, over: Partial<MemberProfileInput> = {}): Call => ({
@@ -85,6 +88,16 @@ const CASES: { name: string; calls: Call[]; expected: Outcome[] }[] = [
     expected: ["ok", "error:public_photo", "ok", `ok:${JSON.stringify([PEOPLE[2].id, PEOPLE[2].full_name, "Retry", null, null, true, true, true, true, true])}`],
   },
   { name: "photo consent cannot go off while the path names public-media (table check)", calls: [save("photo", { consentPhoto: false })], expected: ["error:public_photo"] },
+  {
+    name: "a member reads and turns off their own meeting reminder emails, audited with the member as actor",
+    calls: [{ op: "weekly", as: "a" }, { op: "setWeekly", as: "a", on: false }, { op: "weekly", as: "a" }, { op: "audit" }, { op: "weekly", as: "b" }],
+    expected: ["ok:true", "ok", "ok:false", `ok:${JSON.stringify([LOGIN.a, A.id, ["weekly_emails"]])}`, "ok:true"],
+  },
+  {
+    name: "turning the reminder emails on when they are on changes nothing; an unlinked login reads null and cannot save",
+    calls: [{ op: "setWeekly", as: "a", on: true }, { op: "audit" }, { op: "weekly", as: "none" }, { op: "setWeekly", as: "none", on: false }],
+    expected: ["ok", "ok:none", "ok:null", "error:not_linked"],
+  },
 ];
 
 function errorOutcome(e: unknown): Outcome {
@@ -104,6 +117,11 @@ async function runFakeCase(calls: Call[]): Promise<Outcome[]> {
       if (call.op === "read") out.push(`ok:${profileOf(await new FakeMemberData(store, LOGIN[call.as], () => NOW).myProfile())}`);
       else if (call.op === "save") {
         await new FakeMemberData(store, LOGIN[call.as], () => NOW).updateMyProfile(call.input);
+        out.push("ok");
+      } else if (call.op === "weekly") {
+        out.push(`ok:${JSON.stringify(await new FakeMemberData(store, LOGIN[call.as], () => NOW).myWeeklyEmails())}`);
+      } else if (call.op === "setWeekly") {
+        await new FakeMemberData(store, LOGIN[call.as], () => NOW).setMyWeeklyEmails(call.on);
         out.push("ok");
       } else if (call.op === "audit") {
         const a = store.state.audit_log.filter((l) => l.table_name === "people").at(-1);
@@ -173,7 +191,13 @@ function caseSql(c: { calls: Call[] }, i: number): string {
         do $$ begin raise notice 'RESULT|${tag}|ok'; end $$;`;
     }
     const body =
-      call.op === "read"
+      call.op === "weekly"
+        ? `select coalesce(public.member_weekly_emails()::text, 'null') into v;
+           raise notice 'RESULT|${tag}|ok:%', v;`
+        : call.op === "setWeekly"
+        ? `perform public.member_set_weekly_emails(${b(call.on)});
+           raise notice 'RESULT|${tag}|ok';`
+        : call.op === "read"
         ? `select coalesce((select jsonb_build_array(p.id, p.full_name, p.bio, p.phone, p.email, p.consent_profile, p.consent_photo,
                                                    p.consent_phone, p.consent_email, p.has_photo)::text
                               from public.member_my_profile() p), 'null') into v;

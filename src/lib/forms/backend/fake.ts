@@ -982,6 +982,20 @@ export class FakeFormsBackend implements DoorsBackend {
     return true;
   }
 
+  /** As weekly_emails_stop: the token is the only key; a change is audited with no actor. */
+  async weeklyEmailsStop(token: string | null): Promise<boolean> {
+    if (token === null || !/^[0-9a-f]{64}$/.test(token)) return false;
+    const row = this.store.state.email_tokens.find((t) => t.token === token);
+    const person = row && this.store.state.people.find((p) => p.id === row.person_id);
+    if (!person) return false;
+    if (person.weekly_emails !== false) {
+      person.weekly_emails = false;
+      this.store.state.audit_log.push({ actor: null, table_name: "people", row_id: person.id, action: "update", changed_columns: ["weekly_emails"], at: this.now().toISOString() });
+      this.store.persist();
+    }
+    return true;
+  }
+
   async publicCelebration(): Promise<CelebrationJson | null> {
     const now = this.now().getTime();
     const ends = (m: FakeMeetingRow) => Date.parse(m.ends_at ?? m.starts_at);

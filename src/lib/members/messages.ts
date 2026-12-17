@@ -31,6 +31,9 @@ export const MEMBER_MESSAGES = {
   meetingStarted: "This meeting has started, so roles can't be changed here. Ask the VPE.",
   withdrawClosed: "The meeting is less than 24 hours away, so you can't withdraw here. Ask the VPE.",
   notYourRole: "That role isn't yours, so you can't change it.",
+  // Weekly meeting emails
+  remindersOn: "Saved. You will get the meeting reminder emails.",
+  remindersOff: "Saved. You will not get the meeting reminder emails.",
 } as const;
 
 const BY_CODE: Record<MemberErrorCode, string> = {

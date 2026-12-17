@@ -23,7 +23,7 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
-import { requestCodeAction, saveProfileAction, signOutMemberAction, verifyCodeAction } from "./actions";
+import { requestCodeAction, saveProfileAction, saveReminderEmailsAction, signOutMemberAction, verifyCodeAction } from "./actions";
 
 const form = (values: Record<string, string>) => {
   const fd = new FormData();
@@ -221,5 +221,34 @@ describe("sign out", () => {
   it("ends the session and goes to the member login page", async () => {
     await expect(signOutMemberAction()).rejects.toThrow("redirect:/members/login?signed_out=1");
     expect(adminAuth.signOut).toHaveBeenCalled();
+  });
+});
+
+describe("Meeting reminder emails switch (weekly announcement cycle, scenario 5)", () => {
+  function member() {
+    const data = { setMyWeeklyEmails: vi.fn(async () => {}) };
+    auth.getMemberContextForAction.mockResolvedValue({ state: "member", user: { id: "u", email: null }, profile: PROFILE, data });
+    return data;
+  }
+
+  it("turns the member's own emails off when the switch is not ticked, and on when it is", async () => {
+    const data = member();
+    expect(await saveReminderEmailsAction(IDLE, form({}))).toMatchObject({ status: "ok", message: MEMBER_MESSAGES.remindersOff });
+    expect(data.setMyWeeklyEmails).toHaveBeenLastCalledWith(false);
+    expect(await saveReminderEmailsAction(IDLE, form({ weekly_emails: "on" }))).toMatchObject({ status: "ok", message: MEMBER_MESSAGES.remindersOn });
+    expect(data.setMyWeeklyEmails).toHaveBeenLastCalledWith(true);
+  });
+
+  it("signed out or not linked: nothing is saved", async () => {
+    auth.getMemberContextForAction.mockResolvedValue({ state: "signed_out" });
+    expect(await saveReminderEmailsAction(IDLE, form({}))).toMatchObject({ status: "error", message: MEMBER_MESSAGES.signedOut });
+    auth.getMemberContextForAction.mockResolvedValue({ state: "not_linked" });
+    expect(await saveReminderEmailsAction(IDLE, form({}))).toMatchObject({ status: "error", message: MEMBER_MESSAGES.notLinked });
+  });
+
+  it("a failure shows the plain message", async () => {
+    const data = member();
+    data.setMyWeeklyEmails.mockRejectedValue(new MemberError("unavailable"));
+    expect(await saveReminderEmailsAction(IDLE, form({}))).toMatchObject({ status: "error", message: MEMBER_MESSAGES.unavailable });
   });
 });
