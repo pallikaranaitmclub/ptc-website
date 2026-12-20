@@ -12,8 +12,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
-    // the admin browser-test server's copy of the build (playwright.config.ts)
+    // the admin and feedback browser-test servers' copies of the build (playwright.config.ts)
     ".next-e2e-admin/**",
+    ".next-e2e-feedback/**",
   ]),
 ]);
 

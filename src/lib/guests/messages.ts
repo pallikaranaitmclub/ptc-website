@@ -47,7 +47,13 @@ export const VISIT_EXPECTATIONS = [
   "You will hear prepared speeches, friendly feedback and short impromptu talks (Table Topics). Joining in is your choice.",
 ] as const;
 
-type Guest = { fullName: string; visitDate: string; token: string | null };
+type Guest = {
+  fullName: string;
+  visitDate: string;
+  token: string | null;
+  /** The meeting's "Rate the meeting" link (/m/<code>?tab=rate), for the thank-you; missing when there is none. */
+  rateUrl?: string | null;
+};
 
 export const guestStopUrl = (siteUrl: string, token: string) => `${siteUrl}/emails/guest-stop/${token}`;
 
@@ -130,6 +136,7 @@ export function guestEmail(message: GuestMessage, ctx: GuestContext, guest: Gues
         `Join the club: ${joinUrl(ctx)}`,
         "",
         `You are welcome again any Sunday, ${ctx.club.startTime} to ${ctx.club.endTime}.`,
+        ...(guest.rateUrl ? ["", `Tell us how it went: ${guest.rateUrl}`] : []),
       ];
       break;
     case "come_again": {
@@ -172,7 +179,12 @@ export function guestWhatsappText(message: GuestMessage, ctx: GuestContext, gues
     case "reminder":
       return [hi(guest), `See you tomorrow at ${club}, ${time}. Please arrive by ${ctx.club.arriveBy}.`, `Venue: ${where}`, `Map: ${ctx.club.mapUrl}`].join("\n");
     case "thank_you":
-      return [hi(guest), `Thank you for coming to ${club}. We hope you enjoyed the meeting.`, "Would you like to join the club? Reply here and I will help you."].join("\n");
+      return [
+        hi(guest),
+        `Thank you for coming to ${club}. We hope you enjoyed the meeting.`,
+        "Would you like to join the club? Reply here and I will help you.",
+        ...(guest.rateUrl ? [`Tell us how it went: ${guest.rateUrl}`] : []),
+      ].join("\n");
     case "come_again": {
       const next = formatCalendarDate(nextSunday(ctx, guest.visitDate), "dayMonthYear");
       return [hi(guest), `It was good to have you at ${club}. Come again this Sunday, ${next}, ${time}. Your second visit is free too.`, `Map: ${ctx.club.mapUrl}`].join("\n");

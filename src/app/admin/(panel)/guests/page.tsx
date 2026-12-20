@@ -7,6 +7,8 @@ import { EmptyState, PageHeading, PhoneLinks, cardClass } from "@/components/adm
 import { buttonClasses } from "@/components/ui/Button";
 import { formatCalendarDate, formatInIndia } from "@/lib/datetime";
 import type { GuestRegistration, Rsvp } from "@/lib/admin/types";
+import { rateUrlFor } from "@/lib/feedback/links";
+import type { MeetingRoomCode } from "@/lib/admin/types";
 import { GUEST_MESSAGE_LABELS, guestWhatsappText, guestWhatsappUrl, type GuestContext } from "@/lib/guests/messages";
 import { GUEST_MESSAGES, GUEST_STAGES } from "@/lib/guests/planner";
 import { guestClub } from "@/lib/guests/runtime";
@@ -55,8 +57,10 @@ function stageDates(g: GuestRegistration): string {
 }
 
 /** One-tap WhatsApp texts (plain wa.me links: the admin's phone sends them). */
-function WhatsappButtons({ g, ctx }: { g: GuestRegistration; ctx: GuestContext }) {
-  const links = GUEST_MESSAGES.map((m) => ({ m, url: guestWhatsappUrl(g.phone, guestWhatsappText(m, ctx, { fullName: g.fullName, visitDate: g.visitDate, token: null })) }));
+function WhatsappButtons({ g, ctx, rooms }: { g: GuestRegistration; ctx: GuestContext; rooms: MeetingRoomCode[] }) {
+  // The thank-you asks how it went: the room of the meeting the guest came to, while it still takes ratings.
+  const rateUrl = rateUrlFor(rooms, g.cameOn ?? null, ctx.now ?? new Date(), ctx.siteUrl);
+  const links = GUEST_MESSAGES.map((m) => ({ m, url: guestWhatsappUrl(g.phone, guestWhatsappText(m, ctx, { fullName: g.fullName, visitDate: g.visitDate, token: null, rateUrl })) }));
   if (links.some((l) => !l.url)) return null;
   return (
     <div className="space-y-2">
@@ -80,7 +84,12 @@ export default async function GuestsPage({ searchParams }: PageProps<"/admin/gue
   if (!admin) return null;
   const filter = parseStageFilter(one((await searchParams).stage));
   const now = serverNow();
-  const [all, rsvps, club] = await Promise.all([admin.data.listGuestRegistrations(), admin.data.listRsvps(), guestClub()]);
+  const [all, rsvps, club, rooms] = await Promise.all([
+    admin.data.listGuestRegistrations(),
+    admin.data.listRsvps(),
+    guestClub(),
+    admin.data.meetingRoomCodes().catch(() => []),
+  ]);
   const guests = filter ? all.filter((g) => g.stage === filter) : all;
   const ctx: GuestContext = { siteUrl: readWeeklyConfig(process.env).siteUrl ?? siteUrl(), club, now };
   const groups = groupByMeeting(rsvps);
@@ -173,7 +182,7 @@ export default async function GuestsPage({ searchParams }: PageProps<"/admin/gue
                   </div>
                 </dl>
                 <PhoneLinks phone={g.phone} />
-                <WhatsappButtons g={g} ctx={ctx} />
+                <WhatsappButtons g={g} ctx={ctx} rooms={rooms} />
                 <GuestStageForm
                   id={g.id}
                   name={g.fullName}

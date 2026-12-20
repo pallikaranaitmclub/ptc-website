@@ -145,6 +145,12 @@ describe("classify", () => {
     expect(isTrackedPath("/emailsx")).toBe(true);
   });
 
+  it("the meeting rooms are never tracked: the room code is in the path", () => {
+    expect(isTrackedPath("/m/0123456789abcdef")).toBe(false);
+    expect(isTrackedPath("/m")).toBe(false);
+    expect(isTrackedPath("/meetings/106")).toBe(true);
+  });
+
   it("device comes from the screen width", () => {
     expect(deviceFromWidth(375)).toBe("phone");
     expect(deviceFromWidth(767)).toBe("phone");

@@ -335,6 +335,48 @@ export type DashboardCounts = {
   newMessages: number;
 };
 
+/** One row of admin_meeting_rating_summary(): meetings with ratings, newest first. */
+export type RatingSummary = {
+  meetingId: string;
+  meetingNumber: number;
+  meetingTitle: string;
+  startsAt: string;
+  ratings: number;
+  /** Rounded to 2 places by the database. */
+  averageStars: number;
+  memberRatings: number;
+  guestRatings: number;
+};
+
+/** public.meeting_ratings as admins read it (who wrote one is never stored here). */
+export type AdminRating = {
+  id: string;
+  meetingId: string;
+  meetingNumber: number | null;
+  stars: number;
+  enjoyed: string | null;
+  improve: string | null;
+  comeAgain: "yes" | "maybe" | "no" | null;
+  name: string | null;
+  isMember: boolean;
+  createdAt: string;
+};
+
+/** public.feedback_slips as admins read it, with the speaker's name. */
+export type AdminSlip = {
+  id: string;
+  meetingId: string;
+  meetingNumber: number | null;
+  speakerName: string | null;
+  wentWell: string | null;
+  tryNext: string | null;
+  writerName: string | null;
+  createdAt: string;
+};
+
+/** The room code of a published meeting (public.meeting_rooms). */
+export type MeetingRoomCode = { meetingId: string; number: number; startsAt: string; code: string };
+
 export interface AdminData {
   /** public.is_admin() for the signed-in user. */
   isAdmin(): Promise<boolean>;
@@ -347,6 +389,17 @@ export interface AdminData {
   /** Moves a guest to a stage with its date (YYYY-MM-DD): came sets came_on, came_again came_again_on, joined joined_on. Audited. */
   setGuestStage(id: string, stage: GuestStage, date: string): Promise<void>;
   listRsvps(): Promise<Rsvp[]>;
+
+  // Meeting feedback and voting (20261221090000_feedback_voting.sql) -------------------------
+  /** admin_meeting_rating_summary(): refused (not_allowed) for anyone who is not an admin. */
+  ratingSummary(): Promise<RatingSummary[]>;
+  /** Ratings and slips, newest first, all or for one meeting. */
+  listFeedback(meetingId: string | null): Promise<{ ratings: AdminRating[]; slips: AdminSlip[] }>;
+  /** Removes a slip or a rating for good (audited). */
+  deleteFeedbackSlip(id: string): Promise<void>;
+  deleteMeetingRating(id: string): Promise<void>;
+  /** The room code of every published meeting (for the thank-you text's rating link). */
+  meetingRoomCodes(): Promise<MeetingRoomCode[]>;
 
   listContactMessages(): Promise<ContactMessage[]>;
   setMessageHandled(id: string, handled: boolean): Promise<void>;

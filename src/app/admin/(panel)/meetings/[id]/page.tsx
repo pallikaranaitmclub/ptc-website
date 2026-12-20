@@ -85,6 +85,14 @@ export default async function EditMeetingPage({ params, searchParams }: PageProp
         </Notice>
       )}
       {saved === "draft" && <Notice tone="ok">Saved as a draft. It is not on the website.</Notice>}
+      {meeting.status === "published" && (
+        <p>
+          <Link href={`/members/host/${meeting.number}`} className={`${linkClass} inline-flex min-h-11 items-center`} data-testid="run-voting">
+            Run voting and feedback for this meeting
+          </Link>
+          <span className="block text-small text-ink-soft">The room QR code, the names on the ballot, open and close voting, live results and winners.</span>
+        </p>
+      )}
       <MeetingForm
         key={`${meeting.id}-${saved ?? ""}-${addedLeader?.id ?? ""}`}
         action={saveMeeting}

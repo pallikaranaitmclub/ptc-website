@@ -9,6 +9,7 @@ export const ADMIN_NAV = [
   { href: "/admin", label: "Dashboard" },
   { href: "/admin/visitors", label: "Visitors" },
   { href: "/admin/guests", label: "Guests and RSVPs" },
+  { href: "/admin/feedback", label: "Feedback" },
   { href: "/admin/messages", label: "Messages" },
   { href: "/admin/guestbook", label: "Guestbook" },
   { href: "/admin/meetings", label: "Meetings" },

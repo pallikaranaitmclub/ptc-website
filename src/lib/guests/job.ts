@@ -11,6 +11,7 @@
 import type { FormLogger } from "@/lib/forms/log";
 import type { MailTransport } from "@/lib/forms/mail";
 import { DEFAULT_BUDGET_MS, DEFAULT_PAUSE_MS, sendErrorCode } from "@/lib/weekly/job";
+import { rateUrlForRoom } from "@/lib/feedback/links";
 import { isCode } from "@/lib/weekly/store";
 import { guestEmail, type GuestContext } from "./messages";
 import { planGuestEmails } from "./planner";
@@ -104,7 +105,8 @@ export async function runGuestJob(deps: GuestJobDeps): Promise<GuestRun> {
     if (!claimed) continue; // another run has it, or it was sent meanwhile
     if (attempted > 0) await (deps.sleep ?? wait)(deps.pauseMs ?? DEFAULT_PAUSE_MS);
     attempted += 1;
-    const email = guestEmail(message, ctx, reg);
+    // The thank-you asks how it went: the room of the meeting they came to, while it takes ratings.
+    const email = guestEmail(message, ctx, { ...reg, rateUrl: rateUrlForRoom(reg.roomCode, reg.cameOn, deps.now, deps.siteUrl) });
     let code: string | null = null;
     try {
       await deps.mail.send({ from: deps.from, to: reg.email, subject: email.subject, text: email.text });

@@ -15,7 +15,7 @@ type Rpc = Pick<SupabaseClient, "rpc">;
 
 type DoorState = {
   enabled: boolean;
-  registrations: { id: string; full_name: string; email: string; visit_date: string; stage: GuestStage; came_on: string | null; opted_in: boolean; token: string }[];
+  registrations: { id: string; full_name: string; email: string; visit_date: string; stage: GuestStage; came_on: string | null; opted_in: boolean; token: string; room_code?: string | null }[];
   log: { registration_id: string; message: GuestMessage; status: "sending" | "sent" | "failed"; updated_at: string }[];
 };
 
@@ -58,6 +58,7 @@ export class SupabaseGuestStore implements GuestJobStore {
         cameOn: r.came_on,
         optedIn: r.opted_in === true,
         token: r.token,
+        roomCode: r.room_code ?? null,
       })),
       log: s.log.map((l) => ({ registrationId: l.registration_id, message: l.message, status: l.status, updatedAt: new Date(l.updated_at).toISOString() })),
     };

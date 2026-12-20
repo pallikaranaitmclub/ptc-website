@@ -95,13 +95,16 @@ declare
     'contact_messages',    $q$insert into public.contact_messages (full_name, message, consent_at) values ('Admin Contact', 'Note', now()) returning id::text$q$,
     't360_meetings',       $q$insert into public.t360_meetings (t360_meeting_id, meeting_date) values ('e3600000-0000-4000-8000-0000000000a1', '2099-04-05') returning t360_meeting_id::text$q$,
     'meeting_roles',       $q$insert into public.meeting_roles (t360_role_id, t360_meeting_id, role_name, status) values ('e3610000-0000-4000-8000-0000000000a1', 'e3600000-0000-4000-8000-000000000001', 'Timer', 'open') returning id::text$q$,
-    'meeting_role_slots',  $q$insert into public.meeting_role_slots (meeting_id, role_name) values ('12000000-0000-4000-8000-000000000150', 'Admin Slot') returning id::text$q$
+    'meeting_role_slots',  $q$insert into public.meeting_role_slots (meeting_id, role_name) values ('12000000-0000-4000-8000-000000000150', 'Admin Slot') returning id::text$q$,
+    'vote_candidates',     $q$insert into public.vote_candidates (meeting_id, category, name) values ('12000000-0000-4000-8000-000000000150', 'best_role_player', 'Admin Candidate') returning id::text$q$,
+    'vote_winners',        $q$insert into public.vote_winners (meeting_id, category, candidate_name) values ('12000000-0000-4000-8000-000000000150', 'best_evaluator', 'Admin Winner') returning id::text$q$
   );
 begin
   for r in select c2.relname
              from pg_class c2 join pg_namespace s on s.oid = c2.relnamespace
             where s.nspname = 'public' and c2.relkind in ('r', 'p') and c2.relname not in ('audit_log', 't360_sync_runs', 'site_visits', 'weekly_email_log', 'weekly_email_runs',
-                                  'invite_codes', 'guest_email_log', 'guest_email_runs')
+                                  'invite_codes', 'guest_email_log', 'guest_email_runs',
+                                  'meeting_rooms', 'feedback_slips', 'meeting_ratings')
             order by 1 loop
     t := r.relname;
     perform tests.ok(ins ? t, format('DB2 admin test covers public.%s', t));
@@ -179,6 +182,22 @@ select tests.throws($$update public.weekly_email_runs set outcome = 'ok'$$, '425
 select tests.throws($$delete from public.weekly_email_log$$, '42501', 'DB2 admin cannot delete from weekly_email_log');
 rollback;
 
+-- meeting_rooms: made by a trigger, voting changed by doors. Admins read only.
+-- feedback_slips and meeting_ratings: written by doors; admins read and delete
+-- (moderation, audited) but never edit.
+begin;
+select tests.as_user(tests.admin_id());
+select tests.ok(tests.cnt('select * from public.meeting_rooms') > 0, 'DB2 admin can read meeting_rooms');
+select tests.throws($$insert into public.meeting_rooms (meeting_id, code) values ('12000000-0000-4000-8000-000000000001', 'abcdefabcdefabcd')$$,
+                    '42501', 'DB2 admin cannot insert into meeting_rooms');
+select tests.throws($$update public.meeting_rooms set voting_status = 'open'$$, '42501', 'DB2 admin cannot update meeting_rooms');
+select tests.ok(tests.cnt('select * from public.feedback_slips') > 0 and tests.cnt('select * from public.meeting_ratings') > 0,
+                'DB2 admin can read feedback_slips and meeting_ratings');
+select tests.throws($$update public.feedback_slips set went_well = 'x'$$, '42501', 'DB2 admin cannot edit feedback_slips');
+select tests.throws($$update public.meeting_ratings set stars = 1$$, '42501', 'DB2 admin cannot edit meeting_ratings');
+select tests.lives($$delete from public.meeting_ratings$$, 'DB2 admin can delete meeting_ratings');
+rollback;
+
 -- Functions in public: anon may execute only the allowlisted doors.
 do $$
 declare
@@ -190,7 +209,8 @@ declare
     'submit_contact_message', 'mark_alert_status', 'public_meeting_roles', 't360_apply_snapshot',
     'public_meeting_slots', 'public_meeting_agenda', 'record_site_visit',
     'weekly_job_state', 'weekly_job_claim', 'weekly_job_mark', 'weekly_job_record_run', 'weekly_emails_stop',
-    'guest_job_state', 'guest_job_claim', 'guest_job_mark', 'guest_job_record_run', 'guest_emails_stop'];
+    'guest_job_state', 'guest_job_claim', 'guest_job_mark', 'guest_job_record_run', 'guest_emails_stop',
+    'public_meeting_room', 'room_cast_vote', 'room_my_votes', 'room_submit_slip', 'room_rate_meeting'];
   -- anon only: the T360 sync and the weekly email job call these with the
   -- anon key and their own secret.
   anon_only constant text[] := array['t360_apply_snapshot',
@@ -202,10 +222,14 @@ declare
     'member_my_profile', 'member_update_profile',
     'member_book_role', 'member_withdraw_role', 'member_update_role_details', 'member_my_roles',
     'member_weekly_emails', 'member_set_weekly_emails', 'member_invite_code',
-    'admin_visitor_stats', 'admin_weekly_test_slot'];
+    'admin_visitor_stats', 'admin_weekly_test_slot',
+    'member_meeting_room', 'member_my_rooms', 'member_fill_candidates', 'member_add_candidate',
+    'member_rename_candidate', 'member_remove_candidate', 'member_set_voting', 'member_vote_results',
+    'member_save_winner', 'member_cast_vote', 'member_my_votes', 'member_submit_slip',
+    'member_my_feedback_slips', 'member_rate_meeting', 'admin_meeting_rating_summary'];
   -- Admin-only readers that run with the caller's rights, so RLS applies as well
   -- as their own is_admin() check (never SECURITY DEFINER).
-  invoker_admin constant text[] := array['admin_visitor_stats'];
+  invoker_admin constant text[] := array['admin_visitor_stats', 'admin_meeting_rating_summary'];
   allow_auth text[];
   got text[];
 begin

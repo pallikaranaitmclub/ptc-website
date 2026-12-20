@@ -73,11 +73,11 @@ export const SEED_T360 = {
  * turn on "Show my profile".
  */
 export const SEED_MEMBER = {
-  personId: id(80),
+  personId: id(96),
   name: "Nila Membertest",
   phone: "+91 90000 00080",
   email: "nila.membertest@example.com",
-  awardId: id(81),
+  awardId: id(97),
   award: "Member Login Award Test",
 } as const;
 

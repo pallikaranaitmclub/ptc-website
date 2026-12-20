@@ -17,7 +17,7 @@ export const SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/si
  * member_login the member code request; with the real database Supabase Auth
  * checks their tokens (CAPTCHA protection).
  */
-export type TurnstileAction = "visit" | "contact" | "rsvp" | "guestbook" | "admin_login" | "admin_reset" | "member_login";
+export type TurnstileAction = "visit" | "contact" | "rsvp" | "guestbook" | "admin_login" | "admin_reset" | "member_login" | "room";
 
 export type TurnstileVerifier = (token: string, ip: string | null, action: TurnstileAction) => Promise<boolean>;
 

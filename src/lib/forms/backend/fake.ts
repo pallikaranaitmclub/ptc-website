@@ -3,6 +3,7 @@ import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { MailMessage, MailTransport } from "../mail";
 import { indiaDate } from "../visit-dates";
+import { emptyFeedbackTables, type FeedbackFakeTables } from "../../feedback/fake-tables";
 import {
   DoorError,
   type AwardCategory,
@@ -385,7 +386,7 @@ export type FakeSiteVisitRow = {
   country: string | null;
 };
 
-export type FakeState = {
+export type FakeState = FeedbackFakeTables & {
   guest_registrations: FakeGuestRow[];
   contact_messages: FakeContactRow[];
   form_rate_limits: { form: string; ip_hash: string; created_at: string }[];
@@ -423,6 +424,7 @@ export type FakeState = {
 
 export function emptyFakeState(): FakeState {
   return {
+    ...emptyFeedbackTables(),
     guest_registrations: [],
     contact_messages: [],
     form_rate_limits: [],
