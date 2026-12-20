@@ -32,6 +32,13 @@ Supabase Postgres. Migrations live in `supabase/migrations` (forward only, appli
 | weekly_email_log | one row per (meeting, message, person) of the weekly emails: status `sending`, `sent` or `failed`, short error code, attempts; unique, so an email goes at most once | admins read only; only the `weekly_job_*` doors write; no audit trigger |
 | weekly_email_runs | one row per run of the weekly email job: time, outcome, meeting number, message, counts, up to 10 error codes; never names or emails | admins read only; only `weekly_job_record_run` writes; no audit trigger |
 | site_visits | one row per public page view or saved form (`kind` `view`, `guest_registration`, `contact`, `rsvp`): time, daily visitor code, path, referrer host, source group, utm values, device, country; never an IP address or user agent | admins read only; only `record_site_visit` writes; no audit trigger |
+| meeting_rooms | one room per meeting (made by a trigger): 16-hex `code` for `/m/<code>`, `voting_status` (`not_open`, `open`, `closed`) and its times | admins read only; doors write; changes audited (not the insert) |
+| vote_candidates | vote candidates per meeting and category: `name`, optional `person_id` | admins (`admin_all`, audited); the TMOD through the `member_*` room doors |
+| vote_winners | one saved winner per meeting and category: `candidate_name`, optional `person_id` | admins (`admin_all`, audited); the TMOD through `member_save_winner` |
+| feedback_slips | slips to a speaker who is a person: `went_well`, `try_next`, optional `writer_name`; no writer identity | admins read and delete (delete audited); the speaker through `member_my_feedback_slips()`; written by doors |
+| meeting_ratings | stars 1 to 5, `enjoyed`, `improve`, `come_again`, optional `name`, `is_member`; no writer identity | admins read and delete (delete audited); written by doors |
+| private.vote_ballots, private.votes | one ballot per meeting per member (`person_id`) or guest (sha256 of the ballot token); one vote per ballot and category | nobody through the API, admins included; results only as counts |
+| private.meeting_rating_authors | which member (`p:<person>`) or ballot token (`t:<hash>`) wrote which rating, only to keep one each | nobody through the API |
 | audit_log | who changed which row or storage file and which columns (never the values) | admins read; only triggers write |
 | private.form_rate_limits | form, ip_hash, time | nobody through the API |
 | private.guest_email_tokens | one stop-link token per guest registration (64 hex characters), made by a trigger | nobody through the API; only `guest_job_state` hands tokens to the job |
@@ -56,6 +63,7 @@ the keys stable; the list lives in `src/lib/content/settings.ts`.
 | president.consent | switch: the President agreed to the message, name and photo being on the website. The section shows only with a message, a name and this on; otherwise nothing. No photo is stored in settings: the photo is the one of the person who holds `President` in the newest term `public_excom()` returns (so only with their `consent_profile` and `consent_photo`); without one the message shows alone, alt text "<name>, President of Pallikaranai Toastmasters Club" | always on |
 | weekly.emails_on | switch: "Send weekly emails" (JSON `true` or `false`); missing means off. Saved by its own form on Settings, not in `src/lib/content/settings.ts` | always off |
 | guest.emails_on | switch: "Send guest emails" (JSON `true` or `false`); missing means off. Its own form on Settings, separate from the weekly switch | always off |
+| vote.members_only | switch: only signed-in members may vote in the meeting room (JSON `true`); missing or anything else means everyone in the room votes. `public_meeting_room` returns it as `members_only` | always off |
 
 ## Meeting photos by kind
 
@@ -200,6 +208,45 @@ Migration `20261220090000_guest_invites.sql`, tests `supabase/tests/24_guest_inv
 
 The `guest_job_*` doors are for anon only, like the `weekly_job_*` doors.
 
+## Meeting feedback and voting
+
+Migration `20261221090000_feedback_voting.sql`, tests `supabase/tests/25_feedback_voting_test.sql`. One room code per meeting. The Toastmaster of the Day (TMOD) or an admin shows a QR code that opens `/m/<code>`: Vote, Feedback slips, Rate the meeting.
+
+- Room: `meeting_rooms.code` is 16 lower-case hex characters (64 random bits, like invite codes), made by a trigger for every new meeting (and for every meeting when the migration ran). A code works only for a published meeting, from its India date (`starts_at` in Asia/Kolkata) to 7 days after; after that, a draft, an unknown or a malformed code all look the same (null or `room_not_found`). Before the India date the room shows with `window_open` false.
+- Voting status: `not_open` -> `open` -> `closed`; a closed vote may be opened again, but never 4 hours or more after `starts_at`: from then an open vote counts as `closed` everywhere (`voting_status` in every door is this effective status). Opening needs the India date to have come and at least one candidate.
+- Categories (fixed): `best_speaker`, `best_evaluator`, `best_table_topics`, `best_role_player`. Candidates change only while the vote has never opened (`not_open`); admins writing the table are not bound by this (deleting a candidate deletes its votes).
+- Filling from roles (`member_fill_candidates`): the booked website slots of a `site` meeting, or for a `t360` meeting the booked T360 roles of the only T360 meeting on its India date (when no other published meeting has that date, as `public_meeting_roles`). Prepared Speaker, Ice Breaker, Educational and Keynote slots are `best_speaker`; `Evaluator`/`Speech Evaluator` (with a number) `best_evaluator` (not the General Evaluator); Table Topics Speaker `best_table_topics`; every other booked role (TMOD, General Evaluator, Table Topics Master, Timer, Ah Counter, Grammarian, ...) `best_role_player`. Name: the person's `full_name`, else the slot's guest name or the T360 name. A person or a name (case and extra spaces ignored) already in the category is skipped, so it can run again.
+- Host: an admin (`is_admin()`), or the signed-in member whose person holds the meeting's Toastmaster of the Day role: its website slot for a `site` meeting, the linked booked T360 role of the same India date for a `t360` meeting (`private.person_is_tmod`).
+- Ballots: a member votes as their person (one ballot per meeting whatever the device); a guest by a ballot token the server keeps in an httpOnly cookie (32 to 128 of `A-Z a-z 0-9 _ -`; only its sha256 is stored). One vote per ballot and category; voting again replaces the choice while open. The candidate must be of that meeting and category. Ballots and votes are in schema `private`: no API role, admins included, can read them, and no door returns who voted for whom.
+- Feedback slips go to `best_speaker` candidates that have a person. A slip stores no writer identity, and writing one adds no audit row (its actor would name the member); an admin's delete is audited. The same applies to ratings: one per member or per ballot token, the key kept in `private.meeting_rating_authors`.
+- Rate limits (`private.form_rate_limits`, per `ip_hash` per hour): 60 new guest ballots (`vote_ballot`; a vote on an existing ballot is not counted), 30 guest slips (`feedback_slip`, and 30 an hour per member), 30 guest ratings including updates (`meeting_rating`).
+
+Room doors. Write doors check, in order: gate secret (guest doors), inputs (room, voting state, choice, text), rate limit, save. Text: one-line fields collapse spaces; slips and rating texts keep line breaks (CR LF becomes LF, tabs spaces); all are trimmed, blank is null, and a control character or a hiding format character is refused.
+
+| Function | Who may call | Returns | Errors |
+|---|---|---|---|
+| public_meeting_room(p_code) | anon, authenticated | jsonb or null: `meeting_number`, `title`, `starts_at`, `india_date`, `window_open`, `window_ends_on`, `voting_status`, `members_only`, `candidates` (`candidate_id`, `category`, `name`; only while open, else `[]`), `slip_targets` (`candidate_id`, `full_name`; once `window_open`, else `[]`) | none (null) |
+| room_cast_vote(p_gate_secret, p_ip_hash, p_room_code, p_ballot_token, p_category, p_candidate_id) | the Next.js server (gate secret) | nothing | `PT403` `gate_not_configured`/`gate_rejected`, `PT400` `invalid_input` (`ip_hash`, `ballot_token`, `category`, `candidate_id`), `PT404` `room_not_found`, `PT409` `voting_not_open`, `PT403` `members_only`, `PT429` `rate_limited` |
+| room_my_votes(p_gate_secret, p_room_code, p_ballot_token) | the Next.js server | rows `category`, `candidate_id` of that token's ballot (none for an unknown room) | gate, `PT400` `ballot_token` |
+| room_submit_slip(p_gate_secret, p_ip_hash, p_room_code, p_candidate_id, p_went_well, p_try_next, p_writer_name) | the Next.js server | slip id | gate, `PT404` `room_not_found`, `PT409` `room_not_open`, `PT400` `invalid_input` (`candidate_id` not a speaker with a person, `went_well`/`try_next` over 500, `feedback` both blank, `writer_name` over 100), `PT429` |
+| room_rate_meeting(p_gate_secret, p_ip_hash, p_room_code, p_ballot_token, p_stars, p_enjoyed, p_improve, p_come_again, p_name) | the Next.js server | rating id (the same id when the token rates again) | gate, `PT404`, `PT409` `room_not_open`, `PT400` (`stars` 1 to 5 required, `enjoyed`/`improve` over 1000, `come_again` not `yes`/`maybe`/`no`, `name` over 100, `ballot_token`), `PT429` |
+| member_cast_vote(p_room_code, p_category, p_candidate_id) | authenticated (a linked member) | nothing | `42501` signed out, `PT404` `no_linked_person`, `PT404` `room_not_found`, `PT409` `voting_not_open`, `PT400` (`category`, `candidate_id`) |
+| member_my_votes(p_room_code) | authenticated | the caller's `category`, `candidate_id` rows | |
+| member_submit_slip(p_room_code, p_candidate_id, p_went_well, p_try_next, p_writer_name) | authenticated (a linked member) | slip id | as `room_submit_slip` without the gate; `PT429` after 30 an hour |
+| member_rate_meeting(p_room_code, p_stars, p_enjoyed, p_improve, p_come_again, p_name) | authenticated (a linked member) | rating id (`is_member` true; again updates it) | as `room_rate_meeting` without the gate and limit |
+| member_my_feedback_slips() | authenticated | the caller's slips as speaker: `slip_id`, `meeting_number`, `meeting_title`, `meeting_starts_at`, `went_well`, `try_next`, `writer_name`, `created_at`, newest meeting first | |
+| member_meeting_room(p_meeting_number) | the meeting's TMOD or an admin | jsonb: `meeting_id`, `meeting_number`, `title`, `status`, `starts_at`, `india_date`, `window_ends_on`, `room_code`, `voting_status`, `voting_opened_at`, `voting_closed_at`, `auto_close_at`, `candidates` (with `person_id`), `winners` (`category`, `candidate_name`, `person_id`) | `42501`, `PT404` `meeting_not_found`, `PT403` `not_room_host` |
+| member_my_rooms() | authenticated | `meeting_id`, `meeting_number`, `title`, `starts_at`, `voting_status` of published meetings from 7 days ago to 7 days ahead (India dates) the caller hosts (all for an admin) | |
+| member_fill_candidates(p_meeting_number) | TMOD or admin | how many candidates were added | host errors, `PT409` `voting_started` |
+| member_add_candidate(p_meeting_number, p_category, p_name, p_person_id default null) | TMOD or admin | candidate id | host errors, `PT400` (`category`, `name` 1 to 100, `person_id` unknown), `PT409` `voting_started`, `PT409` `duplicate_candidate` |
+| member_rename_candidate(p_candidate_id, p_name), member_remove_candidate(p_candidate_id) | TMOD or admin | nothing | `42501`, `PT404` `candidate_not_found`, `PT403` `not_room_host`, `PT400` `name`, `PT409` `voting_started`, `PT409` `duplicate_candidate` (rename) |
+| member_set_voting(p_meeting_number, p_status) | TMOD or admin | the effective status | host errors, `PT400` `status` (only `open` or `closed`), `PT409` `voting_auto_closed`, `too_early`, `no_candidates` (open), `voting_not_open` (close a vote that is not open) |
+| member_vote_results(p_meeting_number) | TMOD or admin | `category`, `candidate_id`, `name`, `person_id`, `votes` (0 included), any time | host errors |
+| member_save_winner(p_meeting_number, p_category, p_candidate_id) | TMOD (until 7 days after the India date) or admin | nothing; a null candidate clears the category | host errors, `PT400` (`category`, `candidate_id`), `PT409` `voting_not_closed`, `PT409` `room_closed` (TMOD after the 7 days) |
+| admin_meeting_rating_summary() | admins (caller's rights; others `42501`) | per meeting with ratings: `meeting_id`, `meeting_number`, `meeting_title`, `starts_at`, `ratings`, `average_stars` (2 decimals), `member_ratings`, `guest_ratings`, newest first | |
+
+"Host errors" are `42501` signed out, `PT404` `meeting_not_found`, `PT403` `not_room_host`. Admins read `meeting_rooms`, `feedback_slips` and `meeting_ratings`, delete slips and ratings, and write `vote_candidates` and `vote_winners` directly.
+
 ## Doors
 
 | Door | Who may call | Returns |
@@ -235,6 +282,11 @@ The `guest_job_*` doors are for anon only, like the `weekly_job_*` doors.
 | member_invite_code() | authenticated (a linked member) | the member's own invite code |
 | member_weekly_emails, member_set_weekly_emails | authenticated (a linked member) | see "Weekly emails" |
 | admin_weekly_test_slot() | authenticated (checks `is_admin()`) | the test-send limit; see "Weekly emails" |
+| public_meeting_room(p_code) | anon, authenticated | the room of a valid code, or null; see "Meeting feedback and voting" |
+| room_cast_vote, room_my_votes, room_submit_slip, room_rate_meeting | the Next.js server only (needs the gate secret) | see "Meeting feedback and voting" |
+| member_cast_vote, member_my_votes, member_submit_slip, member_rate_meeting, member_my_feedback_slips | authenticated (a linked member) | see "Meeting feedback and voting" |
+| member_meeting_room, member_my_rooms, member_fill_candidates, member_add_candidate, member_rename_candidate, member_remove_candidate, member_set_voting, member_vote_results, member_save_winner | authenticated (the meeting's TMOD or an admin) | see "Meeting feedback and voting" |
+| admin_meeting_rating_summary() | admins (caller's rights, refuses others with 42501) | rating average and counts per meeting |
 
 `is_admin()` is callable by logged-in users only, like the two admin functions. Everything else (helpers, triggers, retention) lives in schema `private`, which the API cannot reach. The first migration revokes the API roles' default rights and turns RLS on for each table as it is created, so nothing is reachable before the access rules exist.
 
@@ -308,6 +360,8 @@ After that, admins add other admins by email on the Team screen (`admin_add_by_e
 | weekly_email_log | 3 months after its meeting ends (or starts, with no end) |
 | weekly_email_runs | 90 days after `ran_at` |
 | guest_email_runs | 90 days after `ran_at` |
+| feedback_slips, meeting_ratings (with their authors) | 12 months after created |
+| private.vote_ballots (with their votes), vote_candidates | 3 months after their meeting ends (or starts, with no end); `vote_winners` are kept |
 
 The retention migration fails with `pg_cron_unavailable` if pg_cron cannot be enabled, so the job is never skipped quietly. Enable pg_cron (Database, Extensions) and apply it again. Only the local test runner sets `ptc.allow_missing_cron = 'on'` to skip the schedule; never set it on a real project.
 

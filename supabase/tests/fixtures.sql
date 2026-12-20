@@ -146,3 +146,16 @@ insert into public.guest_email_log (registration_id, message, status) values
 
 insert into public.guest_email_runs (ran_at, outcome, sent, failed) values
   (now() - interval '1 hour', 'ok', 1, 0);
+
+-- Meeting feedback and voting (20261221090000_feedback_voting.sql): every
+-- meeting already has a room (made by the trigger); one candidate and one
+-- saved winner for meeting 1, one feedback slip to Asha and one rating.
+insert into public.vote_candidates (id, meeting_id, category, name, person_id) values
+  ('f7700000-0000-4000-8000-000000000001', '12000000-0000-4000-8000-000000000001', 'best_speaker', 'Asha Testperson',
+   '10000000-0000-4000-8000-000000000001');
+insert into public.vote_winners (meeting_id, category, candidate_name, person_id) values
+  ('12000000-0000-4000-8000-000000000001', 'best_speaker', 'Asha Testperson', '10000000-0000-4000-8000-000000000001');
+insert into public.feedback_slips (meeting_id, speaker_person_id, went_well, try_next, writer_name) values
+  ('12000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', 'Clear structure', 'Slow down', null);
+insert into public.meeting_ratings (meeting_id, stars, enjoyed, come_again, is_member) values
+  ('12000000-0000-4000-8000-000000000001', 5, 'Friendly people', 'yes', false);
