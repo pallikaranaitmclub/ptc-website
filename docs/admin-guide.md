@@ -107,15 +107,15 @@ Each meeting has its own QR code. It opens a page on people's phones with three 
 2. Before the meeting: tap **Fill from roles**. It lists the booked speakers, evaluators, Table Topics speakers and role players under the four awards. Add a name that is missing (a guest who took a role), rename or remove one. Names can change only until you open voting.
 3. Show the QR code on your phone or the screen, or tap **Copy for WhatsApp** and post the link in the meeting group.
 4. Near the end, tap **Open voting**. Voting can open only on the meeting day. People tap one name in each award and can change it until you close. The results show live on your screen; nobody can see who voted for whom.
-5. Tap **Close voting**. If you forget, it closes by itself 4 hours after the meeting starts. If it says "Tie at the top", decide the winner. Choose the winner of each award and tap **Save winner** (the leading name is chosen for you). The TMOD can save winners up to 7 days after the meeting; after that, ask an admin.
+5. Tap **Close voting**. Once closed, voting cannot open again. If you forget, it closes by itself 4 hours after the meeting starts (the screen then says "Voting closed by itself 4 hours after the start."); changing the start time afterwards does not open it again. If it says "Tie at the top", decide the winner. Choose the winner of each award and tap **Save winner** (the leading name is chosen for you). The TMOD can save winners up to 7 days after the meeting; after that, ask an admin.
 6. The link works on the meeting day and for 7 days after (for slips and ratings). After that it says "This link is not active."
 
 ## Feedback
-1. **Feedback slips** are short notes to a prepared speaker: what worked well and one thing to try next time. The writer may leave their name or stay anonymous. Each speaker reads their slips in **My profile**, under **Feedback on your speeches**.
+1. **Feedback slips** are short notes to a speaker of the meeting (Prepared Speaker, Ice Breaker, Educational or Keynote) who is a member with a login, taken from the booked roles (not from the voting names): what worked well and one thing to try next time. The writer may leave their name or stay anonymous. Each speaker reads their slips in **My profile**, under **Feedback on your speeches**.
 2. **Rate the meeting**: 1 to 5 stars, what people enjoyed, what to improve, and for guests, whether they would come again. Sending it again changes the same rating.
 3. **Feedback** in the admin menu shows the average stars per meeting (members and guests counted apart), then every rating and slip. Tap a meeting to see only its feedback. The website never records who wrote a slip or a rating; a name shows only when the writer typed one.
 4. If a slip or rating is abusive, tap **Delete this slip** (or rating), then **Yes, delete**. It is gone for good, also from the speaker's profile. The deletion is kept in the change log.
-5. In **Guests and RSVPs**, the WhatsApp **Thank you** button for a guest who came adds "Tell us how it went" with that meeting's rating link, while the link still works. The thank-you email does not have this link yet.
+5. For a guest who came, the thank-you email and the WhatsApp **Thank you** button in **Guests and RSVPs** add "Tell us how it went" with the rating link of the meeting they came to, while the link still works. When two published meetings share that day, the email leaves the link out.
 
 ## Weekly emails
 Once a day at 6:30 PM India time the website can email members about each meeting booked on the website (not T360 meetings) that starts within 7 days. With a special meeting midweek, members may get two emails on one day, one for each meeting:

@@ -33,7 +33,7 @@ const slot = (n: number, role_name: string, person_id: string | null, guest_name
 function setup(now = NOW) {
   const store = new FakeStore(null, {
     meetings: [meeting(MEETING, 106, "2026-12-13T05:00:00.000Z"), meeting(OLD_MEETING, 90, "2026-11-29T10:15:00.000Z")],
-    people: [person(1, "Tmod Test", 1), person(2, "Speaker One Test", 2), person(3, "Evaluator Test", 3), person(4, "Member Test", 4)],
+    people: [person(1, "Tmod Test", 1), person(2, "Speaker One Test", 2), person(3, "Evaluator Test", 3), person(4, "Member Test", 4), person(5, "No Login Speaker Test")],
     admin_users: [{ user_id: uid(9), added_by: null, created_at: "2026-11-01T00:00:00.000Z" }],
     meeting_rooms: [
       { meeting_id: MEETING, code: CODE, voting_status: "not_open", voting_opened_at: null, voting_closed_at: null },
@@ -47,6 +47,7 @@ function setup(now = NOW) {
       slot(5, "General Evaluator", pid(4)),
       slot(6, "Table Topics Speaker 1", null, "Topics Guest Test"),
       slot(7, "Timer", null),
+      slot(8, "Educational Speaker", pid(5)),
     ],
   });
   let clock = now;
@@ -67,7 +68,7 @@ async function reason(p: Promise<unknown>): Promise<RoomErrorReason | "ok"> {
 }
 
 async function openWithCandidates(t: ReturnType<typeof setup>) {
-  expect(await t.tmod.fillCandidates(106)).toBe(6);
+  expect(await t.tmod.fillCandidates(106)).toBe(7);
   expect(await t.tmod.setVoting(106, "open")).toBe("open");
   const room = (await t.gate.publicMeetingRoom(CODE))!;
   const cand = (category: string, name: string) => room.candidates.find((c) => c.category === category && c.name === name)!.candidateId;
@@ -90,16 +91,39 @@ describe("the room read door", () => {
     expect(room).toMatchObject({ meetingNumber: 106, windowOpen: false, indiaDate: "2026-12-13", windowEndsOn: "2026-12-20", votingStatus: "not_open", membersOnly: false, candidates: [], slipTargets: [] });
   });
 
-  it("lists candidates only while voting is open, and slip targets are speakers who are people", async () => {
+  it("slip targets are the meeting's speakers who are members with a login, from the roles, by slot id (no ballot needed)", async () => {
+    const t = setup();
+    const room = (await t.gate.publicMeetingRoom(CODE))!;
+    expect(t.store.state.vote_candidates).toEqual([]);
+    expect(room.slipTargets).toEqual([{ targetId: slot(2, "", null).id, fullName: "Speaker One Test" }]);
+    expect(JSON.stringify(room)).not.toContain(pid(2));
+  });
+
+  it("a T360 meeting's slip targets are the booked T360 speech roles of its India date linked to a member with a login", async () => {
+    const t = setup();
+    t.store.state.meetings[0].role_booking = "t360";
+    t.store.state.t360_meetings.push({ t360_meeting_id: "t360-106", meeting_date: "2026-12-13", t360_number: null, start_time: null, end_time: null, agenda_url: null });
+    t.store.state.meeting_roles.push(
+      { id: "00000000-0000-4000-8000-000000000401", t360_role_id: "r1", t360_meeting_id: "t360-106", role_name: "Ice Breaker Speech 1", classification: null, status: "booked", t360_name: null, person_id: pid(4) },
+      { id: "00000000-0000-4000-8000-000000000402", t360_role_id: "r2", t360_meeting_id: "t360-106", role_name: "Keynote Speaker", classification: null, status: "booked", t360_name: null, person_id: pid(5) },
+      { id: "00000000-0000-4000-8000-000000000403", t360_role_id: "r3", t360_meeting_id: "t360-106", role_name: "Timer", classification: null, status: "booked", t360_name: null, person_id: pid(3) },
+    );
+    const room = (await t.gate.publicMeetingRoom(CODE))!;
+    expect(room.slipTargets).toEqual([{ targetId: "00000000-0000-4000-8000-000000000401", fullName: "Member Test" }]);
+    await t.gate.roomSubmitSlip({ gateSecret: SECRET, ipHash: "ip1", code: CODE, targetId: "00000000-0000-4000-8000-000000000401", wentWell: "Good", tryNext: null, writerName: null });
+    expect(t.store.state.feedback_slips.at(-1)).toMatchObject({ speaker_person_id: pid(4) });
+  });
+
+  it("lists candidates only while voting is open", async () => {
     const t = setup();
     await t.tmod.fillCandidates(106);
     let room = (await t.gate.publicMeetingRoom(CODE))!;
     expect(room.candidates).toEqual([]);
-    expect(room.slipTargets.map((s) => s.fullName)).toEqual(["Speaker One Test"]);
     await t.tmod.setVoting(106, "open");
     room = (await t.gate.publicMeetingRoom(CODE))!;
     expect(room.candidates.map((c) => `${c.category}:${c.name}`)).toEqual([
       "best_speaker:Guest Speaker Test",
+      "best_speaker:No Login Speaker Test",
       "best_speaker:Speaker One Test",
       "best_evaluator:Evaluator Test",
       "best_table_topics:Topics Guest Test",
@@ -162,22 +186,35 @@ describe("guest votes", () => {
 });
 
 describe("slips and ratings", () => {
-  it("a slip goes to a speaker who is a person, with at least one answer, within the limits", async () => {
+  it("a slip goes to a speaker who is a member with a login, with at least one answer, within the limits", async () => {
     const t = setup();
     await t.tmod.fillCandidates(106);
     const room = (await t.gate.publicMeetingRoom(CODE))!;
-    const speaker = room.slipTargets[0].candidateId;
+    const speaker = room.slipTargets[0].targetId;
     const slip = (over: Record<string, unknown> = {}) =>
-      t.gate.roomSubmitSlip({ gateSecret: SECRET, ipHash: "ip1", code: CODE, candidateId: speaker, wentWell: "Clear voice", tryNext: null, writerName: null, ...over });
+      t.gate.roomSubmitSlip({ gateSecret: SECRET, ipHash: "ip1", code: CODE, targetId: speaker, wentWell: "Clear voice", tryNext: null, writerName: null, ...over });
     expect(await reason(slip({ wentWell: "  ", tryNext: "" }))).toBe("invalid_input:feedback");
     expect(await reason(slip({ wentWell: "x".repeat(501) }))).toBe("invalid_input:went_well");
     expect(await reason(slip({ writerName: "n".repeat(101) }))).toBe("invalid_input:writer_name");
-    const guestSpeaker = (await t.admin.memberMeetingRoom(106)).candidates.find((c) => c.name === "Guest Speaker Test")!.candidateId;
-    expect(await reason(slip({ candidateId: guestSpeaker }))).toBe("invalid_input:candidate_id");
+    const speakerCandidate = (await t.admin.memberMeetingRoom(106)).candidates.find((c) => c.name === "Speaker One Test")!.candidateId;
+    expect(await reason(slip({ targetId: speakerCandidate }))).toBe("invalid_input:target_id");
+    expect(await reason(slip({ targetId: slot(3, "", null).id }))).toBe("invalid_input:target_id"); // a guest speaker
+    expect(await reason(slip({ targetId: slot(8, "", null).id }))).toBe("invalid_input:target_id"); // no login
+    expect(await reason(slip({ targetId: slot(4, "", null).id }))).toBe("invalid_input:target_id"); // an evaluator
     expect(await reason(slip({ wentWell: "Line one\r\nLine two", writerName: "  Kind   Guest  " }))).toBe("ok");
     expect(t.store.state.feedback_slips.at(-1)).toMatchObject({ speaker_person_id: pid(2), went_well: "Line one\nLine two", writer_name: "Kind Guest" });
     expect(await t.as(2).memberMyFeedbackSlips()).toMatchObject([{ meetingNumber: 106, wentWell: "Line one\nLine two", writerName: "Kind Guest" }]);
     expect(await t.as(3).memberMyFeedbackSlips()).toEqual([]);
+  });
+
+  it("a member's slip limit is keyed by a hash, never by their person id", async () => {
+    const t = setup();
+    const speaker = (await t.gate.publicMeetingRoom(CODE))!.slipTargets[0].targetId;
+    await t.as(4).memberSubmitSlip(CODE, { targetId: speaker, wentWell: "Nice", tryNext: null, writerName: null });
+    const keys = t.store.state.form_rate_limits.filter((r) => r.form === "feedback_slip").map((r) => r.ip_hash);
+    expect(keys).toHaveLength(1);
+    expect(keys[0]).toMatch(/^member:[0-9a-f]{64}$/);
+    expect(keys[0]).not.toContain(pid(4));
   });
 
   it("slips and ratings wait for the meeting day", async () => {
@@ -252,9 +289,20 @@ describe("the host doors", () => {
     await t.tmod.fillCandidates(106);
     expect(await t.tmod.setVoting(106, "open")).toBe("open");
     expect(await t.tmod.setVoting(106, "closed")).toBe("closed");
-    expect(await t.tmod.setVoting(106, "open")).toBe("open");
-    t.setClock(new Date("2026-12-13T09:00:00.000Z"));
+    expect(await reason(t.tmod.setVoting(106, "open"))).toBe("voting_closed");
+    expect(await reason(t.admin.setVoting(106, "open"))).toBe("voting_closed");
     expect(await t.tmod.setVoting(106, "closed")).toBe("closed");
+  });
+
+  it("an auto-closed vote stays closed when the start time moves later: the close time is stored when it opens", async () => {
+    const t = setup();
+    await openWithCandidates(t);
+    expect(t.store.state.meeting_rooms[0].voting_close_at).toBe("2026-12-13T09:00:00.000Z");
+    t.setClock(new Date("2026-12-13T09:00:00.000Z"));
+    expect(await reason(t.tmod.setVoting(106, "open"))).toBe("voting_auto_closed");
+    t.store.state.meetings[0].starts_at = "2026-12-13T08:30:00.000Z";
+    expect((await t.gate.publicMeetingRoom(CODE))!.votingStatus).toBe("closed");
+    expect(await t.tmod.memberMeetingRoom(106)).toMatchObject({ votingStatus: "closed", autoCloseAt: "2026-12-13T09:00:00.000Z" });
     expect(await reason(t.tmod.setVoting(106, "open"))).toBe("voting_auto_closed");
   });
 

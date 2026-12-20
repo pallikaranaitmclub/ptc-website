@@ -48,6 +48,14 @@ export class FakeGuestStore implements GuestJobStore {
     return this.store.state;
   }
 
+  /** As guest_job_state's room_code: the room of the one published meeting on that India date, when its room exists. */
+  private roomCodeOn(cameOn: string | null): string | null {
+    if (!cameOn) return null;
+    const meetings = this.s.meetings.filter((m) => m.status === "published" && indiaDate(new Date(m.starts_at)) === cameOn);
+    if (meetings.length !== 1) return null;
+    return this.s.meeting_rooms.find((r) => r.meeting_id === meetings[0].id)?.code ?? null;
+  }
+
   async state(): Promise<GuestState> {
     const today = indiaDate(this.now());
     const enabled = this.s.site_settings.find((r) => r.key === "guest.emails_on")?.value === true;
@@ -64,6 +72,7 @@ export class FakeGuestStore implements GuestJobStore {
       cameOn: g.came_on ?? null,
       optedIn: !!g.email_opt_in_at,
       token: fakeGuestToken(this.store, g.id),
+      roomCode: this.roomCodeOn(g.came_on ?? null),
     }));
     this.store.persist();
     const ids = new Set(rows.map((g) => g.id));

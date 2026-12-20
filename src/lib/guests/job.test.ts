@@ -103,6 +103,20 @@ describe("the guest job", () => {
     const { sent, mail } = transport();
     await runGuestJob(deps(store, mail, new Date("2027-01-04T13:00:00Z")));
     expect(sent.map((m) => [m.to, m.subject])).toEqual([["priya.test@example.com", "Thank you for coming to Test Speakers Club"]]);
+    expect(sent[0].text).not.toContain("Tell us how it went"); // no meeting on that day here
+  });
+
+  it("the thank-you links to the rating tab of the meeting the guest came to", async () => {
+    const came = { stage: "came" as const, came_on: "2027-01-03" };
+    const room = (s: FakeStore) => {
+      s.state.meetings.push({ id: "m-1", number: 120, title: "Meeting #120", theme: null, starts_at: "2027-01-03T10:30:00.000Z", ends_at: null, status: "published", kind: "regular", venue_override: null, agenda: null, role_booking: "site" });
+      s.state.meeting_rooms.push({ meeting_id: "m-1", code: "0123456789abcdef", voting_status: "not_open", voting_opened_at: null, voting_closed_at: null });
+      return s;
+    };
+    const store = room(setup({ guests: [guest("r-priya", came)] }));
+    const { sent, mail } = transport();
+    await runGuestJob(deps(store, mail, new Date("2027-01-04T13:00:00Z")));
+    expect(sent[0].text).toContain("Tell us how it went: https://club.example.com/m/0123456789abcdef?tab=rate");
   });
 
   it("scenario 5: with the guest switch off nothing goes, whatever the weekly switch says", async () => {

@@ -17,7 +17,7 @@ function stub(answer: { data?: unknown; error?: unknown }) {
 const DOOR_STATE = {
   enabled: true,
   registrations: [
-    { id: "r1", full_name: "Priya Testguest", email: "priya.test@example.com", visit_date: "2027-01-03", stage: "came", came_on: "2027-01-03", opted_in: true, token: "a".repeat(64) },
+    { id: "r1", full_name: "Priya Testguest", email: "priya.test@example.com", visit_date: "2027-01-03", stage: "came", came_on: "2027-01-03", opted_in: true, token: "a".repeat(64), room_code: "0123456789abcdef" },
   ],
   log: [{ registration_id: "r1", message: "welcome", status: "sent", updated_at: "2026-12-29T13:00:05+00:00" }],
 };
@@ -30,7 +30,7 @@ describe("SupabaseGuestStore", () => {
     expect(s).toEqual({
       enabled: true,
       registrations: [
-        { id: "r1", fullName: "Priya Testguest", email: "priya.test@example.com", visitDate: "2027-01-03", stage: "came", cameOn: "2027-01-03", optedIn: true, token: "a".repeat(64) },
+        { id: "r1", fullName: "Priya Testguest", email: "priya.test@example.com", visitDate: "2027-01-03", stage: "came", cameOn: "2027-01-03", optedIn: true, token: "a".repeat(64), roomCode: "0123456789abcdef" },
       ],
       log: [{ registrationId: "r1", message: "welcome", status: "sent", updatedAt: "2026-12-29T13:00:05.000Z" }],
     });

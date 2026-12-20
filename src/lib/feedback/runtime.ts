@@ -11,7 +11,7 @@ import { requestIp } from "@/lib/forms/ip";
 import { formLog } from "@/lib/forms/log";
 import { getFormsRuntime } from "@/lib/forms/runtime";
 import { serverNow } from "@/lib/test-clock";
-import { ballotJar } from "./ballot";
+import { ballotJar, ballotKey } from "./ballot";
 import { FakeRoomGate, FakeRoomSession } from "./fake";
 import type { RoomDeps } from "./room-pipeline";
 import { SupabaseRoomGate, SupabaseRoomSession } from "./supabase";
@@ -125,5 +125,6 @@ export async function roomDeps(code: string): Promise<RoomDeps> {
   const ip = requestIp(h, process.env, backend);
   if (!ip.ok && gate.ok) formLog("error", "client_ip_unavailable", { form: "room", reason: ip.reason });
   const store = await cookies();
-  return { gate, member: await roomMember(), ip: ip.ok ? ip.ip : null, ballot: ballotJar(code, store), log: formLog };
+  const key = gate.ok ? ballotKey(gate.gateSecret) : null;
+  return { gate, member: await roomMember(), ip: ip.ok ? ip.ip : null, ballot: ballotJar(code, store, key), log: formLog };
 }

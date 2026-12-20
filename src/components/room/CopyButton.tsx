@@ -4,7 +4,7 @@ import { useState } from "react";
 import { buttonClasses } from "@/components/ui/Button";
 
 /** Puts a text on the clipboard; says so in a status line. The text also shows on the page, so it can be copied by hand. */
-export function CopyButton({ text, label, variant = "primary" }: { text: string; label: string; variant?: "primary" | "secondary" }) {
+export function CopyButton({ text, label, variant = "secondary" }: { text: string; label: string; variant?: "primary" | "secondary" }) {
   const [status, setStatus] = useState<"idle" | "copied" | "failed">("idle");
   async function copy() {
     try {

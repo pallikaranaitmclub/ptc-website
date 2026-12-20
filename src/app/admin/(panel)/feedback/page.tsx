@@ -50,7 +50,7 @@ export default async function FeedbackPage({ searchParams }: PageProps<"/admin/f
                   Meeting #{s.meetingNumber}, {formatInIndia(s.startsAt, "shortDate")}
                 </p>
                 <p>
-                  <span className="font-semibold">{s.averageStars.toFixed(2)}</span> stars on average from {s.ratings} {s.ratings === 1 ? "rating" : "ratings"}
+                  <span className="font-semibold">{s.averageStars.toFixed(1)}</span> stars on average from {s.ratings} {s.ratings === 1 ? "rating" : "ratings"}
                 </p>
                 <p className="text-small text-ink-soft">
                   Members {s.memberRatings}, guests {s.guestRatings}
@@ -140,7 +140,7 @@ export default async function FeedbackPage({ searchParams }: PageProps<"/admin/f
       )}
       <p className="text-small text-ink-soft">
         To run the vote for a meeting, open it in{" "}
-        <Link href="/admin/meetings" className={linkClass}>
+        <Link href="/admin/meetings" className={`${linkClass} inline-flex min-h-11 items-center`}>
           Meetings
         </Link>
         .

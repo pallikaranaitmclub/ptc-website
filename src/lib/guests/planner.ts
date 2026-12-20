@@ -46,6 +46,8 @@ export type GuestJobRegistration = {
   stopped?: boolean;
   /** The stop-link token; null in previews. */
   token: string | null;
+  /** The room code of the one published meeting on cameOn (for the thank-you's rating link); null or missing when none. */
+  roomCode?: string | null;
 };
 
 /** updatedAt: ISO UTC, when the row was claimed or marked. */

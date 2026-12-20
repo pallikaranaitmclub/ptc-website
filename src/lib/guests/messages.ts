@@ -136,6 +136,7 @@ export function guestEmail(message: GuestMessage, ctx: GuestContext, guest: Gues
         `Join the club: ${joinUrl(ctx)}`,
         "",
         `You are welcome again any Sunday, ${ctx.club.startTime} to ${ctx.club.endTime}.`,
+        ...(guest.rateUrl ? ["", `Tell us how it went: ${guest.rateUrl}`] : []),
       ];
       break;
     case "come_again": {

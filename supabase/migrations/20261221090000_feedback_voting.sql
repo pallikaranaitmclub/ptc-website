@@ -8,7 +8,8 @@
 --   public.meeting_rooms: one row per meeting (made by a trigger for each
 --     new meeting, and for every meeting now): the room code (16 hex
 --     characters, 64 random bits, like invite codes) and the voting status
---     (not_open, open, closed). Admins read; only doors write; changes
+--     (not_open -> open -> closed, never back; opening stores the automatic
+--     close time, the start plus 4 hours). Admins read; only doors write; changes
 --     audited (not the insert, made by the system like invite codes).
 --   public.vote_candidates: candidates per meeting and category
 --     (best_speaker, best_evaluator, best_table_topics, best_role_player):
@@ -24,8 +25,9 @@
 --   public.vote_winners: one saved winner per meeting and category (name
 --     and optional person), chosen by hand after the close so ties can be
 --     broken. Admins write the table (admin_all, audited).
---   public.feedback_slips: written to a speaker who is a person (a
---     best_speaker candidate with person_id): went_well and try_next (up to
+--   public.feedback_slips: written to a speaker of the meeting's roles who
+--     is a member with a login (private.slip_targets; the browser sends an
+--     opaque slot or T360 role id, the row keeps the person): went_well and try_next (up to
 --     500 characters each, at least one), an optional writer name. The
 --     speaker reads their own (member_my_feedback_slips); admins read and
 --     delete (moderation). No column says who wrote a slip, and inserts are
@@ -34,6 +36,9 @@
 --     come_again (yes, maybe, no), optional name, is_member. One per member
 --     or per ballot token (private.meeting_rating_authors keeps that key,
 --     out of the admins' sight). Admins read and delete; deletes audited.
+--   guest_job_state (20261220090000_guest_invites.sql) replaced in place:
+--     each registration also gives room_code, the room of the one published
+--     meeting on the India date the guest came, for the thank-you email.
 --   site_settings 'vote.members_only': JSON true restricts voting to
 --     signed-in members (missing means everyone in the room votes).
 --
@@ -70,8 +75,12 @@ create table if not exists public.meeting_rooms (
                     constraint meeting_rooms_voting_status_check check (voting_status in ('not_open', 'open', 'closed')),
   voting_opened_at  timestamptz,
   voting_closed_at  timestamptz,
+  -- Set when the vote opens: the start plus 4 hours as it was then, so a
+  -- later change to the start time cannot open the vote again.
+  voting_close_at   timestamptz,
   created_at        timestamptz not null default now(),
-  updated_at        timestamptz not null default now()
+  updated_at        timestamptz not null default now(),
+  constraint meeting_rooms_close_at_check check (voting_status <> 'open' or voting_close_at is not null)
 );
 revoke all on table public.meeting_rooms from public, anon, authenticated;
 alter table public.meeting_rooms enable row level security;
@@ -403,14 +412,15 @@ as $$
 $$;
 revoke all on function private.vote_category(text) from public;
 
--- The voting status as it counts now: open turns closed 4 hours after the start.
-create or replace function private.voting_state(p_status text, p_starts_at timestamptz)
+-- The voting status as it counts now: open turns closed at the close time
+-- stored when it opened (the start plus 4 hours, as it was then).
+create or replace function private.voting_state(p_status text, p_close_at timestamptz)
 returns text
 language sql
 stable
 set search_path = ''
 as $$
-  select case when p_status = 'open' and pg_catalog.now() >= p_starts_at + interval '4 hours' then 'closed' else p_status end;
+  select case when p_status = 'open' and pg_catalog.now() >= p_close_at then 'closed' else p_status end;
 $$;
 revoke all on function private.voting_state(text, timestamptz) from public;
 
@@ -518,7 +528,7 @@ stable
 set search_path = ''
 as $$
   select m.id, m.number, m.title, m.starts_at, d.india_date, r.voting_status,
-         private.voting_state(r.voting_status, m.starts_at),
+         private.voting_state(r.voting_status, r.voting_close_at),
          (pg_catalog.now() at time zone 'Asia/Kolkata')::date >= d.india_date
     from public.meeting_rooms r
     join public.meetings m on m.id = r.meeting_id
@@ -628,8 +638,38 @@ end;
 $$;
 revoke all on function private.lock_candidates(uuid) from public;
 
--- The speaker a slip goes to: a best_speaker candidate of the meeting with a person.
-create or replace function private.slip_speaker(p_meeting_id uuid, p_candidate_id uuid)
+-- Who may get a feedback slip at a meeting: the speakers (Prepared Speaker,
+-- Ice Breaker, Educational, Keynote) who are members with a login, taken
+-- from the meeting's roles, not from the ballot: its website slots (site),
+-- or the booked T360 roles of the same India date (t360). target_id is what
+-- the browser sends back (the slot id, or the T360 role row id), so no
+-- person id leaves the server. One row per person (their first such role).
+create or replace function private.slip_targets(p_meeting_id uuid)
+returns table (target_id uuid, person_id uuid, full_name text)
+language sql
+stable
+set search_path = ''
+as $$
+  select distinct on (x.person_id) x.target_id, x.person_id, x.full_name
+    from (select s.id as target_id, p.id as person_id, p.full_name, s.role_name
+            from public.meetings m
+            join public.meeting_role_slots s on s.meeting_id = m.id
+            join public.people p on p.id = s.person_id
+           where m.id = p_meeting_id and m.role_booking = 'site'
+             and private.slot_kind(s.role_name) = 'speech' and p.auth_user_id is not null
+          union all
+          select r.id, p.id, p.full_name, r.role_name
+            from public.meetings m
+            join public.meeting_roles r on r.t360_meeting_id = private.meeting_t360_id(m.id)
+            join public.people p on p.id = r.person_id
+           where m.id = p_meeting_id and m.role_booking is distinct from 'site' and r.status = 'booked'
+             and private.slot_kind(r.role_name) = 'speech' and p.auth_user_id is not null) x
+   order by x.person_id, x.role_name, x.target_id;
+$$;
+revoke all on function private.slip_targets(uuid) from public;
+
+-- The speaker a slip goes to: the person of one of the meeting's slip targets, or PT400 target_id.
+create or replace function private.slip_speaker(p_meeting_id uuid, p_target_id uuid)
 returns uuid
 language plpgsql
 stable
@@ -638,10 +678,9 @@ as $$
 declare
   v_person uuid;
 begin
-  select c.person_id into v_person from public.vote_candidates c
-   where c.id = p_candidate_id and c.meeting_id = p_meeting_id and c.category = 'best_speaker' and c.person_id is not null;
+  select t.person_id into v_person from private.slip_targets(p_meeting_id) t where t.target_id = p_target_id;
   if v_person is null then
-    perform private.invalid('candidate_id', 'not a speaker of this meeting');
+    perform private.invalid('target_id', 'not a speaker of this meeting');
   end if;
   return v_person;
 end;
@@ -718,8 +757,8 @@ revoke all on function private.vote_members_only() from public;
 
 -- Anyone with the code. Null for an unknown, malformed, draft or expired
 -- code (no difference). Candidates only while the vote is open; slip
--- targets (speakers who are people, by candidate id and full name) once
--- the India date has come. Never a person id.
+-- targets (private.slip_targets: target id and full name) once the India
+-- date has come. Never a person id.
 create or replace function public.public_meeting_room(p_code text)
 returns jsonb
 language sql
@@ -743,11 +782,9 @@ as $$
                  from public.vote_candidates c where c.meeting_id = r.meeting_id), '[]'::jsonb)
              else '[]'::jsonb end,
            'slip_targets', case when r.window_open then coalesce((
-               select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('candidate_id', c.id, 'full_name', p.full_name)
-                        order by pg_catalog.lower(p.full_name), c.id)
-                 from public.vote_candidates c
-                 join public.people p on p.id = c.person_id
-                where c.meeting_id = r.meeting_id and c.category = 'best_speaker'), '[]'::jsonb)
+               select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('target_id', t.target_id, 'full_name', t.full_name)
+                        order by pg_catalog.lower(t.full_name), t.target_id)
+                 from private.slip_targets(r.meeting_id) t), '[]'::jsonb)
              else '[]'::jsonb end)
     from private.room_lookup(p_code) r;
 $$;
@@ -776,10 +813,10 @@ begin
              'india_date', (m.starts_at at time zone 'Asia/Kolkata')::date,
              'window_ends_on', (m.starts_at at time zone 'Asia/Kolkata')::date + 7,
              'room_code', r.code,
-             'voting_status', private.voting_state(r.voting_status, m.starts_at),
+             'voting_status', private.voting_state(r.voting_status, r.voting_close_at),
              'voting_opened_at', r.voting_opened_at,
              'voting_closed_at', r.voting_closed_at,
-             'auto_close_at', m.starts_at + interval '4 hours',
+             'auto_close_at', coalesce(r.voting_close_at, m.starts_at + interval '4 hours'),
              'candidates', coalesce((
                select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
                         'candidate_id', c.id, 'category', c.category, 'name', c.name, 'person_id', c.person_id)
@@ -808,7 +845,7 @@ stable
 security definer
 set search_path = ''
 as $$
-  select m.id, m.number, m.title, m.starts_at, private.voting_state(r.voting_status, m.starts_at)
+  select m.id, m.number, m.title, m.starts_at, private.voting_state(r.voting_status, r.voting_close_at)
     from public.meetings m
     join public.meeting_rooms r on r.meeting_id = m.id
    where (select auth.uid()) is not null
@@ -969,10 +1006,12 @@ $$;
 revoke all on function public.member_remove_candidate(uuid) from public, anon, authenticated;
 grant execute on function public.member_remove_candidate(uuid) to authenticated;
 
--- Opens or closes the vote; returns the status as it counts now.
---   open: from not_open or closed; refused 4 hours after the start
---     (voting_auto_closed), before the meeting's India date (too_early) or
---     with no candidates (no_candidates). Opening an open vote does nothing.
+-- Opens or closes the vote; returns the status as it counts now. The vote
+-- goes not_open -> open -> closed, never back.
+--   open: from not_open only. Refused once closed (voting_closed), 4 hours
+--     after the start (voting_auto_closed), before the meeting's India date
+--     (too_early) or with no candidates (no_candidates). Opening stores the
+--     close time (the start plus 4 hours). Opening an open vote does nothing.
 --   closed: from open (voting_not_open otherwise). Closing a closed vote
 --     does nothing.
 create or replace function public.member_set_voting(p_meeting_number integer, p_status text)
@@ -986,22 +1025,26 @@ declare
   v_meeting uuid := private.room_host(p_meeting_number);
   v_starts timestamptz;
   v_stored text;
+  v_close_at timestamptz;
   v_now_state text;
 begin
   if p_status is null or p_status not in ('open', 'closed') then
     perform private.invalid('status', 'open or closed');
   end if;
-  select m.starts_at, r.voting_status into v_starts, v_stored
+  select m.starts_at, r.voting_status, r.voting_close_at into v_starts, v_stored, v_close_at
     from public.meeting_rooms r join public.meetings m on m.id = r.meeting_id
    where r.meeting_id = v_meeting
      for update of r;
-  v_now_state := private.voting_state(v_stored, v_starts);
+  v_now_state := private.voting_state(v_stored, v_close_at);
 
   if p_status = 'open' then
     if v_now_state = 'open' then
       return 'open';
     end if;
-    if pg_catalog.now() >= v_starts + interval '4 hours' then
+    if v_stored = 'closed' then
+      raise exception 'voting_closed' using errcode = 'PT409';
+    end if;
+    if v_stored = 'open' or pg_catalog.now() >= v_starts + interval '4 hours' then
       raise exception 'voting_auto_closed' using errcode = 'PT409';
     end if;
     if (pg_catalog.now() at time zone 'Asia/Kolkata')::date < (v_starts at time zone 'Asia/Kolkata')::date then
@@ -1011,7 +1054,8 @@ begin
       raise exception 'no_candidates' using errcode = 'PT409';
     end if;
     update public.meeting_rooms
-       set voting_status = 'open', voting_opened_at = pg_catalog.now(), voting_closed_at = null
+       set voting_status = 'open', voting_opened_at = pg_catalog.now(), voting_closed_at = null,
+           voting_close_at = v_starts + interval '4 hours'
      where meeting_id = v_meeting;
     return 'open';
   end if;
@@ -1067,15 +1111,16 @@ declare
   v_meeting uuid := private.room_host(p_meeting_number);
   v_starts timestamptz;
   v_stored text;
+  v_close_at timestamptz;
   v_cand record;
 begin
   if p_category is null or p_category not in ('best_speaker', 'best_evaluator', 'best_table_topics', 'best_role_player') then
     perform private.invalid('category', 'unknown category');
   end if;
-  select m.starts_at, r.voting_status into v_starts, v_stored
+  select m.starts_at, r.voting_status, r.voting_close_at into v_starts, v_stored, v_close_at
     from public.meeting_rooms r join public.meetings m on m.id = r.meeting_id
    where r.meeting_id = v_meeting;
-  if private.voting_state(v_stored, v_starts) <> 'closed' then
+  if private.voting_state(v_stored, v_close_at) <> 'closed' then
     raise exception 'voting_not_closed' using errcode = 'PT409';
   end if;
   if not public.is_admin()
@@ -1208,7 +1253,7 @@ grant execute on function public.room_my_votes(text, text, text) to anon, authen
 
 -- Feedback slips -------------------------------------------------------------------------
 
-create or replace function public.member_submit_slip(p_room_code text, p_candidate_id uuid, p_went_well text, p_try_next text,
+create or replace function public.member_submit_slip(p_room_code text, p_target_id uuid, p_went_well text, p_try_next text,
                                                      p_writer_name text)
 returns uuid
 language plpgsql
@@ -1226,14 +1271,17 @@ declare
   v_id uuid;
 begin
   v_meeting := private.room_for_writing(p_room_code);
-  v_speaker := private.slip_speaker(v_meeting, p_candidate_id);
+  v_speaker := private.slip_speaker(v_meeting, p_target_id);
   v_well := private.room_text(p_went_well, 'went_well', 500, true, false);
   v_next := private.room_text(p_try_next, 'try_next', 500, true, false);
   if v_well is null and v_next is null then
     perform private.invalid('feedback', 'write what went well or what to try next');
   end if;
   v_name := private.room_text(p_writer_name, 'writer_name', 100, false, false);
-  perform private.take_hourly_limit('feedback_slip', 'member:' || v_person, 30);
+  -- Keyed by a hash of the person with a fixed label, so the limit table
+  -- never names the member who wrote a slip.
+  perform private.take_hourly_limit('feedback_slip',
+    'member:' || pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to('ptc.feedback_slip.member.' || v_person::text, 'UTF8')), 'hex'), 30);
   insert into public.feedback_slips (meeting_id, speaker_person_id, went_well, try_next, writer_name)
   values (v_meeting, v_speaker, v_well, v_next, v_name)
   returning id into v_id;
@@ -1243,7 +1291,7 @@ $$;
 revoke all on function public.member_submit_slip(text, uuid, text, text, text) from public, anon, authenticated;
 grant execute on function public.member_submit_slip(text, uuid, text, text, text) to authenticated;
 
-create or replace function public.room_submit_slip(p_gate_secret text, p_ip_hash text, p_room_code text, p_candidate_id uuid,
+create or replace function public.room_submit_slip(p_gate_secret text, p_ip_hash text, p_room_code text, p_target_id uuid,
                                                    p_went_well text, p_try_next text, p_writer_name text)
 returns uuid
 language plpgsql
@@ -1263,7 +1311,7 @@ begin
   perform private.check_gate(p_gate_secret);
   v_ip := private.clean_text(p_ip_hash, 'ip_hash', 128, true);
   v_meeting := private.room_for_writing(p_room_code);
-  v_speaker := private.slip_speaker(v_meeting, p_candidate_id);
+  v_speaker := private.slip_speaker(v_meeting, p_target_id);
   v_well := private.room_text(p_went_well, 'went_well', 500, true, false);
   v_next := private.room_text(p_try_next, 'try_next', 500, true, false);
   if v_well is null and v_next is null then
@@ -1490,6 +1538,59 @@ begin
 end;
 $$;
 revoke all on function private.run_retention() from public;
+
+-- Guest emails: the thank-you asks how it went --------------------------------
+-- guest_job_state as in 20261220090000_guest_invites.sql, plus room_code: the
+-- room of the published meeting on the India date the guest came (came_on),
+-- when exactly one published meeting has that date; null otherwise. The job
+-- links it only while the room still takes ratings.
+create or replace function public.guest_job_state(p_secret text)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_today date := (pg_catalog.now() at time zone 'Asia/Kolkata')::date;
+  v_ids   uuid[];
+begin
+  perform private.check_weekly_secret(p_secret);
+  -- Registrations the job may still email: an email, not stopped, and a
+  -- visit (or the day they came) no more than 10 days ago.
+  select coalesce(pg_catalog.array_agg(g.id order by g.created_at, g.id), '{}') into v_ids
+    from public.guest_registrations g
+   where pg_catalog.btrim(coalesce(g.email, '')) <> ''
+     and g.emails_stopped_at is null
+     and greatest(g.visit_date, coalesce(g.came_on, g.visit_date)) >= v_today - 10;
+
+  return pg_catalog.jsonb_build_object(
+    'enabled', coalesce((select s.value = 'true'::jsonb from public.site_settings s where s.key = 'guest.emails_on'), false),
+    'registrations', coalesce((
+      select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+               'id', g.id, 'full_name', g.full_name, 'email', pg_catalog.btrim(g.email),
+               'visit_date', g.visit_date, 'stage', g.stage, 'came_on', g.came_on,
+               'opted_in', g.email_opt_in_at is not null, 'token', t.token,
+               'room_code', (select pg_catalog.min(r.code)
+                               from public.meetings m
+                               join public.meeting_rooms r on r.meeting_id = m.id
+                              where g.came_on is not null and m.status = 'published'
+                                and (m.starts_at at time zone 'Asia/Kolkata')::date = g.came_on
+                             having pg_catalog.count(*) = 1))
+             order by g.created_at, g.id)
+        from public.guest_registrations g
+        join private.guest_email_tokens t on t.registration_id = g.id
+       where g.id = any (v_ids)), '[]'::jsonb),
+    'log', coalesce((
+      select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+               'registration_id', l.registration_id, 'message', l.message, 'status', l.status, 'updated_at', l.updated_at)
+             order by l.id)
+        from public.guest_email_log l
+       where l.registration_id = any (v_ids)), '[]'::jsonb));
+end;
+$$;
+revoke all on function public.guest_job_state(text) from public, anon, authenticated;
+grant execute on function public.guest_job_state(text) to anon, service_role;
 
 -- Assertions: fail loudly if anything above did not land as intended. ---------
 

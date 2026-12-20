@@ -48,6 +48,14 @@ describe("guestEmail", () => {
     const e = guestEmail("thank_you", { ...ctx, now: new Date("2027-01-04T13:00:00Z") }, priya);
     expect(e.subject).toBe("Thank you for coming to Test Speakers Club");
     expect(e.text).toMatch(/Join the club: https:\/\/wa\.me\/919000000099\?text=/);
+    expect(e.text).not.toContain("Tell us how it went");
+  });
+
+  it("thank-you: asks how it went with the meeting's rating link when there is one", () => {
+    const rateUrl = "https://club.example.com/m/0123456789abcdef?tab=rate";
+    const e = guestEmail("thank_you", { ...ctx, now: new Date("2027-01-04T13:00:00Z") }, { ...priya, rateUrl });
+    expect(e.text).toContain(`Tell us how it went: ${rateUrl}`);
+    expect(guestEmail("welcome", ctx, { ...priya, rateUrl }).text).not.toContain("Tell us how it went");
   });
 
   it("come again: Thursday to Saturday after the visit, it invites to this Sunday and names its date", () => {

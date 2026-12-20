@@ -70,6 +70,6 @@ describe("room actions", () => {
 
   it("a slip with nothing written says what to fix", async () => {
     world(true);
-    expect(await slipAction(CODE, { status: "idle", message: "", fieldErrors: {} }, form({ candidate_id: "00000000-0000-4000-8000-000000000999" }))).toMatchObject({ status: "error", fieldErrors: { went_well: ROOM_MESSAGES.writeSomething } });
+    expect(await slipAction(CODE, { status: "idle", message: "", fieldErrors: {} }, form({ target_id: "00000000-0000-4000-8000-000000000999" }))).toMatchObject({ status: "error", fieldErrors: { went_well: ROOM_MESSAGES.writeSomething } });
   });
 });

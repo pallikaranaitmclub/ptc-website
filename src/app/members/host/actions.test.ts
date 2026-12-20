@@ -74,6 +74,8 @@ describe("host actions", () => {
     expect(store.state.vote_winners).toHaveLength(1);
     expect(await saveWinnerAction(106, IDLE, form({ category: "best_speaker", candidate_id: "" }))).toMatchObject({ status: "ok", message: "Winner cleared." });
     expect(await setVotingAction(106, IDLE, form({ status: "maybe" }))).toMatchObject({ status: "error" });
+    // Closed is closed for good: no opening again.
+    expect(await setVotingAction(106, IDLE, form({ status: "open" }))).toMatchObject({ status: "error", message: "Voting has closed and cannot open again." });
   });
 
   it("someone who is not the TMOD or an admin is refused, and a signed-out visitor is asked to sign in", async () => {

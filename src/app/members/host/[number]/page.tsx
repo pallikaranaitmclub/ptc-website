@@ -81,7 +81,7 @@ export default async function HostPage({ params }: PageProps<"/members/host/[num
         <p className="font-semibold break-all" data-testid="room-link">
           {url}
         </p>
-        <CopyButton text={url} label="Copy link" variant="secondary" />
+        <CopyButton text={url} label="Copy link" />
         <p className="rounded-card bg-fair-gray p-3 text-small whitespace-pre-line" data-testid="room-whatsapp-text">
           {text}
         </p>

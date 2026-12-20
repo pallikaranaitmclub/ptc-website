@@ -18,6 +18,7 @@ export const ROOM_MESSAGES = {
   signedOut: "Please sign in again.",
   notLinked: "Your login is not linked to a member yet. Please ask the club's VP Education.",
   chooseSpeaker: "Please choose the speaker.",
+  fixBoxes: "Please fix the boxes marked below.",
   writeSomething: "Please write what worked well or one thing to try next time.",
   slipTooLong: `Please keep each answer to ${FEEDBACK_LIMITS.slipText} characters or fewer.`,
   ratingTooLong: `Please keep each answer to ${FEEDBACK_LIMITS.ratingText} characters or fewer.`,
@@ -33,6 +34,8 @@ export const ROOM_MESSAGES = {
   votingStarted: "Names can only change before voting opens.",
   duplicate: "That name is already in this category.",
   autoClosed: "Voting closes 4 hours after the meeting starts, so it cannot open again.",
+  closedForGood: "Voting has closed and cannot open again.",
+  closedByItself: "Voting closed by itself 4 hours after the start.",
   tooEarly: "Voting can open on the meeting day.",
   noCandidates: "Add at least one name before opening the vote.",
   notClosed: "Close voting before saving a winner.",
@@ -47,6 +50,8 @@ function fieldMessage(detail: string | null): string {
     case "candidate_id":
     case "category":
       return ROOM_MESSAGES.chooseName;
+    case "target_id":
+      return ROOM_MESSAGES.chooseSpeaker;
     case "went_well":
     case "try_next":
       return ROOM_MESSAGES.slipTooLong;
@@ -107,6 +112,8 @@ function hostOnly(reason: string): string | null {
       return ROOM_MESSAGES.duplicate;
     case "voting_auto_closed":
       return ROOM_MESSAGES.autoClosed;
+    case "voting_closed":
+      return ROOM_MESSAGES.closedForGood;
     case "too_early":
       return ROOM_MESSAGES.tooEarly;
     case "no_candidates":

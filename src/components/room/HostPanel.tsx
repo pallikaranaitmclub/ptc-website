@@ -6,6 +6,7 @@ import { Notice, cardClass } from "@/components/admin/ui";
 import { FieldError, inputBase, inputBorder } from "@/components/forms/Fields";
 import { buttonClasses } from "@/components/ui/Button";
 import { IDLE, type AdminActionState } from "@/lib/admin/action-state";
+import { hostVotingView } from "@/lib/feedback/host-view";
 import { tallies } from "@/lib/feedback/results";
 import { CATEGORY_LABELS, FEEDBACK_LIMITS, VOTE_CATEGORIES, type HostRoom, type VoteCategory, type VoteResult, type VotingStatus } from "@/lib/feedback/types";
 
@@ -51,7 +52,7 @@ function CandidateRow({ id, name, actions }: { id: string; name: string; actions
           </label>
           <input id={`rename-${id}`} name="name" defaultValue={name} maxLength={FEEDBACK_LIMITS.name} className={`${inputBase} ${inputBorder}`} />
           <div className="flex flex-wrap gap-2">
-            <button type="submit" disabled={renaming} className={buttonClasses("primary", "min-h-11 px-4 py-2 text-small")}>
+            <button type="submit" disabled={renaming} className={small}>
               {renaming ? "Saving..." : "Save name"}
             </button>
             <button type="button" onClick={() => setEditing(false)} className={small}>
@@ -190,6 +191,8 @@ export function HostPanel({ room, initialResults, actions }: { room: HostRoom; i
   const groups = tallies(live.results);
   const winners = new Map(room.winners.map((w) => [w.category, w.candidateName]));
   const editable = status === "not_open";
+  // One primary action at a time: Open voting, then Close voting, then Save winner. Never open again.
+  const view = hostVotingView(status, room);
 
   return (
     <div className="space-y-8">
@@ -197,18 +200,28 @@ export function HostPanel({ room, initialResults, actions }: { room: HostRoom; i
         <h2 id="voting-title" className="text-h3 font-semibold text-loyal-blue">
           Voting: <span data-testid="voting-status">{status === "open" ? "open" : status === "closed" ? "closed" : "not open yet"}</span>
         </h2>
-        <p className="text-small text-ink-soft">Voting closes by itself 4 hours after the meeting starts. Names can change only before you open it.</p>
-        <form action={setVoting} className="flex flex-wrap gap-2">
-          {status !== "open" ? (
-            <button type="submit" name="status" value="open" disabled={switching} className={buttonClasses("primary", "w-full sm:w-auto")}>
-              {status === "closed" ? "Open voting again" : "Open voting"}
-            </button>
-          ) : (
-            <button type="submit" name="status" value="closed" disabled={switching} className={buttonClasses("primary", "w-full sm:w-auto")}>
-              Close voting
-            </button>
-          )}
-        </form>
+        {view.note ? (
+          <p className="font-semibold" data-testid="auto-closed">
+            {view.note}
+          </p>
+        ) : (
+          <p className="text-small text-ink-soft">
+            {status === "closed" ? "Voting has closed. Choose the winners below." : "Voting closes by itself 4 hours after the meeting starts. Once closed it cannot open again. Names can change only before you open it."}
+          </p>
+        )}
+        {view.button && (
+          <form action={setVoting} className="flex flex-wrap gap-2">
+            {view.button === "open" ? (
+              <button type="submit" name="status" value="open" disabled={switching} className={buttonClasses("primary", "w-full sm:w-auto")}>
+                Open voting
+              </button>
+            ) : (
+              <button type="submit" name="status" value="closed" disabled={switching} className={buttonClasses("primary", "w-full sm:w-auto")}>
+                Close voting
+              </button>
+            )}
+          </form>
+        )}
         <Result state={votingState} />
       </section>
 

@@ -1,9 +1,9 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { FAKE_BOOKING_MEMBER, FAKE_PROFILE_MEMBER } from "../src/lib/admin/fake-users";
+import { FAKE_ADMIN, FAKE_BOOKING_MEMBER, FAKE_PROFILE_MEMBER } from "../src/lib/admin/fake-users";
 import { ROOM_MESSAGES } from "../src/lib/feedback/messages";
 import { MEMBER_MESSAGES } from "../src/lib/members/messages";
 import { FEEDBACK_PORT, FEEDBACK_URL, SEED_ROOM } from "./feedback-seed";
-import { expectNotice, hasSidewaysScroll, seriousAxe, submit } from "./admin-helpers";
+import { expectNotice, hasSidewaysScroll, seriousAxe, signIn, submit } from "./admin-helpers";
 import { readStore, TEST_IP_HEADER, uniqueIp, waitForTurnstile } from "./forms-helpers";
 
 /**
@@ -39,6 +39,12 @@ async function guestPage(browser: Browser): Promise<Page> {
   await page.setExtraHTTPHeaders({ [TEST_IP_HEADER]: uniqueIp() });
   return page;
 }
+
+/** The names of the visible primary (filled loyal-blue) buttons and links in the page's main content: one action at a time. */
+const primaryActions = (page: Page) =>
+  page.locator("main:visible").locator("button:visible, a:visible").evaluateAll((els) =>
+    els.filter((el) => getComputedStyle(el).backgroundColor === "rgb(0, 65, 101)").map((el) => (el as HTMLElement).innerText.trim()),
+  );
 
 const voteButton = (page: Page, category: string, name: string) => page.getByTestId(`vote-${category}`).getByRole("button", { name: new RegExp(name) });
 
@@ -85,10 +91,14 @@ test("the TMOD finds the host page from My profile, fills the names, passes axe 
   const names = page.getByTestId("host-candidate");
   for (const name of [SEED_ROOM.speaker.name, SEED_ROOM.speaker2.name, SEED_ROOM.evaluator.name, SEED_ROOM.topicsGuest, SEED_ROOM.timerGuest]) await expect(names.filter({ hasText: name })).toHaveCount(1);
   expect(await hasSidewaysScroll(page)).toBe(false);
+  // The refresh after Fill from roles can swap the head under axe: wait for the title first.
+  await expect(page).toHaveTitle(/\S/);
   expect(await seriousAxe(page)).toEqual([]);
+  expect(await primaryActions(page)).toEqual(["Open voting"]);
 
   await submit(page, page.getByRole("button", { name: "Open voting" }));
   await expect(page.getByTestId("voting-status")).toHaveText("open");
+  expect(await primaryActions(page)).toEqual(["Close voting"]);
   expect(meetingRows(store().meeting_rooms)[0]?.voting_status).toBe("open");
 });
 
@@ -140,6 +150,9 @@ test("a signed-in member votes with no Turnstile, and the host sees the results 
 
   await submit(host, host.getByRole("button", { name: "Close voting" }));
   await expect(host.getByTestId("voting-status")).toHaveText("closed");
+  // Closed for good: no way to open it again; saving the winners is the one thing left to do.
+  await expect(host.getByRole("button", { name: /open voting/i })).toHaveCount(0);
+  expect((await primaryActions(host)).every((t) => t.startsWith("Save winner"))).toBe(true);
   await page.goto(ROOM);
   await expect(page.getByRole("heading", { name: ROOM_MESSAGES.votingClosed })).toBeVisible();
 
@@ -155,6 +168,10 @@ test("a guest sends a feedback slip, and the speaker reads it on My profile", as
   const guest = await guestPage(browser);
   await guest.goto(`${ROOM}?tab=slips`);
   const form = guest.getByRole("form", { name: "Feedback slip" });
+  // Speakers from the roles who are members with a login: the second speaker has no login.
+  await expect(form.getByLabel("Speaker").locator("option", { hasText: SEED_ROOM.speaker2.name })).toHaveCount(0);
+  const value = await form.getByLabel("Speaker").locator("option", { hasText: SEED_ROOM.speaker.name }).getAttribute("value");
+  expect(value).not.toBe(SEED_ROOM.speaker.personId);
   await form.getByLabel("Speaker").selectOption({ label: SEED_ROOM.speaker.name });
   await form.getByLabel("What worked well").fill("Clear opening story and good eye contact.");
   await form.getByLabel("One thing to try next time").fill("Pause before the main point.");
@@ -191,4 +208,23 @@ test("a guest rates the meeting, then changes the rating; one rating is kept", a
   expect(ratings[0]?.stars).toBe(5);
   expect(ratings[0]?.come_again).toBe("yes");
   await page.context().close();
+});
+
+test("an admin sees a meeting's rating summary and deletes a slip", async ({ page }) => {
+  await signIn(page, FAKE_ADMIN);
+  await page.goto(`/admin/feedback?meeting=${SEED_ROOM.past.number}`);
+  const summary = page.getByTestId("rating-summary").filter({ hasText: `Meeting #${SEED_ROOM.past.number}` });
+  await expect(summary).toContainText("4.0 stars on average from 1 rating");
+  await expect(page.getByTestId("rating-row")).toContainText(SEED_ROOM.past.ratingEnjoyed);
+  const slip = page.getByTestId("slip-row").filter({ hasText: SEED_ROOM.past.slipText });
+  await expect(slip).toHaveCount(1);
+  expect(await hasSidewaysScroll(page)).toBe(false);
+  expect(await seriousAxe(page)).toEqual([]);
+
+  // The repo's confirm pattern: open the details, then press the confirm button (no browser dialog).
+  await slip.locator("summary", { hasText: "Delete this slip" }).click();
+  await submit(page, slip.getByRole("button", { name: /Yes, delete this slip/ }));
+  await expect(page.getByTestId("slip-row").filter({ hasText: SEED_ROOM.past.slipText })).toHaveCount(0);
+  expect(store().feedback_slips.filter((s) => s.meeting_id === SEED_ROOM.past.meetingId)).toHaveLength(0);
+  expect(store().meeting_ratings.filter((r) => r.meeting_id === SEED_ROOM.past.meetingId)).toHaveLength(1);
 });

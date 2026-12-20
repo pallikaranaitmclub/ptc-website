@@ -25,9 +25,14 @@ export function rateUrlFor(
 ): string | null {
   if (!cameOn) return null;
   const room = codes.find((c) => indiaYmd(new Date(c.startsAt)) === cameOn);
-  if (!room) return null;
+  return room ? rateUrlForRoom(room.code, cameOn, now, siteUrl) : null;
+}
+
+/** The same link for a room already known (guest_job_state's room_code), while it takes ratings. */
+export function rateUrlForRoom(code: string | null | undefined, cameOn: string | null, now: Date, siteUrl: string): string | null {
+  if (!code || !cameOn) return null;
   const today = indiaYmd(now);
   const lastDay = new Date(Date.parse(`${cameOn}T00:00:00Z`) + 7 * DAY_MS).toISOString().slice(0, 10);
   if (today < cameOn || today > lastDay) return null;
-  return roomUrl(siteUrl, room.code, "rate");
+  return roomUrl(siteUrl, code, "rate");
 }

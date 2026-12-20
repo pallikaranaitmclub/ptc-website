@@ -25,7 +25,7 @@ import {
  * The feedback and voting doors on the fake store, for tests and local runs
  * only (the fake backend is refused in production, src/lib/forms/config.ts).
  * They copy 20261221090000_feedback_voting.sql: the order of the checks, the
- * limits, the error reasons, the India-date window and the 4-hour close.
+ * limits, the error reasons, the India-date window and the stored 4-hour close.
  * Guest ballot tokens are kept only as their sha256, as in the database.
  */
 
@@ -90,9 +90,39 @@ class FakeRooms {
     return crypto.randomUUID();
   }
 
-  /** As private.voting_state. */
-  protected effective(room: FakeMeetingRoomRow, meeting: FakeMeetingRow): VotingStatus {
-    return room.voting_status === "open" && this.now().getTime() >= Date.parse(meeting.starts_at) + AUTO_CLOSE_MS ? "closed" : room.voting_status;
+  /** As private.voting_state: open turns closed at the close time stored when it opened. */
+  protected effective(room: FakeMeetingRoomRow): VotingStatus {
+    const closeAt = room.voting_close_at ? Date.parse(room.voting_close_at) : NaN;
+    return room.voting_status === "open" && !(this.now().getTime() < closeAt) ? "closed" : room.voting_status;
+  }
+
+  /** As private.meeting_t360_id. */
+  protected t360Of(meeting: FakeMeetingRow): string | null {
+    const date = indiaDate(new Date(meeting.starts_at));
+    const same = this.s.t360_meetings.filter((t) => t.meeting_date === date);
+    const other = this.s.meetings.some((m) => m.id !== meeting.id && m.status === "published" && indiaDate(new Date(m.starts_at)) === date);
+    return same.length === 1 && !other ? same[0].t360_meeting_id : null;
+  }
+
+  /**
+   * As private.slip_targets: the meeting's speech roles held by members with
+   * a login (website slots, or the booked T360 roles of its India date), one
+   * per person (their first role by name), by slot or T360 role row id.
+   */
+  protected slipTargets(meeting: FakeMeetingRow): { targetId: string; personId: string; fullName: string }[] {
+    const roles =
+      (meeting.role_booking ?? "t360") === "site"
+        ? this.s.meeting_role_slots.filter((x) => x.meeting_id === meeting.id).map((x) => ({ id: x.id, role: x.role_name, person: x.person_id }))
+        : this.s.meeting_roles.filter((x) => x.t360_meeting_id === this.t360Of(meeting) && x.status === "booked").map((x) => ({ id: x.id, role: x.role_name, person: x.person_id }));
+    const byPerson = new Map<string, { targetId: string; personId: string; fullName: string; role: string }>();
+    for (const r of roles) {
+      if (!r.person || slotKind(r.role) !== "speech") continue;
+      const p = this.s.people.find((x) => x.id === r.person && x.auth_user_id);
+      if (!p) continue;
+      const seen = byPerson.get(p.id);
+      if (!seen || r.role < seen.role || (r.role === seen.role && r.id < seen.targetId)) byPerson.set(p.id, { targetId: r.id, personId: p.id, fullName: p.full_name, role: r.role });
+    }
+    return [...byPerson.values()].map(({ targetId, personId, fullName }) => ({ targetId, personId, fullName }));
   }
 
   /** The room of every meeting (the database makes it with the meeting; the fake on first use). */
@@ -115,7 +145,7 @@ class FakeRooms {
     const date = indiaDate(new Date(meeting.starts_at));
     const today = this.today();
     if (today > addDays(date, 7)) return null;
-    return { meeting, room, indiaDate: date, status: this.effective(room, meeting), windowOpen: today >= date };
+    return { meeting, room, indiaDate: date, status: this.effective(room), windowOpen: today >= date };
   }
 
   protected forWriting(code: string): Room {
@@ -155,10 +185,11 @@ class FakeRooms {
     return this.s.site_settings.find((x) => x.key === "vote.members_only")?.value === true;
   }
 
-  protected slipSpeaker(meetingId: string, candidateId: string): string {
-    const c = this.s.vote_candidates.find((x) => x.id === candidateId && x.meeting_id === meetingId && x.category === "best_speaker" && x.person_id !== null);
-    if (!c) invalid("candidate_id");
-    return c!.person_id!;
+  /** As private.slip_speaker. */
+  protected slipSpeaker(meeting: FakeMeetingRow, targetId: string): string {
+    const t = this.slipTargets(meeting).find((x) => x.targetId === targetId);
+    if (!t) invalid("target_id");
+    return t!.personId;
   }
 
   protected slipInputs(input: SlipInput) {
@@ -247,13 +278,9 @@ export class FakeRoomGate extends FakeRooms implements RoomGateDoors {
       membersOnly: this.membersOnly(),
       candidates: r.status === "open" ? candidates.map((c) => ({ candidateId: c.id, category: c.category, name: c.name })) : [],
       slipTargets: r.windowOpen
-        ? candidates
-            .filter((c) => c.category === "best_speaker" && c.person_id !== null)
-            .flatMap((c) => {
-              const p = this.s.people.find((x) => x.id === c.person_id);
-              return p ? [{ candidateId: c.id, fullName: p.full_name }] : [];
-            })
-            .sort((a, b) => byName(a.fullName, b.fullName))
+        ? this.slipTargets(r.meeting)
+            .sort((a, b) => byName(a.fullName, b.fullName) || (a.targetId < b.targetId ? -1 : 1))
+            .map((t) => ({ targetId: t.targetId, fullName: t.fullName }))
         : [],
     };
   }
@@ -290,7 +317,7 @@ export class FakeRoomGate extends FakeRooms implements RoomGateDoors {
     this.gate(a.gateSecret);
     const ip = this.ip(a.ipHash);
     const r = this.forWriting(a.code);
-    const speaker = this.slipSpeaker(r.meeting.id, a.candidateId);
+    const speaker = this.slipSpeaker(r.meeting, a.targetId);
     const v = this.slipInputs(a);
     this.hourlyLimit("feedback_slip", ip, 30);
     return this.insertSlip(r.meeting.id, speaker, v);
@@ -330,14 +357,6 @@ export class FakeRoomSession extends FakeRooms implements RoomSessionDoors {
 
   private isAdmin(): boolean {
     return this.s.admin_users.some((a) => a.user_id === this.userId);
-  }
-
-  /** As private.meeting_t360_id. */
-  private t360Of(meeting: FakeMeetingRow): string | null {
-    const date = indiaDate(new Date(meeting.starts_at));
-    const same = this.s.t360_meetings.filter((t) => t.meeting_date === date);
-    const other = this.s.meetings.some((m) => m.id !== meeting.id && m.status === "published" && indiaDate(new Date(m.starts_at)) === date);
-    return same.length === 1 && !other ? same[0].t360_meeting_id : null;
   }
 
   /** As private.person_is_tmod. */
@@ -409,9 +428,10 @@ export class FakeRoomSession extends FakeRooms implements RoomSessionDoors {
   async memberSubmitSlip(code: string, input: SlipInput): Promise<string> {
     const person = this.member();
     const r = this.forWriting(code);
-    const speaker = this.slipSpeaker(r.meeting.id, input.candidateId);
+    const speaker = this.slipSpeaker(r.meeting, input.targetId);
     const v = this.slipInputs(input);
-    this.hourlyLimit("feedback_slip", `member:${person}`, 30);
+    // As the SQL: a hash of the person with a fixed label, never the person id.
+    this.hourlyLimit("feedback_slip", `member:${createHash("sha256").update(`ptc.feedback_slip.member.${person}`, "utf8").digest("hex")}`, 30);
     return this.insertSlip(r.meeting.id, speaker, v);
   }
 
@@ -457,10 +477,10 @@ export class FakeRoomSession extends FakeRooms implements RoomSessionDoors {
       indiaDate: date,
       windowEndsOn: addDays(date, 7),
       roomCode: room.code,
-      votingStatus: this.effective(room, m),
+      votingStatus: this.effective(room),
       votingOpenedAt: room.voting_opened_at,
       votingClosedAt: room.voting_closed_at,
-      autoCloseAt: new Date(Date.parse(m.starts_at) + AUTO_CLOSE_MS).toISOString(),
+      autoCloseAt: room.voting_close_at ?? new Date(Date.parse(m.starts_at) + AUTO_CLOSE_MS).toISOString(),
       candidates: this.candidatesOf(m.id).map((c) => ({ candidateId: c.id, category: c.category, name: c.name, personId: c.person_id })),
       winners: this.s.vote_winners
         .filter((w) => w.meeting_id === m.id)
@@ -479,7 +499,7 @@ export class FakeRoomSession extends FakeRooms implements RoomSessionDoors {
         return d >= addDays(today, -7) && d <= addDays(today, 7) && (this.isAdmin() || this.isTmod(m, person));
       })
       .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at))
-      .map((m) => ({ meetingId: m.id, meetingNumber: m.number, title: m.title, startsAt: new Date(m.starts_at).toISOString(), votingStatus: this.effective(this.roomOf(m), m) }));
+      .map((m) => ({ meetingId: m.id, meetingNumber: m.number, title: m.title, startsAt: new Date(m.starts_at).toISOString(), votingStatus: this.effective(this.roomOf(m)) }));
   }
 
   async fillCandidates(number: number): Promise<number> {
@@ -540,14 +560,17 @@ export class FakeRoomSession extends FakeRooms implements RoomSessionDoors {
     const m = this.host(number);
     if (status !== "open" && status !== "closed") invalid("status");
     const room = this.roomOf(m);
-    const state = this.effective(room, m);
+    const state = this.effective(room);
     const now = this.now();
     if (status === "open") {
+      // not_open -> open -> closed, never back.
       if (state === "open") return "open";
-      if (now.getTime() >= Date.parse(m.starts_at) + AUTO_CLOSE_MS) throw new RoomError("voting_auto_closed");
+      if (room.voting_status === "closed") throw new RoomError("voting_closed");
+      const closeAt = Date.parse(m.starts_at) + AUTO_CLOSE_MS;
+      if (room.voting_status === "open" || now.getTime() >= closeAt) throw new RoomError("voting_auto_closed");
       if (this.today() < indiaDate(new Date(m.starts_at))) throw new RoomError("too_early");
       if (!this.s.vote_candidates.some((c) => c.meeting_id === m.id)) throw new RoomError("no_candidates");
-      Object.assign(room, { voting_status: "open", voting_opened_at: now.toISOString(), voting_closed_at: null });
+      Object.assign(room, { voting_status: "open", voting_opened_at: now.toISOString(), voting_closed_at: null, voting_close_at: new Date(closeAt).toISOString() });
       this.store.persist();
       return "open";
     }
@@ -569,7 +592,7 @@ export class FakeRoomSession extends FakeRooms implements RoomSessionDoors {
   async saveWinner(number: number, category: VoteCategory, candidateId: string | null): Promise<void> {
     const m = this.host(number);
     if (!isVoteCategory(category)) invalid("category");
-    if (this.effective(this.roomOf(m), m) !== "closed") throw new RoomError("voting_not_closed");
+    if (this.effective(this.roomOf(m)) !== "closed") throw new RoomError("voting_not_closed");
     if (!this.isAdmin() && this.today() > addDays(indiaDate(new Date(m.starts_at)), 7)) throw new RoomError("room_closed");
     const rest = this.s.vote_winners.filter((w) => !(w.meeting_id === m.id && w.category === category));
     if (candidateId === null) {

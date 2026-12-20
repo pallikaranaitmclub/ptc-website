@@ -43,7 +43,7 @@ type RoomJson = {
   voting_status: VotingStatus;
   members_only: boolean;
   candidates: { candidate_id: string; category: VoteCategory; name: string }[];
-  slip_targets: { candidate_id: string; full_name: string }[];
+  slip_targets: { target_id: string; full_name: string }[];
 };
 
 type VoteRow = { category: VoteCategory; candidate_id: string };
@@ -65,7 +65,7 @@ export class SupabaseRoomGate implements RoomGateDoors {
       votingStatus: r.voting_status,
       membersOnly: r.members_only,
       candidates: (r.candidates ?? []).map((c) => ({ candidateId: c.candidate_id, category: c.category, name: c.name })),
-      slipTargets: (r.slip_targets ?? []).map((s) => ({ candidateId: s.candidate_id, fullName: s.full_name })),
+      slipTargets: (r.slip_targets ?? []).map((s) => ({ targetId: s.target_id, fullName: s.full_name })),
     };
   }
 
@@ -89,7 +89,7 @@ export class SupabaseRoomGate implements RoomGateDoors {
       p_gate_secret: a.gateSecret,
       p_ip_hash: a.ipHash,
       p_room_code: a.code,
-      p_candidate_id: a.candidateId,
+      p_target_id: a.targetId,
       p_went_well: a.wentWell,
       p_try_next: a.tryNext,
       p_writer_name: a.writerName,
@@ -145,7 +145,7 @@ export class SupabaseRoomSession implements RoomSessionDoors {
   }
 
   memberSubmitSlip(code: string, i: SlipInput): Promise<string> {
-    return call<string>(this.db, "member_submit_slip", { p_room_code: code, p_candidate_id: i.candidateId, p_went_well: i.wentWell, p_try_next: i.tryNext, p_writer_name: i.writerName });
+    return call<string>(this.db, "member_submit_slip", { p_room_code: code, p_target_id: i.targetId, p_went_well: i.wentWell, p_try_next: i.tryNext, p_writer_name: i.writerName });
   }
 
   memberRateMeeting(code: string, i: RatingInput): Promise<string> {

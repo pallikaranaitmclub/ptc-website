@@ -14,14 +14,14 @@ describe("SupabaseRoomGate", () => {
         meeting_number: 106, title: "Meeting #106", starts_at: "2026-12-13T05:00:00+00:00", india_date: "2026-12-13", window_open: true,
         window_ends_on: "2026-12-20", voting_status: "open", members_only: false,
         candidates: [{ candidate_id: "c1", category: "best_speaker", name: "Speaker Test" }],
-        slip_targets: [{ candidate_id: "c1", full_name: "Speaker Test" }],
+        slip_targets: [{ target_id: "s1", full_name: "Speaker Test" }],
       },
       error: null,
     }));
     const gate = new SupabaseRoomGate(c);
     expect(await gate.publicMeetingRoom("0123456789abcdef")).toEqual({
       meetingNumber: 106, title: "Meeting #106", startsAt: "2026-12-13T05:00:00.000Z", indiaDate: "2026-12-13", windowOpen: true, windowEndsOn: "2026-12-20",
-      votingStatus: "open", membersOnly: false, candidates: [{ candidateId: "c1", category: "best_speaker", name: "Speaker Test" }], slipTargets: [{ candidateId: "c1", fullName: "Speaker Test" }],
+      votingStatus: "open", membersOnly: false, candidates: [{ candidateId: "c1", category: "best_speaker", name: "Speaker Test" }], slipTargets: [{ targetId: "s1", fullName: "Speaker Test" }],
     });
     expect(c.rpc).toHaveBeenCalledWith("public_meeting_room", { p_code: "0123456789abcdef" });
     const empty = new SupabaseRoomGate(client(async () => ({ data: null, error: null })));
@@ -41,8 +41,8 @@ describe("SupabaseRoomGate", () => {
     const gate = new SupabaseRoomGate(c);
     await gate.roomRateMeeting({ gateSecret: "g", ipHash: "h", code: "x", ballotToken: "t", stars: 4, enjoyed: "a", improve: null, comeAgain: "maybe", name: null });
     expect(c.rpc).toHaveBeenLastCalledWith("room_rate_meeting", { p_gate_secret: "g", p_ip_hash: "h", p_room_code: "x", p_ballot_token: "t", p_stars: 4, p_enjoyed: "a", p_improve: null, p_come_again: "maybe", p_name: null });
-    await gate.roomSubmitSlip({ gateSecret: "g", ipHash: "h", code: "x", candidateId: "c", wentWell: "w", tryNext: null, writerName: "n" });
-    expect(c.rpc).toHaveBeenLastCalledWith("room_submit_slip", { p_gate_secret: "g", p_ip_hash: "h", p_room_code: "x", p_candidate_id: "c", p_went_well: "w", p_try_next: null, p_writer_name: "n" });
+    await gate.roomSubmitSlip({ gateSecret: "g", ipHash: "h", code: "x", targetId: "s", wentWell: "w", tryNext: null, writerName: "n" });
+    expect(c.rpc).toHaveBeenLastCalledWith("room_submit_slip", { p_gate_secret: "g", p_ip_hash: "h", p_room_code: "x", p_target_id: "s", p_went_well: "w", p_try_next: null, p_writer_name: "n" });
   });
 });
 

@@ -41,6 +41,13 @@ create function tests.fv_token(n int) returns text language sql immutable
   as $$ select 'tok' || lpad(n::text, 40, '0') $$;
 create function tests.fv_room(p_number int) returns jsonb language sql stable
   as $$ select public.public_meeting_room(tests.fv_code(p_number)) $$;
+-- A slip target: the website slot of a site meeting by role name, or the
+-- T360 role row (meeting_roles.id) by its T360 role id.
+create function tests.fslot(p_number int, p_role text) returns uuid language sql stable security definer set search_path = ''
+  as $$ select s.id from public.meeting_role_slots s join public.meetings m on m.id = s.meeting_id
+         where m.number = p_number and s.role_name = p_role $$;
+create function tests.ft360(p_t360_role_id uuid) returns uuid language sql stable security definer set search_path = ''
+  as $$ select r.id from public.meeting_roles r where r.t360_role_id = p_t360_role_id $$;
 grant execute on all functions in schema tests to anon, authenticated, service_role;
 
 insert into private.app_secrets (name, secret_hash) values
@@ -72,6 +79,8 @@ insert into public.meeting_role_slots (meeting_id, role_name, person_id, guest_n
   (tests.fm(700), 'Timer', null, null),
   (tests.fm(703), 'Toastmaster of the Day', tests.fp(2), null),
   (tests.fm(703), 'Prepared Speaker 1', tests.fp(1), null),
+  (tests.fm(703), 'Educational Speaker', tests.fp(4), null),
+  (tests.fm(703), 'Timer', tests.fp(5), null),
   (tests.fm(702), 'Prepared Speaker 1', tests.fp(1), null),
   (tests.fm(701), 'Prepared Speaker 1', tests.fp(1), null);
 
@@ -82,7 +91,8 @@ insert into public.meeting_roles (t360_role_id, t360_meeting_id, role_name, stat
   ('f3610000-0000-4000-8000-000000000002', 'f3600000-0000-4000-8000-000000000705', 'Prepared Speaker 1', 'booked', 'Asha Testperson', tests.fp(1)),
   ('f3610000-0000-4000-8000-000000000003', 'f3600000-0000-4000-8000-000000000705', 'Evaluator 1', 'booked', 'Kavya Unlinked', null),
   ('f3610000-0000-4000-8000-000000000004', 'f3600000-0000-4000-8000-000000000705', 'Table Topics Speaker 1', 'booked', 'Bala P', tests.fp(2)),
-  ('f3610000-0000-4000-8000-000000000005', 'f3600000-0000-4000-8000-000000000705', 'Timer', 'open', null, null);
+  ('f3610000-0000-4000-8000-000000000005', 'f3600000-0000-4000-8000-000000000705', 'Timer', 'open', null, null),
+  ('f3610000-0000-4000-8000-000000000006', 'f3600000-0000-4000-8000-000000000705', 'Keynote Speaker', 'booked', 'Dev T360', tests.fp(4));
 
 -- ---------------------------------------------------------------------
 -- Schema and rights
@@ -200,7 +210,7 @@ begin
   perform tests.as_user(tests.fv_ezhil());
   n := public.member_fill_candidates(705);
   perform tests.as_owner();
-  perform tests.ok(n = 4, 'DB26 fill from the T360 roles of the same India date', n::text);
+  perform tests.ok(n = 5, 'DB26 fill from the T360 roles of the same India date', n::text);
   perform tests.ok((select person_id from public.vote_candidates where id = tests.fc(705, 'best_speaker', 'Asha Testperson')) = tests.fp(1)
                and (select person_id from public.vote_candidates where id = tests.fc(705, 'best_evaluator', 'Kavya Unlinked')) is null
                and tests.fc(705, 'best_table_topics', 'Bala Placeholder') is not null
@@ -259,9 +269,25 @@ begin
   perform tests.ok(jsonb_array_length(r -> 'candidates') = 0, 'DB26 no candidates are shown while voting is not open');
   perform tests.ok(jsonb_array_length(r -> 'slip_targets') = 1
                and r -> 'slip_targets' -> 0 ->> 'full_name' = 'Asha Testperson'
-               and (r -> 'slip_targets' -> 0 ->> 'candidate_id')::uuid = tests.fc(700, 'best_speaker', 'Asha Testperson')
-               and not (r -> 'slip_targets' -> 0) ? 'person_id',
-                   'DB26 slip targets are the speakers who are people, with no person id', (r -> 'slip_targets')::text);
+               and (r -> 'slip_targets' -> 0 ->> 'target_id')::uuid = tests.fslot(700, 'Prepared Speaker 1')
+               and not (r -> 'slip_targets' -> 0) ? 'person_id'
+               and not (r -> 'slip_targets' -> 0) ? 'candidate_id',
+                   'DB26 slip targets are the speech roles held by members with a login (not the guest speaker), by slot, with no person id',
+                   (r -> 'slip_targets')::text);
+  r := tests.fv_room(703);
+  perform tests.ok(jsonb_array_length(r -> 'slip_targets') = 1
+               and (r -> 'slip_targets' -> 0 ->> 'target_id')::uuid = tests.fslot(703, 'Prepared Speaker 1')
+               and jsonb_array_length(r -> 'candidates') = 0
+               and tests.fc(703, 'best_speaker', 'Asha Testperson') is null,
+                   'DB26 slip targets come from the roles, not the ballot (no candidates), and skip a speaker with no login and a non-speech role',
+                   (r -> 'slip_targets')::text);
+  r := tests.fv_room(705);
+  perform tests.ok(jsonb_array_length(r -> 'slip_targets') = 1
+               and r -> 'slip_targets' -> 0 ->> 'full_name' = 'Asha Testperson'
+               and (r -> 'slip_targets' -> 0 ->> 'target_id')::uuid = tests.ft360('f3610000-0000-4000-8000-000000000002'),
+                   'DB26 a T360 meeting''s slip targets are its booked T360 speech roles linked to a member with a login',
+                   (r -> 'slip_targets')::text);
+  r := tests.fv_room(700);
   perform tests.ok(r ->> 'india_date' = ((now() - interval '1 hour') at time zone 'Asia/Kolkata')::date::text,
                    'DB26 the room gives the India date');
   perform tests.ok(public.public_meeting_room('0000000000000000') is null
@@ -293,6 +319,8 @@ begin
   perform tests.as_user(tests.fv_tmod());
   perform tests.ok(public.member_set_voting(700, 'open') = 'open', 'DB26 the TMOD opens the vote');
   perform tests.ok(public.member_set_voting(700, 'open') = 'open', 'DB26 opening again changes nothing');
+  perform tests.ok((public.member_meeting_room(700) ->> 'auto_close_at')::timestamptz = (public.member_meeting_room(700) ->> 'starts_at')::timestamptz + interval '4 hours',
+                   'DB26 the host sees when the vote closes by itself', public.member_meeting_room(700) ->> 'auto_close_at');
   perform tests.throws($q$select public.member_add_candidate(700, 'best_speaker', 'Late Comer', null)$q$, 'PT409',
                        'DB26 no new candidate once voting opened', 'voting_started');
   perform tests.throws(format('select public.member_rename_candidate(%L, %L)', tests.fc(700, 'best_speaker', 'Nila Visitor'), 'Nila V'), 'PT409',
@@ -301,6 +329,9 @@ begin
                        'DB26 no removal once voting opened', 'voting_started');
   perform tests.throws($q$select public.member_fill_candidates(700)$q$, 'PT409', 'DB26 no fill once voting opened', 'voting_started');
   perform tests.as_owner();
+  perform tests.ok((select voting_close_at from public.meeting_rooms where meeting_id = tests.fm(700))
+                   = (select starts_at + interval '4 hours' from public.meetings where id = tests.fm(700)),
+                   'DB26 opening stores the automatic close time (the start plus 4 hours, as it is then)');
   perform tests.ok(exists (select 1 from public.audit_log l join public.meeting_rooms r on r.id::text = l.row_id
                             where l.table_name = 'meeting_rooms' and r.meeting_id = tests.fm(700)
                               and l.actor = tests.fv_tmod() and 'voting_status' = any (l.changed_columns)),
@@ -437,8 +468,13 @@ begin
   perform tests.as_user(tests.fv_tmod());
   perform tests.throws($q$select public.member_add_candidate(700, 'best_speaker', 'After Close', null)$q$, 'PT409',
                        'DB26 no new candidate after closing', 'voting_started');
-  perform tests.ok(public.member_set_voting(700, 'open') = 'open', 'DB26 the TMOD may reopen before the automatic close');
-  perform tests.ok(public.member_set_voting(700, 'closed') = 'closed', 'DB26 and close again');
+  perform tests.throws($q$select public.member_set_voting(700, 'open')$q$, 'PT409',
+                       'DB26 a closed vote never opens again (not_open, open, closed only)', 'voting_closed');
+  perform tests.as_user(tests.admin_id());
+  perform tests.throws($q$select public.member_set_voting(700, 'open')$q$, 'PT409',
+                       'DB26 not even an admin opens a closed vote again', 'voting_closed');
+  perform tests.as_user(tests.fv_tmod());
+  perform tests.ok(public.member_set_voting(700, 'closed') = 'closed', 'DB26 closing a closed vote changes nothing');
   perform public.member_save_winner(700, 'best_speaker', tests.fc(700, 'best_speaker', 'Asha Testperson'));
   perform public.member_save_winner(700, 'best_speaker', tests.fc(700, 'best_speaker', 'Nila Visitor'));
   perform public.member_save_winner(700, 'best_evaluator', tests.fc(700, 'best_evaluator', 'Ezhil Sample'));
@@ -469,7 +505,10 @@ begin
 end $$;
 
 -- Automatic close: 4 hours after the start an open vote counts as closed.
-update public.meeting_rooms set voting_status = 'open', voting_opened_at = now() - interval '4 hours' where meeting_id = tests.fm(703);
+update public.meeting_rooms set voting_status = 'open', voting_opened_at = now() - interval '4 hours',
+                                voting_close_at = now() - interval '1 hour' where meeting_id = tests.fm(703);
+select tests.throws($$update public.meeting_rooms set voting_close_at = null where meeting_id = tests.fm(703)$$, '23514',
+                    'DB26 an open vote always has its close time');
 do $$
 begin
   perform tests.as_user(tests.fv_tmod());
@@ -489,6 +528,21 @@ begin
   perform tests.throws($q$select public.member_set_voting(703, 'open')$q$, 'PT409', 'DB26 no reopening after the automatic close', 'voting_auto_closed');
   perform tests.as_owner();
 end $$;
+-- Moving the start later does not open an auto-closed vote again: the close time was stored when it opened.
+begin;
+update public.meetings set starts_at = now() - interval '1 hour', ends_at = now() + interval '1 hour' where id = tests.fm(703);
+select tests.as_anon();
+select tests.ok(tests.fv_room(703) ->> 'voting_status' = 'closed', 'DB26 a later start time does not reopen an auto-closed vote');
+select tests.as_user(tests.fv_tmod());
+select tests.ok((select voting_status from public.member_my_rooms() where meeting_number = 703) = 'closed'
+            and public.member_meeting_room(703) ->> 'voting_status' = 'closed'
+            and (public.member_meeting_room(703) ->> 'auto_close_at')::timestamptz < now(),
+                'DB26 the host screen keeps the stored close time');
+select tests.as_user(tests.fv_asha());
+select tests.throws($$select public.member_cast_vote(tests.fv_code(703), 'best_speaker', null)$$, 'PT409',
+                    'DB26 still no vote after the start moved', 'voting_not_open');
+select tests.as_owner();
+rollback;
 
 -- ---------------------------------------------------------------------
 -- Feedback slips
@@ -498,42 +552,62 @@ declare v uuid; a bigint;
 begin
   a := (select count(*) from public.audit_log where table_name = 'feedback_slips');
   perform tests.as_user(tests.fv_ezhil());
-  v := public.member_submit_slip(tests.fv_code(700), tests.fc(700, 'best_speaker', 'Asha Testperson'),
+  v := public.member_submit_slip(tests.fv_code(700), tests.fslot(700, 'Prepared Speaker 1'),
                                  'Clear opening and good eye contact.', E'Pause more\nbefore the punchline.', '  Ezhil ');
   perform tests.ok(v is not null, 'DB26 a member writes a slip');
   perform tests.lives(format('select public.member_submit_slip(tests.fv_code(700), %L, %L, null, null)',
-                             tests.fc(700, 'best_speaker', 'Asha Testperson'), 'Loved the story.'),
+                             tests.fslot(700, 'Prepared Speaker 1'), 'Loved the story.'),
                       'DB26 one of the two boxes is enough, and the name is optional');
   perform tests.throws(format('select public.member_submit_slip(tests.fv_code(700), %L, %L, %L, null)',
-                              tests.fc(700, 'best_speaker', 'Asha Testperson'), '  ', ''),
+                              tests.fslot(700, 'Prepared Speaker 1'), '  ', ''),
                        'PT400', 'DB26 a slip with both boxes blank is refused', 'invalid_input');
   perform tests.throws(format('select public.member_submit_slip(tests.fv_code(700), %L, repeat(%L, 501), null, null)',
-                              tests.fc(700, 'best_speaker', 'Asha Testperson'), 'x'),
+                              tests.fslot(700, 'Prepared Speaker 1'), 'x'),
                        'PT400', 'DB26 more than 500 characters is refused', 'invalid_input');
   perform tests.throws(format('select public.member_submit_slip(tests.fv_code(700), %L, %L, null, null)',
-                              tests.fc(700, 'best_speaker', 'Asha Testperson'), E'Bad\u0007bell'),
+                              tests.fslot(700, 'Prepared Speaker 1'), E'Bad\u0007bell'),
                        'PT400', 'DB26 a control character is refused', 'invalid_input');
   perform tests.throws(format('select public.member_submit_slip(tests.fv_code(700), %L, %L, null, null)',
-                              tests.fc(700, 'best_speaker', 'Nila Visitor'), 'Nice'),
+                              tests.fslot(700, 'Ice Breaker Speech 1'), 'Nice'),
                        'PT400', 'DB26 no slip for a speaker who is not a person (a guest)', 'invalid_input');
   perform tests.throws(format('select public.member_submit_slip(tests.fv_code(700), %L, %L, null, null)',
-                              tests.fc(700, 'best_evaluator', 'Ezhil Sample'), 'Nice'),
+                              tests.fslot(700, 'Evaluator 1'), 'Nice'),
                        'PT400', 'DB26 no slip for an evaluator', 'invalid_input');
+  perform tests.throws(format('select public.member_submit_slip(tests.fv_code(700), %L, %L, null, null)',
+                              tests.fc(700, 'best_speaker', 'Asha Testperson'), 'Nice'),
+                       'PT400', 'DB26 a candidate id is not a slip target', 'invalid_input');
+  perform tests.throws(format('select public.member_submit_slip(tests.fv_code(700), %L, %L, null, null)',
+                              tests.fslot(703, 'Prepared Speaker 1'), 'Nice'),
+                       'PT400', 'DB26 the slot of another meeting is not a slip target', 'invalid_input');
+  perform tests.throws(format('select public.member_submit_slip(tests.fv_code(703), %L, %L, null, null)',
+                              tests.fslot(703, 'Educational Speaker'), 'Nice'),
+                       'PT400', 'DB26 no slip for a speaker with no login', 'invalid_input');
+  perform tests.lives(format('select public.member_submit_slip(tests.fv_code(705), %L, %L, null, null)',
+                             tests.ft360('f3610000-0000-4000-8000-000000000002'), 'Good T360 speech'),
+                      'DB26 a slip to the speaker of a T360 meeting, by the T360 role');
   perform tests.throws(format('select public.member_submit_slip(tests.fv_code(702), %L, %L, null, null)',
-                              tests.fc(700, 'best_speaker', 'Asha Testperson'), 'Late'),
+                              tests.fslot(700, 'Prepared Speaker 1'), 'Late'),
                        'PT404', 'DB26 no slip more than 7 days after the meeting', 'room_not_found');
   perform tests.throws(format('select public.member_submit_slip(tests.fv_code(701), %L, %L, null, null)',
-                              tests.fc(700, 'best_speaker', 'Asha Testperson'), 'Early'),
+                              tests.fslot(700, 'Prepared Speaker 1'), 'Early'),
                        'PT409', 'DB26 no slip before the meeting''s India date', 'room_not_open');
   perform tests.as_anon();
   perform tests.throws(format('select public.room_submit_slip(%L, %L, tests.fv_code(700), %L, %L, null, null)',
-                              'wrong', 'ip-s', tests.fc(700, 'best_speaker', 'Asha Testperson'), 'Hi'),
+                              'wrong', 'ip-s', tests.fslot(700, 'Prepared Speaker 1'), 'Hi'),
                        'PT403', 'DB26 the guest slip door needs the gate secret', 'gate_rejected');
-  perform public.room_submit_slip(tests.fv_gate(), 'ip-s', tests.fv_code(700), tests.fc(700, 'best_speaker', 'Asha Testperson'),
+  perform public.room_submit_slip(tests.fv_gate(), 'ip-s', tests.fv_code(700), tests.fslot(700, 'Prepared Speaker 1'),
                                   'Great energy.', null, 'Priya Guest');
   perform tests.as_owner();
   perform tests.ok((select count(*) from public.audit_log where table_name = 'feedback_slips') = a,
                    'DB26 writing a slip leaves no audit row, so a member''s slip stays anonymous');
+  perform tests.ok((select speaker_person_id from public.feedback_slips where id = v) = tests.fp(1)
+               and (select speaker_person_id from public.feedback_slips where went_well = 'Good T360 speech') = tests.fp(1),
+                   'DB26 a slip stores the speaker''s person, resolved from the target on the server');
+  perform tests.ok(not exists (select 1 from private.form_rate_limits r where r.form = 'feedback_slip'
+                                  and (r.ip_hash like '%' || tests.fp(5)::text || '%' or r.ip_hash like '%' || tests.fp(1)::text || '%'))
+               and (select count(*) from private.form_rate_limits r where r.form = 'feedback_slip' and r.ip_hash ~ '^member:[0-9a-f]{64}$') = 3,
+                   'DB26 a member''s slip limit is keyed by a hash, never by their person id',
+                   (select string_agg(ip_hash, ',') from private.form_rate_limits where form = 'feedback_slip'));
   perform tests.ok((select writer_name from public.feedback_slips where id = v) = 'Ezhil'
                and (select try_next from public.feedback_slips where id = v) = E'Pause more\nbefore the punchline.',
                    'DB26 the slip keeps line breaks and trims the name');
@@ -544,10 +618,10 @@ declare i int;
 begin
   perform tests.as_anon();
   for i in 1..29 loop
-    perform public.room_submit_slip(tests.fv_gate(), 'ip-s', tests.fv_code(700), tests.fc(700, 'best_speaker', 'Asha Testperson'), 'Slip ' || i, null, null);
+    perform public.room_submit_slip(tests.fv_gate(), 'ip-s', tests.fv_code(700), tests.fslot(700, 'Prepared Speaker 1'), 'Slip ' || i, null, null);
   end loop;
   perform tests.throws(format('select public.room_submit_slip(tests.fv_gate(), %L, tests.fv_code(700), %L, %L, null, null)',
-                              'ip-s', tests.fc(700, 'best_speaker', 'Asha Testperson'), 'One too many'),
+                              'ip-s', tests.fslot(700, 'Prepared Speaker 1'), 'One too many'),
                        'PT429', 'DB26 the 31st guest slip from one network in an hour is refused', 'rate_limited');
   perform tests.as_owner();
 end $$;
@@ -556,11 +630,12 @@ do $$
 declare a bigint; v uuid;
 begin
   perform tests.as_user(tests.fv_asha());
-  -- 32 slips at meeting #700 and the fixture slip at meeting #1, newest meeting first
-  perform tests.ok(tests.cnt('select * from public.member_my_feedback_slips()') = 33
+  -- 32 slips at meeting #700, one at #705 and the fixture slip at meeting #1, newest meeting first
+  perform tests.ok(tests.cnt('select * from public.member_my_feedback_slips()') = 34
                and (select count(*) from public.member_my_feedback_slips() where meeting_number = 700) = 32
                and (select meeting_number from public.member_my_feedback_slips() limit 1) = 700
-               and (select meeting_number from public.member_my_feedback_slips() offset 32 limit 1) = 1,
+               and (select meeting_number from public.member_my_feedback_slips() offset 32 limit 1) = 705
+               and (select meeting_number from public.member_my_feedback_slips() offset 33 limit 1) = 1,
                    'DB26 the speaker reads all their slips with the meeting number, newest meeting first',
                    tests.cnt('select * from public.member_my_feedback_slips()')::text);
   perform tests.ok((select count(*) from public.member_my_feedback_slips() where writer_name is null and meeting_number = 700) = 30,
@@ -642,6 +717,43 @@ begin
                        'PT429', 'DB26 the 31st guest rating from one network in an hour is refused', 'rate_limited');
   perform tests.as_owner();
 end $$;
+
+-- ---------------------------------------------------------------------
+-- The guest thank-you email links to the room of the meeting they came to.
+-- ---------------------------------------------------------------------
+begin;
+insert into private.app_secrets (name, secret_hash) values
+  ('weekly_job', encode(sha256(convert_to('test-weekly-secret-not-real', 'UTF8')), 'hex'))
+on conflict (name) do update set secret_hash = excluded.secret_hash;
+insert into public.guest_registrations (id, full_name, phone, email, visit_date, consent_at, email_opt_in_at, stage, came_on) values
+  ('f7900000-0000-4000-8000-000000000001', 'Came Guest', '+91 90000 00701', 'came@example.test',
+   ((now() - interval '2 days') at time zone 'Asia/Kolkata')::date, now(), now(), 'came', ((now() - interval '2 days') at time zone 'Asia/Kolkata')::date),
+  ('f7900000-0000-4000-8000-000000000002', 'Nomeeting Guest', '+91 90000 00702', 'nomeeting@example.test',
+   (now() at time zone 'Asia/Kolkata')::date - 6, now(), now(), 'came', (now() at time zone 'Asia/Kolkata')::date - 6),
+  ('f7900000-0000-4000-8000-000000000003', 'Registered Guest', '+91 90000 00703', 'registered@example.test',
+   (now() at time zone 'Asia/Kolkata')::date + 3, now(), now(), 'registered', null);
+do $$
+declare st jsonb; c text;
+begin
+  perform tests.as_anon();
+  st := public.guest_job_state('test-weekly-secret-not-real');
+  perform tests.as_owner();
+  c := (select x ->> 'room_code' from jsonb_array_elements(st -> 'registrations') x where x ->> 'id' = 'f7900000-0000-4000-8000-000000000001');
+  perform tests.ok(c = tests.fv_code(705), 'DB26 guest_job_state gives the room code of the meeting the guest came to', coalesce(c, 'null'));
+  perform tests.ok((select bool_and(x ? 'room_code' and x -> 'room_code' = 'null'::jsonb) from jsonb_array_elements(st -> 'registrations') x
+                     where x ->> 'id' in ('f7900000-0000-4000-8000-000000000002', 'f7900000-0000-4000-8000-000000000003')),
+                   'DB26 no room code when no meeting was on that day or the guest has not come', (st -> 'registrations')::text);
+  -- A second published meeting on the same India date: which one they came to is unclear, so no link.
+  insert into public.meetings (id, number, title, starts_at, status) values
+    (tests.fm(798), 798, 'Same day', now() - interval '2 days' + interval '1 minute', 'published');
+  perform tests.as_anon();
+  st := public.guest_job_state('test-weekly-secret-not-real');
+  perform tests.as_owner();
+  perform tests.ok((select x -> 'room_code' from jsonb_array_elements(st -> 'registrations') x
+                     where x ->> 'id' = 'f7900000-0000-4000-8000-000000000001') = 'null'::jsonb,
+                   'DB26 no room code when two published meetings share that India date');
+end $$;
+rollback;
 
 -- ---------------------------------------------------------------------
 -- Deleting a meeting takes its room, candidates, ballots and votes along.

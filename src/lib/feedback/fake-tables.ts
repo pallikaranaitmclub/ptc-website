@@ -13,6 +13,8 @@ export type FakeMeetingRoomRow = {
   voting_status: VotingStatus;
   voting_opened_at: string | null;
   voting_closed_at: string | null;
+  /** Stored when voting opens: the start plus 4 hours, as it was then. Missing in old fake files. */
+  voting_close_at?: string | null;
 };
 
 export type FakeVoteCandidateRow = { id: string; meeting_id: string; category: VoteCategory; name: string; person_id: string | null };

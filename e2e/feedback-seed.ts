@@ -28,6 +28,8 @@ export const SEED_ROOM = {
   evaluator: { personId: id(14), name: "Elan Evaluatortest" },
   topicsGuest: "Topics Guest Roomtest",
   timerGuest: "Timer Guest Roomtest",
+  /** A past meeting (20 Nov) with one rating and one slip already in, for the admin Feedback screen. */
+  past: { meetingId: id(3), number: 118, slipText: "Seeded slip: warm and clear.", ratingEnjoyed: "Seeded rating: lively table topics." },
 } as const;
 
 const person = (pid: string, full_name: string, auth_user_id: string | null = null): FakePersonRow => ({
@@ -48,10 +50,18 @@ export function feedbackSeedState(): Partial<FakeState> {
     meetings: [
       { id: SEED_ROOM.meetingId, number: SEED_ROOM.number, title: `Meeting #${SEED_ROOM.number}`, theme: null, starts_at: "2026-12-02T04:30:00.000Z", ends_at: "2026-12-02T06:30:00.000Z", status: "published", kind: "regular", venue_override: null, agenda: [], recap: null, role_booking: "site" },
       { id: id(2), number: 119, title: "Meeting #119", theme: null, starts_at: "2026-11-15T10:15:00.000Z", ends_at: null, status: "published", kind: "regular", venue_override: null, agenda: [], recap: null, role_booking: "site" },
+      { id: SEED_ROOM.past.meetingId, number: SEED_ROOM.past.number, title: `Meeting #${SEED_ROOM.past.number}`, theme: null, starts_at: "2026-11-20T04:30:00.000Z", ends_at: null, status: "published", kind: "regular", venue_override: null, agenda: [], recap: null, role_booking: "site" },
+    ],
+    feedback_slips: [
+      { id: id(201), meeting_id: SEED_ROOM.past.meetingId, speaker_person_id: SEED_ROOM.speaker2.personId, went_well: SEED_ROOM.past.slipText, try_next: null, writer_name: null, created_at: "2026-11-20T06:00:00.000Z" },
+    ],
+    meeting_ratings: [
+      { id: id(202), meeting_id: SEED_ROOM.past.meetingId, stars: 4, enjoyed: SEED_ROOM.past.ratingEnjoyed, improve: null, come_again: "yes", name: null, is_member: false, created_at: "2026-11-20T06:00:00.000Z", updated_at: "2026-11-20T06:00:00.000Z" },
     ],
     meeting_rooms: [
       { meeting_id: SEED_ROOM.meetingId, code: SEED_ROOM.code, voting_status: "not_open", voting_opened_at: null, voting_closed_at: null },
       { meeting_id: id(2), code: SEED_ROOM.expiredCode, voting_status: "closed", voting_opened_at: null, voting_closed_at: null },
+      { meeting_id: SEED_ROOM.past.meetingId, code: "5eed5eed5eed5eed", voting_status: "not_open", voting_opened_at: null, voting_closed_at: null },
     ],
     meeting_role_slots: [
       slot(1, "Toastmaster of the Day", SEED_ROOM.tmod.personId),

@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { Notice } from "@/components/admin/ui";
 import { RoomView, type RoomTab } from "@/components/room/RoomView";
 import { formatInIndia } from "@/lib/datetime";
-import { BALLOT_COOKIE, validBallot } from "@/lib/feedback/ballot";
+import { BALLOT_COOKIE, ballotKey, verifiedBallot } from "@/lib/feedback/ballot";
 import { ROOM_MESSAGES } from "@/lib/feedback/messages";
 import { roomGate, roomMember } from "@/lib/feedback/runtime";
 import { isRoomCode, type MyVote, type PublicRoom } from "@/lib/feedback/types";
@@ -58,8 +58,9 @@ export default async function RoomPage({ params, searchParams }: PageProps<"/m/[
   if (!room) return <NotActive />;
 
   const member = await roomMember();
-  const ballot = (await cookies()).get(BALLOT_COOKIE)?.value;
-  const hasBallot = validBallot(ballot);
+  // Only a cookie the server signed for this room counts (else the guest passes Turnstile again).
+  const ballot = verifiedBallot(ballotKey(gate.gateSecret), code, (await cookies()).get(BALLOT_COOKIE)?.value);
+  const hasBallot = ballot !== null;
   let myVotes: MyVote[] = [];
   try {
     if (member) myVotes = await member.memberMyVotes(code);

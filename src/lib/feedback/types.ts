@@ -43,8 +43,12 @@ export type PublicRoom = {
   membersOnly: boolean;
   /** Only while voting is open. */
   candidates: { candidateId: string; category: VoteCategory; name: string }[];
-  /** Speakers who are people, once windowOpen. */
-  slipTargets: { candidateId: string; fullName: string }[];
+  /**
+   * The meeting's speakers who are members with a login (from the roles, not
+   * the ballot), once windowOpen. targetId is opaque (a slot or T360 role id);
+   * the server resolves it to the person.
+   */
+  slipTargets: { targetId: string; fullName: string }[];
 };
 
 /** One choice on a ballot (room_my_votes, member_my_votes). */
@@ -88,7 +92,7 @@ export type MyFeedbackSlip = {
   createdAt: string;
 };
 
-export type SlipInput = { candidateId: string; wentWell: string | null; tryNext: string | null; writerName: string | null };
+export type SlipInput = { targetId: string; wentWell: string | null; tryNext: string | null; writerName: string | null };
 export type RatingInput = { stars: number; enjoyed: string | null; improve: string | null; comeAgain: ComeAgain | null; name: string | null };
 
 /** The doors the server calls for a guest, with the forms gate secret. */
@@ -146,6 +150,7 @@ export type RoomErrorReason =
   | "voting_started"
   | "duplicate_candidate"
   | "voting_auto_closed"
+  | "voting_closed"
   | "too_early"
   | "no_candidates"
   | "voting_not_closed"
@@ -181,6 +186,7 @@ const KNOWN: Record<string, RoomErrorReason> = {
   PT409_voting_started: "voting_started",
   PT409_duplicate_candidate: "duplicate_candidate",
   PT409_voting_auto_closed: "voting_auto_closed",
+  PT409_voting_closed: "voting_closed",
   PT409_too_early: "too_early",
   PT409_no_candidates: "no_candidates",
   PT409_voting_not_closed: "voting_not_closed",

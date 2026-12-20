@@ -9,6 +9,7 @@ import { Turnstile, type TurnstileHandle } from "@/components/forms/Turnstile";
 import { buttonClasses } from "@/components/ui/Button";
 import { HONEYPOT_FIELD } from "@/lib/forms/fields";
 import { ROOM_MESSAGES } from "@/lib/feedback/messages";
+import { startRoomPoll } from "@/lib/feedback/poll";
 import type { RateState, SlipState, VoteState } from "@/lib/feedback/room-pipeline";
 import { CATEGORY_LABELS, FEEDBACK_LIMITS, VOTE_CATEGORIES, type MyVote, type PublicRoom } from "@/lib/feedback/types";
 
@@ -51,14 +52,22 @@ export function RoomView(props: Props) {
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const router = useRouter();
 
-  // While voting has not opened, look again every 10 seconds (only while the page is in view), so the names appear when the TMOD opens it.
-  useEffect(() => {
-    if (room.votingStatus !== "not_open" || !room.windowOpen) return;
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") router.refresh();
-    }, 10_000);
-    return () => window.clearInterval(timer);
-  }, [room.votingStatus, room.windowOpen, router]);
+  // While voting has not opened, look again every 10 seconds so the names appear when the TMOD opens it:
+  // paused while the tab is hidden, and stopped once voting can no longer open (4 hours after the start) or the room's window ends.
+  const { votingStatus, windowOpen, startsAt, windowEndsOn } = room;
+  useEffect(
+    () =>
+      startRoomPoll({ votingStatus, windowOpen, startsAt, windowEndsOn }, {
+        refresh: () => router.refresh(),
+        now: () => new Date(),
+        isVisible: () => document.visibilityState === "visible",
+        onVisibilityChange: (cb) => {
+          document.addEventListener("visibilitychange", cb);
+          return () => document.removeEventListener("visibilitychange", cb);
+        },
+      }),
+    [votingStatus, windowOpen, startsAt, windowEndsOn, router],
+  );
 
   function onKey(event: KeyboardEvent<HTMLButtonElement>, i: number) {
     const next = event.key === "ArrowRight" ? i + 1 : event.key === "ArrowLeft" ? i - 1 : event.key === "Home" ? 0 : event.key === "End" ? TABS.length - 1 : null;
@@ -325,20 +334,20 @@ function SlipPanel({ room, action, verified, onVerified, siteKey }: Shared & { r
           </label>
           <select
             id={`${id}-speaker`}
-            name="candidate_id"
+            name="target_id"
             defaultValue=""
-            aria-invalid={err.candidate_id ? true : undefined}
-            aria-describedby={err.candidate_id ? `${id}-speaker-error` : undefined}
+            aria-invalid={err.target_id ? true : undefined}
+            aria-describedby={err.target_id ? `${id}-speaker-error` : undefined}
             className={`mt-2 ${inputBase} ${inputBorder} appearance-auto`}
           >
             <option value="">Choose a speaker</option>
             {room.slipTargets.map((s) => (
-              <option key={s.candidateId} value={s.candidateId}>
+              <option key={s.targetId} value={s.targetId}>
                 {s.fullName}
               </option>
             ))}
           </select>
-          <FieldError id={`${id}-speaker-error`}>{err.candidate_id}</FieldError>
+          <FieldError id={`${id}-speaker-error`}>{err.target_id}</FieldError>
         </div>
         <TextBox id={`${id}-well`} name="went_well" label="What worked well" max={FEEDBACK_LIMITS.slipText} error={err.went_well} hint="Write in this box, the next one, or both." />
         <TextBox id={`${id}-next`} name="try_next" label="One thing to try next time" max={FEEDBACK_LIMITS.slipText} error={err.try_next} />

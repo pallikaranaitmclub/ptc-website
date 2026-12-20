@@ -2,7 +2,6 @@ import { HONEYPOT_FIELD, TURNSTILE_FIELD } from "@/lib/forms/fields";
 import { hashIp } from "@/lib/forms/ip";
 import type { FormLogger } from "@/lib/forms/log";
 import type { TurnstileVerifier } from "@/lib/forms/turnstile";
-import { validBallot } from "./ballot";
 import { ROOM_MESSAGES, roomErrorMessage } from "./messages";
 import { COME_AGAIN, FEEDBACK_LIMITS, isRoomError, isVoteCategory, type ComeAgain, type MyVote, type RoomGateDoors, type RoomSessionDoors } from "./types";
 
@@ -10,8 +9,9 @@ import { COME_AGAIN, FEEDBACK_LIMITS, isRoomError, isVoteCategory, type ComeAgai
  * The steps behind the three forms of /m/<code>, with every dependency passed
  * in so tests can swap them. A signed-in member writes through their own
  * member doors (no Turnstile, no cookie). A guest writes through the server
- * with the forms gate secret: Turnstile when the guest's ballot cookie is
- * first made (their first vote, slip or rating in this room), then the
+ * with the forms gate secret: Turnstile unless the guest has a ballot cookie
+ * the server signed for this room (ballot.ts; so their first vote, slip or
+ * rating here, or any request with a made-up cookie), then the
  * honeypot, the input checks, the IP hash, and the door, which applies the
  * hourly rate limit (CONSTITUTION 2: Turnstile, honeypot, rate limit, save).
  */
@@ -27,9 +27,9 @@ export type RoomDeps = {
   /** The trusted visitor IP; null means none was found and a guest write is refused. */
   ip: string | null;
   ballot: {
-    /** The token in this room's cookie, if any. */
+    /** The token in this room's cookie, only when the server signed it for this room (ballotJar). */
     current(): string | null;
-    /** Makes a new token and sets the cookie. */
+    /** Makes a new signed token and sets the cookie. */
     issue(): string;
   };
   log: FormLogger;
@@ -64,8 +64,7 @@ async function guestPass(form: string, raw: Raw, deps: RoomDeps, checkInputs: ()
     return { pass: false, result: fail(ROOM_MESSAGES.unavailable) };
   }
   const existing = deps.ballot.current();
-  const known = validBallot(existing);
-  if (!known) {
+  if (existing === null) {
     let human = false;
     try {
       human = await gate.verifyTurnstile(raw[TURNSTILE_FIELD] ?? "", ip, "room");
@@ -83,7 +82,7 @@ async function guestPass(form: string, raw: Raw, deps: RoomDeps, checkInputs: ()
   }
   const bad = checkInputs();
   if (bad) return { pass: false, result: bad };
-  const token = known ? existing : deps.ballot.issue();
+  const token = existing ?? deps.ballot.issue();
   return { pass: true, token, ipHash: hashIp(ip, gate.ipHashSalt), gate, verified: true };
 }
 
@@ -148,20 +147,20 @@ export async function castVote(code: string, raw: Raw, deps: RoomDeps): Promise<
 
 // Feedback slips -------------------------------------------------------------------------
 
-const SLIP_FIELD: Record<string, string> = { candidate_id: "candidate_id", went_well: "went_well", try_next: "try_next", feedback: "went_well", writer_name: "writer_name" };
+const SLIP_FIELD: Record<string, string> = { target_id: "target_id", went_well: "went_well", try_next: "try_next", feedback: "went_well", writer_name: "writer_name" };
 
 export async function submitSlip(code: string, raw: Raw, deps: RoomDeps): Promise<SlipState> {
   const form = "room_slip";
-  const input = { candidateId: (raw.candidate_id ?? "").trim(), wentWell: text(raw.went_well), tryNext: text(raw.try_next), writerName: oneLine(raw.writer_name) };
+  const input = { targetId: (raw.target_id ?? "").trim(), wentWell: text(raw.went_well), tryNext: text(raw.try_next), writerName: oneLine(raw.writer_name) };
   const checkInputs = (): Base | null => {
     const errors: Record<string, string> = {};
-    if (!UUID.test(input.candidateId)) errors.candidate_id = ROOM_MESSAGES.chooseSpeaker;
+    if (!UUID.test(input.targetId)) errors.target_id = ROOM_MESSAGES.chooseSpeaker;
     if (input.wentWell === null && input.tryNext === null) errors.went_well = ROOM_MESSAGES.writeSomething;
     if (input.wentWell && len(input.wentWell) > FEEDBACK_LIMITS.slipText) errors.went_well = ROOM_MESSAGES.slipTooLong;
     if (input.tryNext && len(input.tryNext) > FEEDBACK_LIMITS.slipText) errors.try_next = ROOM_MESSAGES.slipTooLong;
     if (input.writerName && len(input.writerName) > FEEDBACK_LIMITS.name) errors.writer_name = ROOM_MESSAGES.nameTooLong;
     const first = Object.values(errors)[0];
-    return first ? fail(Object.keys(errors).length === 1 ? first : ROOM_MESSAGES.writeSomething, errors) : null;
+    return first ? fail(Object.keys(errors).length === 1 ? first : ROOM_MESSAGES.fixBoxes, errors) : null;
   };
   const field = (detail: string | null) => (detail ? (SLIP_FIELD[detail] ?? null) : null);
   const ok: Base = { status: "ok", message: ROOM_MESSAGES.slipSent, fieldErrors: {} };
