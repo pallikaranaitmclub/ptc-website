@@ -10,6 +10,10 @@ import { checkRange, visitorStatsFromJson } from "./visitors";
 import {
   AdminError,
   type AdminAward,
+  type AdminRating,
+  type AdminSlip,
+  type MeetingRoomCode,
+  type RatingSummary,
   type AdminFaq,
   type AdminMilestone,
   type AdminNewsletter,
@@ -572,6 +576,67 @@ export class SupabaseAdminData implements AdminData {
   async deleteGuest(id: string): Promise<void> {
     const rows = check(await this.db.from("guest_registrations").delete().eq("id", id).select("id")) as { id: string }[];
     if (rows.length === 0) throw new AdminError("not_found");
+  }
+
+  // Meeting feedback and voting: RLS lets admins read and delete slips and ratings (deletes audited by the database).
+
+  async ratingSummary(): Promise<RatingSummary[]> {
+    type Row = { meeting_id: string; meeting_number: number; meeting_title: string; starts_at: string; ratings: number | string; average_stars: number | string; member_ratings: number | string; guest_ratings: number | string };
+    const rows = check(await this.db.rpc("admin_meeting_rating_summary")) as Row[] | null;
+    return (rows ?? []).map((r) => ({
+      meetingId: r.meeting_id,
+      meetingNumber: r.meeting_number,
+      meetingTitle: r.meeting_title,
+      startsAt: new Date(r.starts_at).toISOString(),
+      ratings: Number(r.ratings),
+      averageStars: Number(r.average_stars),
+      memberRatings: Number(r.member_ratings),
+      guestRatings: Number(r.guest_ratings),
+    }));
+  }
+
+  async listFeedback(meetingId: string | null): Promise<{ ratings: AdminRating[]; slips: AdminSlip[] }> {
+    type RatingRow = { id: string; meeting_id: string; stars: number; enjoyed: string | null; improve: string | null; come_again: AdminRating["comeAgain"]; name: string | null; is_member: boolean; created_at: string; meetings: { number: number } | null };
+    type SlipRow = { id: string; meeting_id: string; went_well: string | null; try_next: string | null; writer_name: string | null; created_at: string; meetings: { number: number } | null; people: { full_name: string } | null };
+    let ratingsQuery = this.db.from("meeting_ratings").select("id, meeting_id, stars, enjoyed, improve, come_again, name, is_member, created_at, meetings(number)");
+    let slipsQuery = this.db.from("feedback_slips").select("id, meeting_id, went_well, try_next, writer_name, created_at, meetings(number), people(full_name)");
+    if (meetingId) {
+      ratingsQuery = ratingsQuery.eq("meeting_id", meetingId);
+      slipsQuery = slipsQuery.eq("meeting_id", meetingId);
+    }
+    const [ratings, slips] = await Promise.all([
+      ratingsQuery.order("created_at", { ascending: false }).limit(LIST_LIMIT),
+      slipsQuery.order("created_at", { ascending: false }).limit(LIST_LIMIT),
+    ]);
+    return {
+      ratings: ((check(ratings) ?? []) as unknown as RatingRow[]).map((r) => ({
+        id: r.id, meetingId: r.meeting_id, meetingNumber: r.meetings?.number ?? null, stars: r.stars, enjoyed: r.enjoyed, improve: r.improve,
+        comeAgain: r.come_again, name: r.name, isMember: r.is_member, createdAt: new Date(r.created_at).toISOString(),
+      })),
+      slips: ((check(slips) ?? []) as unknown as SlipRow[]).map((x) => ({
+        id: x.id, meetingId: x.meeting_id, meetingNumber: x.meetings?.number ?? null, speakerName: x.people?.full_name ?? null,
+        wentWell: x.went_well, tryNext: x.try_next, writerName: x.writer_name, createdAt: new Date(x.created_at).toISOString(),
+      })),
+    };
+  }
+
+  private async removeFeedback(table: "feedback_slips" | "meeting_ratings", id: string): Promise<void> {
+    const rows = check(await this.db.from(table).delete().eq("id", id).select("id")) as { id: string }[];
+    if (rows.length === 0) throw new AdminError("not_found");
+  }
+
+  deleteFeedbackSlip(id: string): Promise<void> {
+    return this.removeFeedback("feedback_slips", id);
+  }
+
+  deleteMeetingRating(id: string): Promise<void> {
+    return this.removeFeedback("meeting_ratings", id);
+  }
+
+  async meetingRoomCodes(): Promise<MeetingRoomCode[]> {
+    type Row = { meeting_id: string; code: string; meetings: { number: number; starts_at: string; status: string } | null };
+    const rows = check(await this.db.from("meeting_rooms").select("meeting_id, code, meetings!inner(number, starts_at, status)").eq("meetings.status", "published").limit(LIST_LIMIT)) as unknown as Row[];
+    return (rows ?? []).flatMap((r) => (r.meetings ? [{ meetingId: r.meeting_id, number: r.meetings.number, startsAt: new Date(r.meetings.starts_at).toISOString(), code: r.code }] : []));
   }
 
   async listRsvps(): Promise<Rsvp[]> {

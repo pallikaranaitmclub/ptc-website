@@ -12,6 +12,10 @@ import { computeVisitorStats } from "./visitors";
 import {
   AdminError,
   type AdminAward,
+  type AdminRating,
+  type AdminSlip,
+  type MeetingRoomCode,
+  type RatingSummary,
   type AdminFaq,
   type AdminMilestone,
   type AdminNewsletter,
@@ -135,6 +139,71 @@ export class FakeAdminData implements AdminData {
       newMessages: this.rows(this.s.contact_messages).filter((m) => !m.handled).length,
     };
   }
+  // Meeting feedback and voting: admins read and delete slips and ratings (RLS), deletes audited.
+
+  async ratingSummary(): Promise<RatingSummary[]> {
+    this.mustBeAdmin();
+    return this.s.meetings
+      .flatMap((m) => {
+        const rows = this.s.meeting_ratings.filter((r) => r.meeting_id === m.id);
+        if (rows.length === 0) return [];
+        const member = rows.filter((r) => r.is_member).length;
+        return [{
+          meetingId: m.id,
+          meetingNumber: m.number,
+          meetingTitle: m.title,
+          startsAt: new Date(m.starts_at).toISOString(),
+          ratings: rows.length,
+          averageStars: Math.round((rows.reduce((t, r) => t + r.stars, 0) / rows.length) * 100) / 100,
+          memberRatings: member,
+          guestRatings: rows.length - member,
+        }];
+      })
+      .sort((a, b) => Date.parse(b.startsAt) - Date.parse(a.startsAt));
+  }
+
+  async listFeedback(meetingId: string | null): Promise<{ ratings: AdminRating[]; slips: AdminSlip[] }> {
+    const mine = <T extends { meeting_id: string; created_at: string }>(list: T[]) =>
+      this.rows(list).filter((r) => meetingId === null || r.meeting_id === meetingId).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+    const number = (id: string) => this.s.meetings.find((m) => m.id === id)?.number ?? null;
+    return {
+      ratings: mine(this.s.meeting_ratings).map((r) => ({
+        id: r.id, meetingId: r.meeting_id, meetingNumber: number(r.meeting_id), stars: r.stars, enjoyed: r.enjoyed, improve: r.improve,
+        comeAgain: r.come_again, name: r.name, isMember: r.is_member, createdAt: r.created_at,
+      })),
+      slips: mine(this.s.feedback_slips).map((x) => ({
+        id: x.id, meetingId: x.meeting_id, meetingNumber: number(x.meeting_id), speakerName: this.s.people.find((p) => p.id === x.speaker_person_id)?.full_name ?? null,
+        wentWell: x.went_well, tryNext: x.try_next, writerName: x.writer_name, createdAt: x.created_at,
+      })),
+    };
+  }
+
+  private removeFeedback(table: "feedback_slips" | "meeting_ratings", id: string): void {
+    this.mustBeAdmin();
+    const list = this.s[table] as { id: string }[];
+    const i = list.findIndex((r) => r.id === id);
+    if (i < 0) throw new AdminError("not_found");
+    list.splice(i, 1);
+    if (table === "meeting_ratings") this.s.meeting_rating_authors = this.s.meeting_rating_authors.filter((a) => a.rating_id !== id);
+    this.audit(table, id, "delete", []);
+    this.save();
+  }
+
+  async deleteFeedbackSlip(id: string): Promise<void> {
+    this.removeFeedback("feedback_slips", id);
+  }
+
+  async deleteMeetingRating(id: string): Promise<void> {
+    this.removeFeedback("meeting_ratings", id);
+  }
+
+  async meetingRoomCodes(): Promise<MeetingRoomCode[]> {
+    return this.rows(this.s.meeting_rooms).flatMap((r) => {
+      const m = this.s.meetings.find((x) => x.id === r.meeting_id && x.status === "published");
+      return m ? [{ meetingId: m.id, number: m.number, startsAt: new Date(m.starts_at).toISOString(), code: r.code }] : [];
+    });
+  }
+
 
   async listGuestRegistrations(): Promise<GuestRegistration[]> {
     return this.rows(this.s.guest_registrations)

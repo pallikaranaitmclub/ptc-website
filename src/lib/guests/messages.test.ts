@@ -99,3 +99,13 @@ describe("WhatsApp buttons", () => {
     expect(guestWhatsappUrl("abc", "x")).toBeNull();
   });
 });
+
+describe("the thank-you asks how it went (meeting feedback and voting)", () => {
+  it("the WhatsApp thank-you ends with the meeting's rating link when there is one", () => {
+    const rateUrl = "https://club.example.com/m/0123456789abcdef?tab=rate";
+    const text = guestWhatsappText("thank_you", ctx, { ...priya, rateUrl });
+    expect(text.split("\n").at(-1)).toBe(`Tell us how it went: ${rateUrl}`);
+    expect(guestWhatsappText("thank_you", ctx, priya)).not.toContain("Tell us how it went");
+    expect(guestWhatsappText("welcome", ctx, { ...priya, rateUrl })).not.toContain("Tell us how it went");
+  });
+});

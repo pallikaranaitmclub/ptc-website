@@ -16,6 +16,8 @@ import { serverNow } from "@/lib/test-clock";
 import { readWeeklyConfig } from "@/lib/weekly/config";
 import { MEMBER_MESSAGES } from "@/lib/members/messages";
 import type { MemberData } from "@/lib/members/types";
+import { roomSession } from "@/lib/feedback/runtime";
+import type { MyFeedbackSlip, RoomSessionDoors } from "@/lib/feedback/types";
 import { saveProfileAction, saveReminderEmailsAction, signOutMemberAction } from "./actions";
 
 export const metadata: Metadata = { title: "My profile" };
@@ -115,6 +117,90 @@ async function MyReminderEmails({ data, hasEmail }: { data: MemberData; hasEmail
   );
 }
 
+/** "You are TMOD of #106: run voting": the rooms this member hosts, from 7 days ago to 7 days ahead (member_my_rooms). Hidden when none. */
+async function MyRooms({ doors }: { doors: RoomSessionDoors }) {
+  const rooms = await doors.memberMyRooms().catch(() => []);
+  if (rooms.length === 0) return null;
+  return (
+    <section aria-labelledby="my-rooms" className={`${cardClass} mt-8 space-y-3`} data-testid="my-rooms">
+      <h2 id="my-rooms" className="text-h3 font-semibold text-loyal-blue">
+        Voting and feedback
+      </h2>
+      <ul className="space-y-2">
+        {rooms.map((r) => (
+          <li key={r.meetingId}>
+            <Link href={`/members/host/${r.meetingNumber}`} className={`${linkClass} inline-flex min-h-11 items-center`}>
+              You are TMOD of #{r.meetingNumber} ({formatInIndia(r.startsAt, "shortDate")}): run voting
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** "Feedback on your speeches": slips written to this member as a speaker, by meeting, newest first (member_my_feedback_slips). */
+async function MyFeedback({ doors }: { doors: RoomSessionDoors }) {
+  const slips = await doors.memberMyFeedbackSlips().catch(() => null);
+  const meetings = new Map<number, { title: string; startsAt: string; slips: MyFeedbackSlip[] }>();
+  for (const s of slips ?? []) {
+    const m = meetings.get(s.meetingNumber) ?? { title: s.meetingTitle, startsAt: s.meetingStartsAt, slips: [] };
+    m.slips.push(s);
+    meetings.set(s.meetingNumber, m);
+  }
+  return (
+    <section aria-labelledby="my-feedback" className={`${cardClass} mt-8 space-y-4`} data-testid="my-feedback">
+      <h2 id="my-feedback" className="text-h3 font-semibold text-loyal-blue">
+        Feedback on your speeches
+      </h2>
+      {slips === null ? (
+        <p>{MEMBER_MESSAGES.unavailable}</p>
+      ) : slips.length === 0 ? (
+        <p className="text-ink-soft">No feedback slips yet. After you give a prepared speech, the slips people write to you show here.</p>
+      ) : (
+        [...meetings.entries()].map(([number, m]) => (
+          <div key={number} className="space-y-3 border-t border-cool-gray pt-3">
+            <h3 className="font-heading font-semibold text-ink">
+              Meeting #{number}, {formatInIndia(m.startsAt, "shortDate")}
+            </h3>
+            <ul className="space-y-3">
+              {m.slips.map((s) => (
+                <li key={s.slipId} className="space-y-1 rounded-card bg-fair-gray p-3" data-testid="feedback-slip">
+                  {s.wentWell && (
+                    <p className="whitespace-pre-line">
+                      <span className="font-semibold">What worked well: </span>
+                      {s.wentWell}
+                    </p>
+                  )}
+                  {s.tryNext && (
+                    <p className="whitespace-pre-line">
+                      <span className="font-semibold">One thing to try next time: </span>
+                      {s.tryNext}
+                    </p>
+                  )}
+                  <p className="text-small text-ink-soft">From {s.writerName ?? "Anonymous"}</p>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))
+      )}
+    </section>
+  );
+}
+
+/** The rooms and slips need the login's own doors; hidden if the session cannot be read. */
+async function MyMeetingFeedback() {
+  const session = await roomSession();
+  if (session.state !== "signed_in") return null;
+  return (
+    <>
+      <MyRooms doors={session.doors} />
+      <MyFeedback doors={session.doors} />
+    </>
+  );
+}
+
 /** My profile: the signed-in member's own row only (the proxy also sends signed-out visitors to the login page). */
 export default async function MyProfilePage() {
   const ctx = await getMemberContext();
@@ -126,6 +212,7 @@ export default async function MyProfilePage() {
         <>
           <p className="mt-4 text-ink-soft">Choose what the club website shows about you. Saved changes are on the website at once.</p>
           <MyUpcomingRoles data={ctx.data} />
+          <MyMeetingFeedback />
           <InviteAGuest data={ctx.data} />
           <div className="mt-8">
             <ProfileForm profile={ctx.profile} action={saveProfileAction} />
