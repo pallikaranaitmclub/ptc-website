@@ -105,7 +105,8 @@ begin
             where s.nspname = 'public' and c2.relkind in ('r', 'p') and c2.relname not in ('audit_log', 't360_sync_runs', 'site_visits', 'weekly_email_log', 'weekly_email_runs',
                                   'invite_codes', 'guest_email_log', 'guest_email_runs',
                                   'meeting_rooms', 'feedback_slips', 'meeting_ratings',
-                                  'meeting_attendance', 'meeting_guest_checkins', 'timer_entries', 'ah_counter_entries')
+                                  'meeting_attendance', 'meeting_guest_checkins', 'timer_entries', 'ah_counter_entries',
+                                  'grammarian_words', 'grammarian_entries')
             order by 1 loop
     t := r.relname;
     perform tests.ok(ins ? t, format('DB2 admin test covers public.%s', t));
@@ -214,6 +215,17 @@ select tests.throws($$update public.ah_counter_entries set ah_count = 1$$, '4250
 select tests.throws($$delete from public.meeting_guest_checkins$$, '42501', 'DB2 admin cannot delete meeting_guest_checkins directly');
 rollback;
 
+-- Grammarian tables (word of the day, notes per speaker): written only by
+-- doors (audited); admins read, never write directly.
+begin;
+select tests.as_user(tests.admin_id());
+select tests.ok(tests.cnt('select * from public.grammarian_words') > 0 and tests.cnt('select * from public.grammarian_entries') > 0,
+                'DB2 admin can read the grammarian tables');
+select tests.throws($$update public.grammarian_words set word = 'x'$$, '42501', 'DB2 admin cannot edit grammarian_words directly');
+select tests.throws($$update public.grammarian_entries set word_uses = 1$$, '42501', 'DB2 admin cannot edit grammarian_entries directly');
+select tests.throws($$delete from public.grammarian_entries$$, '42501', 'DB2 admin cannot delete grammarian_entries directly');
+rollback;
+
 -- Functions in public: anon may execute only the allowlisted doors.
 do $$
 declare
@@ -227,7 +239,7 @@ declare
     'weekly_job_state', 'weekly_job_claim', 'weekly_job_mark', 'weekly_job_record_run', 'weekly_emails_stop',
     'guest_job_state', 'guest_job_claim', 'guest_job_mark', 'guest_job_record_run', 'guest_emails_stop',
     'public_meeting_room', 'room_cast_vote', 'room_my_votes', 'room_submit_slip', 'room_rate_meeting',
-    'room_guest_check_in', 'public_meeting_recap'];
+    'room_guest_check_in', 'public_meeting_word', 'public_meeting_recap'];
   -- anon only: the T360 sync and the weekly email job call these with the
   -- anon key and their own secret.
   anon_only constant text[] := array['t360_apply_snapshot',
@@ -248,6 +260,8 @@ declare
     'member_timer_sheet', 'member_timer_save', 'member_timer_add', 'member_timer_remove',
     'member_ah_sheet', 'member_ah_bump', 'member_ah_add', 'member_ah_remove',
     'member_my_meeting_stats', 'member_my_meeting_tools',
+    'member_grammarian_sheet', 'member_grammarian_word_save', 'member_grammarian_save', 'member_grammarian_bump', 'member_grammarian_add',
+    'member_grammarian_remove', 'member_my_grammar_notes',
     'member_meeting_recap', 'member_my_history', 'admin_member_history'];
   -- Admin-only readers that run with the caller's rights, so RLS applies as well
   -- as their own is_admin() check (never SECURITY DEFINER).

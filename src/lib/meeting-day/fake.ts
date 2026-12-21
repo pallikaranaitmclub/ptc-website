@@ -5,7 +5,7 @@ import { RoomError } from "@/lib/feedback/types";
 import { fakeMeetingRecap, fakePersonHistory } from "@/lib/recap/fake";
 import { historyFromJson, recapFromJson } from "@/lib/recap/parse";
 import type { MeetingRecap, PersonHistory } from "@/lib/recap/types";
-import type { FakeAhEntryRow, FakeTimerEntryRow } from "./fake-tables";
+import type { FakeAhEntryRow, FakeGrammarEntryRow, FakeTimerEntryRow } from "./fake-tables";
 import { TIMER_DEFAULTS, timerResult } from "./logic";
 import {
   FILLER_WORDS,
@@ -20,7 +20,12 @@ import {
   type DaySessionDoors,
   type FillerCounts,
   type FillerWord,
+  type GrammarRow,
+  type GrammarSheet,
+  type GrammarWord,
+  type MeetingTool,
   type MemberCheckIn,
+  type MyGrammarNotes,
   type MyMeetingStats,
   type MyMeetingTool,
   type TimerKind,
@@ -68,6 +73,14 @@ export function meetingDayKind(roleName: string): string | null {
 export function mobileKey(phone: string | null | undefined): string | null {
   const d = (phone ?? "").replace(/[^0-9]/g, "");
   return /^(91|0)?[6-9][0-9]{9}$/.test(d) ? d.slice(-10) : null;
+}
+
+/** As private.room_text with several lines: CR LF to LF, tabs to spaces, trimmed of spaces and newlines. */
+function manyLines(value: string | null, field: string, max: number): string | null {
+  if (value === null) return null;
+  const v = value.replace(/\r\n?/g, "\n").replace(/\t/g, " ").replace(/^[ \n]+|[ \n]+$/g, "") || null;
+  if (v !== null && (/[\u0001-\u0009\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/.test(v) || [...v].length > max)) invalid(field);
+  return v;
 }
 
 /** As private.room_text (one line). */
@@ -305,7 +318,7 @@ export class FakeDaySession extends FakeDay implements DaySessionDoors {
   }
 
   /** As private.tool_meeting. */
-  private tool(number: number, tool: "timer" | "ah_counter", write: boolean): FakeMeetingRow {
+  private tool(number: number, tool: MeetingTool, write: boolean): FakeMeetingRow {
     const m = this.meeting(number);
     if (this.isAdmin()) return m;
     const person = this.personId();
@@ -570,6 +583,149 @@ export class FakeDaySession extends FakeDay implements DaySessionDoors {
     this.store.persist();
   }
 
+  // Grammarian ----------------------------------------------------------------------------
+
+  /** As private.meeting_word. */
+  private word(m: FakeMeetingRow): GrammarWord | null {
+    const w = this.s.grammarian_words.find((x) => x.meeting_id === m.id);
+    if (w) return { word: w.word, meaning: w.meaning, example: w.example, fromBooking: false };
+    if ((m.role_booking ?? "t360") !== "site") return null;
+    const slot = this.s.meeting_role_slots
+      .filter((x) => x.meeting_id === m.id && meetingDayKind(x.role_name) === "grammarian" && (x.word ?? "").trim() !== "")
+      .sort((a, b) => byText(a.id, b.id))[0];
+    return slot ? { word: slot.word!, meaning: null, example: null, fromBooking: true } : null;
+  }
+
+  private grammarRows(m: FakeMeetingRow): GrammarRow[] {
+    const ros = ahRoster(this.s, m);
+    const entries = this.s.grammarian_entries.filter((e) => e.meeting_id === m.id);
+    type Sortable = GrammarRow & { ord: number; createdAt: string | null };
+    const fields = (e: FakeGrammarEntryRow | undefined) => ({ wordUses: e?.word_uses ?? 0, goodUse: e?.good_use ?? null, toImprove: e?.to_improve ?? null });
+    const rows: Sortable[] = [
+      ...ros.map((r) => {
+        const e = entries.find((x) => x.source_key === r.sourceKey);
+        return { rowKey: r.sourceKey, entryId: e?.id ?? null, name: e?.name ?? r.name, ...fields(e), added: false, ord: 1, createdAt: e?.created_at ?? null };
+      }),
+      ...entries
+        .filter((e) => e.source_key === null || !ros.some((r) => r.sourceKey === e.source_key))
+        .map((e) => ({ rowKey: e.source_key ?? `entry:${e.id}`, entryId: e.id, name: e.name, ...fields(e), added: e.added_by_grammarian, ord: 2, createdAt: e.created_at })),
+    ];
+    return rows
+      .sort((a, b) => a.ord - b.ord || byText(a.name.toLowerCase(), b.name.toLowerCase()) || byText(a.createdAt ?? "", b.createdAt ?? "") || byText(a.rowKey, b.rowKey))
+      .map(withoutSortKeys);
+  }
+
+  async grammarSheet(number: number): Promise<GrammarSheet> {
+    const m = this.tool(number, "grammarian", false);
+    return { ...this.sheetMeeting(m), word: this.word(m), rows: this.grammarRows(m) };
+  }
+
+  async grammarWordSave(number: number, w: { word: string; meaning: string | null; example: string | null }): Promise<void> {
+    const m = this.tool(number, "grammarian", true);
+    const word = oneLine(w.word, "word_of_day", 50, true)!;
+    const meaning = oneLine(w.meaning, "meaning", 200, false);
+    const example = oneLine(w.example, "example", 200, false);
+    const old = this.s.grammarian_words.find((x) => x.meeting_id === m.id);
+    if (!old) {
+      const row = { id: this.id(), meeting_id: m.id, word, meaning, example };
+      this.s.grammarian_words.push(row);
+      this.audit(this.userId, "grammarian_words", row.id, "insert", ["meeting_id", "word", "meaning", "example"]);
+    } else if (old.word !== word || old.meaning !== meaning || old.example !== example) {
+      Object.assign(old, { word, meaning, example });
+      this.audit(this.userId, "grammarian_words", old.id, "update", ["word", "meaning", "example"]);
+    }
+    this.store.persist();
+  }
+
+  /** As private.grammarian_entry. */
+  private grammarEntry(m: FakeMeetingRow, rowKey: string): FakeGrammarEntryRow {
+    let e: FakeGrammarEntryRow | undefined;
+    if (/^entry:[0-9a-f-]{36}$/.test(rowKey)) {
+      e = this.s.grammarian_entries.find((x) => x.meeting_id === m.id && x.id === rowKey.slice(6));
+    } else {
+      e = this.s.grammarian_entries.find((x) => x.meeting_id === m.id && x.source_key === rowKey);
+      const role = ahRoster(this.s, m).find((r) => r.sourceKey === rowKey);
+      if (!e && role) {
+        e = { id: this.id(), meeting_id: m.id, person_id: role.personId, source_key: rowKey, name: role.name, word_uses: 0, good_use: null, to_improve: null, added_by_grammarian: false, created_at: this.now().toISOString() };
+        this.s.grammarian_entries.push(e);
+        this.audit(this.userId, "grammarian_entries", e.id, "insert", ["meeting_id", "name", "source_key"]);
+      }
+    }
+    return e ?? invalid("row_key");
+  }
+
+  async grammarBump(number: number, rowKey: string, delta: 1 | -1): Promise<number> {
+    const m = this.tool(number, "grammarian", true);
+    if (delta !== 1 && delta !== -1) invalid("delta");
+    const e = this.grammarEntry(m, rowKey);
+    const next = Math.min(99, Math.max(0, e.word_uses + delta));
+    if (next !== e.word_uses) {
+      e.word_uses = next;
+      this.audit(this.userId, "grammarian_entries", e.id, "update", ["word_uses"]);
+    }
+    this.store.persist();
+    return e.word_uses;
+  }
+
+  async grammarSave(number: number, rowKey: string, notes: { goodUse: string | null; toImprove: string | null }): Promise<string> {
+    const m = this.tool(number, "grammarian", true);
+    const good = manyLines(notes.goodUse, "good_use", 300);
+    const improve = manyLines(notes.toImprove, "to_improve", 300);
+    const e = this.grammarEntry(m, rowKey);
+    if (e.good_use !== good || e.to_improve !== improve) {
+      Object.assign(e, { good_use: good, to_improve: improve });
+      this.audit(this.userId, "grammarian_entries", e.id, "update", ["good_use", "to_improve"]);
+    }
+    this.store.persist();
+    return e.id;
+  }
+
+  async grammarAdd(number: number, name: string): Promise<string> {
+    const m = this.tool(number, "grammarian", true);
+    const v = oneLine(name, "name", 100, true)!;
+    const e: FakeGrammarEntryRow = { id: this.id(), meeting_id: m.id, person_id: null, source_key: null, name: v, word_uses: 0, good_use: null, to_improve: null, added_by_grammarian: true, created_at: this.now().toISOString() };
+    this.s.grammarian_entries.push(e);
+    this.audit(this.userId, "grammarian_entries", e.id, "insert", ["meeting_id", "name", "added_by_grammarian"]);
+    this.store.persist();
+    return e.id;
+  }
+
+  async grammarRemove(entryId: string): Promise<void> {
+    const e = this.s.grammarian_entries.find((x) => x.id === entryId);
+    const m = e && this.s.meetings.find((x) => x.id === e.meeting_id);
+    if (!e || !m) throw new RoomError("entry_not_found");
+    this.tool(m.number, "grammarian", true);
+    if (!e.added_by_grammarian) throw new RoomError("not_added_row");
+    this.s.grammarian_entries = this.s.grammarian_entries.filter((x) => x !== e);
+    this.audit(this.userId, "grammarian_entries", e.id, "delete", ["meeting_id", "name"]);
+    this.store.persist();
+  }
+
+  async myGrammarNotes(): Promise<MyGrammarNotes> {
+    const person = this.personId();
+    if (!person) return [];
+    return this.s.meetings
+      .flatMap((m) => {
+        const mine = this.s.grammarian_entries
+          .filter((g) => g.meeting_id === m.id && g.person_id === person && (g.word_uses > 0 || g.good_use !== null || g.to_improve !== null))
+          .sort((a, b) => byText(a.created_at, b.created_at));
+        if (mine.length === 0) return [];
+        const join = (xs: (string | null)[]) => xs.filter((x): x is string => x !== null).join("\n") || null;
+        return [
+          {
+            meetingNumber: m.number,
+            title: m.title,
+            startsAt: new Date(m.starts_at).toISOString(),
+            word: this.word(m)?.word ?? null,
+            wordUses: mine.reduce((n, g) => n + g.word_uses, 0),
+            goodUse: join(mine.map((g) => g.good_use)),
+            toImprove: join(mine.map((g) => g.to_improve)),
+          },
+        ];
+      })
+      .sort((a, b) => byText(b.startsAt, a.startsAt) || b.meetingNumber - a.meetingNumber);
+  }
+
   // Own stats and tools ---------------------------------------------------------------------
 
   async myStats(): Promise<MyMeetingStats> {
@@ -622,7 +778,7 @@ export class FakeDaySession extends FakeDay implements DaySessionDoors {
       const d = indiaDate(new Date(m.starts_at));
       if (m.status !== "published" || d < addDays(today, -7) || d > addDays(today, 7)) continue;
       const kinds = new Set(roster(this.s, m).filter((r) => r.personId === person).map((r) => r.kind));
-      for (const tool of ["ah_counter", "timer"] as const) {
+      for (const tool of ["ah_counter", "grammarian", "timer"] as const) {
         if (kinds.has(tool)) out.push({ meetingNumber: m.number, startsAt: new Date(m.starts_at).toISOString(), tool });
       }
     }

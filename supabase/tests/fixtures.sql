@@ -171,3 +171,10 @@ insert into public.timer_entries (meeting_id, person_id, name, kind, green_secon
   ('12000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', 'Asha Testperson', 'speech', 300, 360, 420, 400, true);
 insert into public.ah_counter_entries (meeting_id, person_id, name, added_by_counter, ah_count) values
   ('12000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', 'Asha Testperson', true, 2);
+
+-- Grammarian (20261223090000_grammarian.sql): the word of meeting 1 and a
+-- note for Asha.
+insert into public.grammarian_words (meeting_id, word, meaning) values
+  ('12000000-0000-4000-8000-000000000001', 'Immerse', 'To involve deeply');
+insert into public.grammarian_entries (meeting_id, person_id, name, added_by_grammarian, word_uses, good_use) values
+  ('12000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', 'Asha Testperson', true, 1, 'Vivid opening');

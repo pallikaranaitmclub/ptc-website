@@ -138,8 +138,10 @@ as $$
     'attendance', pg_catalog.jsonb_build_object(
       'members', (select pg_catalog.count(*) from public.meeting_attendance a where a.meeting_id = m.id),
       'guests', (select pg_catalog.count(*) from public.meeting_guest_checkins g where g.meeting_id = m.id)),
-    'word', (select r.word from private.recap_roles(m.id) r
-              where r.kind = 'grammarian' and r.word is not null and pg_catalog.btrim(r.word) <> '' limit 1))
+    'word', coalesce(
+              (select w.word from public.grammarian_words w where w.meeting_id = m.id),
+              (select r.word from private.recap_roles(m.id) r
+                where r.kind = 'grammarian' and r.word is not null and pg_catalog.btrim(r.word) <> '' limit 1)))
     from public.meetings m
    where m.id = p_meeting_id;
 $$;

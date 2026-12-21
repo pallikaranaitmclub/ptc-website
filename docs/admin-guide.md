@@ -120,6 +120,14 @@ The meeting's QR code opens on **Check in** first (until voting opens).
 6. The Timer, the Ah-Counter and the TMOD can make changes from the meeting day to 7 days after; after that, ask an admin.
 7. Each member sees their own times and filler counts in **My profile**, under **Your meeting stats**. Times and counts are deleted 24 months after the meeting; attendance is kept.
 
+## Meeting day: Grammarian
+
+1. The member booked as Grammarian finds **You are Grammarian of #106** in **My profile** (the TMOD and admins have a **Grammarian's screen** link on the TMOD's screen).
+2. **Word of the day**: the word from the Grammarian's booking is filled in. Add the meaning and an example sentence and tap **Save word**.
+3. Each person with a role has a card. Tap **+ Used the word** each time they use the word of the day (the small minus takes one off); each tap is saved at once. Write **Good use of language** and **To improve** notes and tap **Save notes**. Add a speaker from the floor with **Add speaker**; only speakers added by hand can be removed.
+4. The report at the bottom has the word, who used it and the notes. Tap **Copy for WhatsApp**.
+5. The Grammarian and the TMOD can make changes from the meeting day to 7 days after; after that, ask an admin. Each member sees the Grammarian's notes about them in **My profile**. Notes are deleted 24 months after the meeting; the word of the day is kept.
+
 ## Recaps and history
 Nothing extra to type: the recap and the history are read from the roles, the saved winners, the check-ins and the awards.
 1. **The meeting page** of a past meeting shows **At this meeting** once the meeting has ended: the winners, how many members and guests came, the word of the day and who did which role, with speech titles. A member's name shows only if their "Show my profile" switch is on; otherwise it says "Name not shown". Guests are always shown as "Guest". Times and filler counts never show on the website.

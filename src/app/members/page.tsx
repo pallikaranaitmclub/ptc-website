@@ -21,7 +21,7 @@ import { roomSession } from "@/lib/feedback/runtime";
 import type { MyFeedbackSlip, RoomSessionDoors } from "@/lib/feedback/types";
 import { daySession } from "@/lib/meeting-day/runtime";
 import { fillerBreakdown, formatMmSs } from "@/lib/meeting-day/logic";
-import { RESULT_LABELS, TIMER_KIND_LABELS, type DaySessionDoors } from "@/lib/meeting-day/types";
+import { RESULT_LABELS, TIMER_KIND_LABELS, type DaySessionDoors, type MeetingTool } from "@/lib/meeting-day/types";
 import { saveProfileAction, saveReminderEmailsAction, signOutMemberAction } from "./actions";
 
 export const metadata: Metadata = { title: "My profile" };
@@ -205,7 +205,13 @@ async function MyMeetingFeedback() {
   );
 }
 
-/** "You are Timer of #106": links to the Timer's and Ah-Counter's screens for this week's meetings (member_my_meeting_tools). Hidden when none. */
+const TOOL_LINKS: Record<MeetingTool, { path: string; role: string; screen: string }> = {
+  timer: { path: "timer", role: "Timer", screen: "Timer's" },
+  ah_counter: { path: "ah-counter", role: "Ah-Counter", screen: "Ah-Counter's" },
+  grammarian: { path: "grammarian", role: "Grammarian", screen: "Grammarian's" },
+};
+
+/** "You are Timer of #106": links to the Timer's, Ah-Counter's and Grammarian's screens for this week's meetings (member_my_meeting_tools). Hidden when none. */
 async function MyTools({ doors }: { doors: DaySessionDoors }) {
   const tools = await doors.myTools().catch(() => []);
   if (tools.length === 0) return null;
@@ -217,8 +223,8 @@ async function MyTools({ doors }: { doors: DaySessionDoors }) {
       <ul className="space-y-2">
         {tools.map((t) => (
           <li key={`${t.meetingNumber}-${t.tool}`}>
-            <Link href={`/members/meeting/${t.meetingNumber}/${t.tool === "timer" ? "timer" : "ah-counter"}`} className={`${linkClass} inline-flex min-h-11 items-center`}>
-              You are {t.tool === "timer" ? "Timer" : "Ah-Counter"} of #{t.meetingNumber} ({formatInIndia(t.startsAt, "shortDate")}): open the {t.tool === "timer" ? "Timer's" : "Ah-Counter's"} screen
+            <Link href={`/members/meeting/${t.meetingNumber}/${TOOL_LINKS[t.tool].path}`} className={`${linkClass} inline-flex min-h-11 items-center`}>
+              You are {TOOL_LINKS[t.tool].role} of #{t.meetingNumber} ({formatInIndia(t.startsAt, "shortDate")}): open the {TOOL_LINKS[t.tool].screen} screen
             </Link>
           </li>
         ))}
@@ -284,6 +290,33 @@ async function MyHistory({ doors }: { doors: DaySessionDoors }) {
   return <HistoryView history={history} title="My history" id="my-history" empty="Nothing yet. Your roles, speeches, awards and meetings attended show here after each meeting." />;
 }
 
+/** "Grammarian's notes": what the Grammarian noted about this member, newest meeting first (member_my_grammar_notes). Hidden when none. */
+async function MyGrammarNotes({ doors }: { doors: DaySessionDoors }) {
+  const notes = await doors.myGrammarNotes().catch(() => []);
+  if (notes.length === 0) return null;
+  return (
+    <section aria-labelledby="my-grammar" className={`${cardClass} mt-8 space-y-4`} data-testid="my-grammar">
+      <h2 id="my-grammar" className="text-h3 font-semibold text-loyal-blue">
+        Grammarian&apos;s notes
+      </h2>
+      <ul className="space-y-3">
+        {notes.map((m) => (
+          <li key={m.meetingNumber} className="space-y-1 border-t border-cool-gray pt-3">
+            <h3 className="font-heading font-semibold text-ink">
+              Meeting #{m.meetingNumber}, {formatInIndia(m.startsAt, "shortDate")}
+            </h3>
+            <p>
+              {m.word ? `Word of the day "${m.word}"` : "Word of the day"}: used {m.wordUses === 1 ? "1 time" : `${m.wordUses} times`}
+            </p>
+            {m.goodUse && <p className="whitespace-pre-line">Good use: {m.goodUse}</p>}
+            {m.toImprove && <p className="whitespace-pre-line">To improve: {m.toImprove}</p>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /** The meeting-day screens and stats need the login's own doors; hidden if the session cannot be read. */
 async function MyMeetingDay() {
   const session = await daySession();
@@ -292,6 +325,7 @@ async function MyMeetingDay() {
     <>
       <MyTools doors={session.doors} />
       <MyStats doors={session.doors} />
+      <MyGrammarNotes doors={session.doors} />
       <MyHistory doors={session.doors} />
     </>
   );

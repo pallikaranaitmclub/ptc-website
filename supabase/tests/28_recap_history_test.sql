@@ -103,8 +103,15 @@ begin
                    'DB28 winners: a consenting person named, a typed name and a non-consenting person not');
   perform tests.ok((r -> 'winners' -> 0 ->> 'category') = 'best_speaker', 'DB28 winners in category order');
   perform tests.ok((r #>> '{attendance,members}')::int = 2 and (r #>> '{attendance,guests}')::int = 1, 'DB28 attendance counts', r -> 'attendance' #>> '{}');
-  perform tests.ok(r ->> 'word' = 'Serendipity', 'DB28 the word of the day from the Grammarian slot');
+  perform tests.ok(r ->> 'word' = 'Serendipity', 'DB28 the word of the day from the Grammarian slot when none is saved');
   perform tests.ok(r -> 'roles' -> 0 ->> 'role_name' = 'Toastmaster of the Day', 'DB28 roles in running order (TMOD first)');
+  perform tests.as_owner();
+  insert into public.grammarian_words (meeting_id, word) values (tests.rm(900), 'Luminous');
+  perform tests.as_anon();
+  perform tests.ok(public.public_meeting_recap(900) ->> 'word' = 'Luminous', 'DB28 the Grammarian''s saved word wins over the booked word');
+  perform tests.as_owner();
+  delete from public.grammarian_words where meeting_id = tests.rm(900);
+  perform tests.as_anon();
 
   perform tests.ok(public.public_meeting_recap(901) is null, 'DB28 no recap for an upcoming meeting');
   perform tests.ok(public.public_meeting_recap(902) is null, 'DB28 no recap for a draft meeting');

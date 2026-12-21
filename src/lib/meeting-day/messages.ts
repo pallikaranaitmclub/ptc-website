@@ -2,7 +2,7 @@ import { hostErrorMessage, ROOM_MESSAGES } from "@/lib/feedback/messages";
 import { isRoomError } from "@/lib/feedback/types";
 import { MESSAGES } from "@/lib/forms/fields";
 
-/** The words of the check-in tab, the attendance panel and the Timer's and Ah-Counter's screens. Plain, short, no database text. */
+/** The words of the check-in tab, the attendance panel and the Timer's, Ah-Counter's and Grammarian's screens. Plain, short, no database text. */
 export const DAY_MESSAGES = {
   checkInClosed: "Check-in is closed. It opens on the meeting day.",
   checkedIn: "You're checked in.",
@@ -23,6 +23,11 @@ export const DAY_MESSAGES = {
   saved: "Saved.",
   stopwatchUnsaved: "The time is in the box below. Tap Save time to try again.",
   notSaved: "Not saved. Please check your connection and tap again.",
+  wordOfDay: "Please enter the word of the day, up to 50 characters.",
+  meaning: "Please keep the meaning to 200 characters.",
+  example: "Please keep the example to 200 characters.",
+  wordUses: "Please enter a number from 0 to 99.",
+  note: "Please keep each note to 300 characters.",
 } as const;
 
 function fieldMessage(detail: string | null): string | null {
@@ -43,6 +48,17 @@ function fieldMessage(detail: string | null): string | null {
       return DAY_MESSAGES.rowName;
     case "kind":
       return DAY_MESSAGES.chooseKind;
+    case "word_of_day":
+      return DAY_MESSAGES.wordOfDay;
+    case "meaning":
+      return DAY_MESSAGES.meaning;
+    case "example":
+      return DAY_MESSAGES.example;
+    case "word_uses":
+      return DAY_MESSAGES.wordUses;
+    case "good_use":
+    case "to_improve":
+      return DAY_MESSAGES.note;
     case "row_key":
     case "word":
     case "delta":

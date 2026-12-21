@@ -79,7 +79,7 @@ export default async function PrivacyPage() {
             <li>The record of changes made by admins, which never holds your details: 24 months.</li>
             <li>Visit counts: 13 months.</li>
             <li>Feedback and ratings: 12 months. Votes: 3 months.</li>
-            <li>Speech times and filler counts: 24 months, seen only by you, that meeting&rsquo;s role holders and admins.</li>
+            <li>Speech times, filler counts and Grammarian notes: 24 months, seen only by you, that meeting&rsquo;s role holders and admins.</li>
           </ul>
           <p>After that they are deleted automatically.</p>
         </Part>

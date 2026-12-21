@@ -107,7 +107,7 @@ export function fakeMeetingRecap(s: FakeState, m: FakeMeetingRow, full: boolean,
       members: s.meeting_attendance.filter((a) => a.meeting_id === m.id).length,
       guests: s.meeting_guest_checkins.filter((g) => g.meeting_id === m.id).length,
     },
-    word: held.find((r) => r.kind === "grammarian" && r.word?.trim())?.word ?? null,
+    word: (s.grammarian_words ?? []).find((w) => w.meeting_id === m.id)?.word ?? held.find((r) => r.kind === "grammarian" && r.word?.trim())?.word ?? null,
   };
 }
 
