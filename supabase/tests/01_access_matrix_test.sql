@@ -260,7 +260,7 @@ declare
     'member_timer_sheet', 'member_timer_save', 'member_timer_add', 'member_timer_remove',
     'member_ah_sheet', 'member_ah_bump', 'member_ah_add', 'member_ah_remove',
     'member_my_meeting_stats', 'member_my_meeting_tools',
-    'member_grammarian_sheet', 'member_grammarian_word_save', 'member_grammarian_save', 'member_grammarian_add',
+    'member_grammarian_sheet', 'member_grammarian_word_save', 'member_grammarian_save', 'member_grammarian_bump', 'member_grammarian_add',
     'member_grammarian_remove', 'member_my_grammar_notes'];
   -- Admin-only readers that run with the caller's rights, so RLS applies as well
   -- as their own is_admin() check (never SECURITY DEFINER).

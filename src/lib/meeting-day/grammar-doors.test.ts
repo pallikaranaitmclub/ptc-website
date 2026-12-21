@@ -67,18 +67,25 @@ describe("FakeDaySession: the Grammarian's sheet", () => {
     expect(s.state.audit_log.filter((a) => a.table_name === "grammarian_words")).toHaveLength(1);
   });
 
-  it("saves a row on first save, updates it after, and checks the limits", async () => {
+  it("a tap adds or takes one; notes save on their own; neither undoes the other", async () => {
     const s = world();
     const g = as(s, GRAM);
+    const t = as(s, TMOD);
     const key = (await g.grammarSheet(130)).rows.find((r) => r.name === "Sam Speakertest")!.rowKey;
-    const id = await g.grammarSave(130, key, { wordUses: 2, goodUse: "Vivid opening\r\nGood pause", toImprove: null });
-    expect(await g.grammarSave(130, key, { wordUses: 3, goodUse: "Vivid opening\nGood pause", toImprove: "Fewer \"basically\"" })).toBe(id);
+    expect(await g.grammarBump(130, key, 1)).toBe(1);
+    const id = await g.grammarSave(130, key, { goodUse: "Vivid opening\r\nGood pause", toImprove: null });
+    // The TMOD's phone still shows the old row: its tap adds one, the notes stay.
+    expect(await t.grammarBump(130, key, 1)).toBe(2);
+    expect(await g.grammarSave(130, key, { goodUse: "Vivid opening\nGood pause", toImprove: 'Fewer "basically"' })).toBe(id);
     const row = (await g.grammarSheet(130)).rows.find((r) => r.name === "Sam Speakertest")!;
-    expect(row).toMatchObject({ entryId: id, wordUses: 3, goodUse: "Vivid opening\nGood pause", toImprove: 'Fewer "basically"', added: false });
+    expect(row).toMatchObject({ entryId: id, wordUses: 2, goodUse: "Vivid opening\nGood pause", toImprove: 'Fewer "basically"', added: false });
     expect(s.state.grammarian_entries.find((e) => e.id === id)?.person_id).toBe(pid(3));
-    expect(await reason(g.grammarSave(130, key, { wordUses: 100, goodUse: null, toImprove: null }))).toBe("invalid_input:word_uses");
-    expect(await reason(g.grammarSave(130, key, { wordUses: 1, goodUse: "g".repeat(301), toImprove: null }))).toBe("invalid_input:good_use");
-    expect(await reason(g.grammarSave(130, `slot:${slot(9)}`, { wordUses: 1, goodUse: null, toImprove: null }))).toBe("invalid_input:row_key");
+    expect(await g.grammarBump(130, key, -1)).toBe(1);
+    expect(await g.grammarBump(130, key, -1)).toBe(0);
+    expect(await g.grammarBump(130, key, -1)).toBe(0);
+    expect(await reason(g.grammarBump(130, key, 2 as 1))).toBe("invalid_input:delta");
+    expect(await reason(g.grammarSave(130, key, { goodUse: "g".repeat(301), toImprove: null }))).toBe("invalid_input:good_use");
+    expect(await reason(g.grammarBump(130, `slot:${slot(9)}`, 1))).toBe("invalid_input:row_key");
     expect(await reason(g.grammarRemove(id))).toBe("not_added_row");
   });
 
@@ -86,7 +93,7 @@ describe("FakeDaySession: the Grammarian's sheet", () => {
     const s = world();
     const g = as(s, GRAM);
     const id = await g.grammarAdd(130, "  Walk-in   Speaker ");
-    await g.grammarSave(130, `entry:${id}`, { wordUses: 1, goodUse: null, toImprove: null });
+    await g.grammarBump(130, `entry:${id}`, 1);
     expect((await g.grammarSheet(130)).rows.at(-1)).toMatchObject({ name: "Walk-in Speaker", added: true, wordUses: 1 });
     await g.grammarRemove(id);
     expect((await g.grammarSheet(130)).rows.some((r) => r.name === "Walk-in Speaker")).toBe(false);
@@ -106,9 +113,11 @@ describe("FakeDaySession: own notes and tool links", () => {
     const s = world();
     const g = as(s, GRAM);
     const key = (await g.grammarSheet(130)).rows.find((r) => r.name === "Sam Speakertest")!.rowKey;
-    await g.grammarSave(130, key, { wordUses: 2, goodUse: "Vivid opening", toImprove: null });
+    await g.grammarBump(130, key, 1);
+    await g.grammarBump(130, key, 1);
+    await g.grammarSave(130, key, { goodUse: "Vivid opening", toImprove: null });
     const other = (await g.grammarSheet(130)).rows.find((r) => r.name === "Tara Tmodtest")!.rowKey;
-    await g.grammarSave(130, other, { wordUses: 0, goodUse: null, toImprove: null });
+    await g.grammarSave(130, other, { goodUse: null, toImprove: null });
     expect(await as(s, SPEAKER).myGrammarNotes()).toEqual([
       { meetingNumber: 130, title: "Meeting #130", startsAt: "2026-12-13T04:30:00.000Z", word: "Immerse", wordUses: 2, goodUse: "Vivid opening", toImprove: null },
     ]);
@@ -141,6 +150,7 @@ describe("SupabaseDaySession: the Grammarian's doors", () => {
       if (fn === "member_my_grammar_notes") {
         return { data: [{ meeting_number: 130, title: "Meeting #130", starts_at: "2026-12-13T04:30:00+00:00", word: "Immerse", word_uses: 2, good_use: null, to_improve: "Pace" }], error: null };
       }
+      if (fn === "member_grammarian_bump") return { data: 3, error: null };
       return { data: fn === "member_grammarian_word_save" || fn === "member_grammarian_remove" ? null : "id-1", error: null };
     });
     const d = new SupabaseDaySession(c);
@@ -150,14 +160,16 @@ describe("SupabaseDaySession: the Grammarian's doors", () => {
       rows: [{ rowKey: "entry:x", entryId: "x", name: "Sam", wordUses: 2, goodUse: "Good", toImprove: null, added: true }],
     });
     await d.grammarWordSave(130, { word: "Immerse", meaning: "M", example: null });
-    expect(await d.grammarSave(130, "slot:y", { wordUses: 1, goodUse: null, toImprove: "T" })).toBe("id-1");
+    expect(await d.grammarBump(130, "slot:y", -1)).toBe(3);
+    expect(await d.grammarSave(130, "slot:y", { goodUse: null, toImprove: "T" })).toBe("id-1");
     expect(await d.grammarAdd(130, "Walk In")).toBe("id-1");
     await d.grammarRemove("x");
     expect(await d.myGrammarNotes()).toEqual([{ meetingNumber: 130, title: "Meeting #130", startsAt: "2026-12-13T04:30:00.000Z", word: "Immerse", wordUses: 2, goodUse: null, toImprove: "Pace" }]);
     expect(c.rpc.mock.calls.map((x) => x)).toEqual([
       ["member_grammarian_sheet", { p_meeting_number: 130 }],
       ["member_grammarian_word_save", { p_meeting_number: 130, p_word: "Immerse", p_meaning: "M", p_example: null }],
-      ["member_grammarian_save", { p_meeting_number: 130, p_row_key: "slot:y", p_word_uses: 1, p_good_use: null, p_to_improve: "T" }],
+      ["member_grammarian_bump", { p_meeting_number: 130, p_row_key: "slot:y", p_delta: -1 }],
+      ["member_grammarian_save", { p_meeting_number: 130, p_row_key: "slot:y", p_good_use: null, p_to_improve: "T" }],
       ["member_grammarian_add", { p_meeting_number: 130, p_name: "Walk In" }],
       ["member_grammarian_remove", { p_entry_id: "x" }],
       ["member_my_grammar_notes", undefined],

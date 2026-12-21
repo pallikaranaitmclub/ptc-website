@@ -634,11 +634,8 @@ export class FakeDaySession extends FakeDay implements DaySessionDoors {
     this.store.persist();
   }
 
-  async grammarSave(number: number, rowKey: string, entry: { wordUses: number; goodUse: string | null; toImprove: string | null }): Promise<string> {
-    const m = this.tool(number, "grammarian", true);
-    const good = manyLines(entry.goodUse, "good_use", 300);
-    const improve = manyLines(entry.toImprove, "to_improve", 300);
-    if (!Number.isInteger(entry.wordUses) || entry.wordUses < 0 || entry.wordUses > 99) invalid("word_uses");
+  /** As private.grammarian_entry. */
+  private grammarEntry(m: FakeMeetingRow, rowKey: string): FakeGrammarEntryRow {
     let e: FakeGrammarEntryRow | undefined;
     if (/^entry:[0-9a-f-]{36}$/.test(rowKey)) {
       e = this.s.grammarian_entries.find((x) => x.meeting_id === m.id && x.id === rowKey.slice(6));
@@ -651,10 +648,30 @@ export class FakeDaySession extends FakeDay implements DaySessionDoors {
         this.audit(this.userId, "grammarian_entries", e.id, "insert", ["meeting_id", "name", "source_key"]);
       }
     }
-    if (!e) return invalid("row_key");
-    if (e.word_uses !== entry.wordUses || e.good_use !== good || e.to_improve !== improve) {
-      Object.assign(e, { word_uses: entry.wordUses, good_use: good, to_improve: improve });
-      this.audit(this.userId, "grammarian_entries", e.id, "update", ["word_uses", "good_use", "to_improve"]);
+    return e ?? invalid("row_key");
+  }
+
+  async grammarBump(number: number, rowKey: string, delta: 1 | -1): Promise<number> {
+    const m = this.tool(number, "grammarian", true);
+    if (delta !== 1 && delta !== -1) invalid("delta");
+    const e = this.grammarEntry(m, rowKey);
+    const next = Math.min(99, Math.max(0, e.word_uses + delta));
+    if (next !== e.word_uses) {
+      e.word_uses = next;
+      this.audit(this.userId, "grammarian_entries", e.id, "update", ["word_uses"]);
+    }
+    this.store.persist();
+    return e.word_uses;
+  }
+
+  async grammarSave(number: number, rowKey: string, notes: { goodUse: string | null; toImprove: string | null }): Promise<string> {
+    const m = this.tool(number, "grammarian", true);
+    const good = manyLines(notes.goodUse, "good_use", 300);
+    const improve = manyLines(notes.toImprove, "to_improve", 300);
+    const e = this.grammarEntry(m, rowKey);
+    if (e.good_use !== good || e.to_improve !== improve) {
+      Object.assign(e, { good_use: good, to_improve: improve });
+      this.audit(this.userId, "grammarian_entries", e.id, "update", ["good_use", "to_improve"]);
     }
     this.store.persist();
     return e.id;

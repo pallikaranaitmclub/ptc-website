@@ -247,12 +247,12 @@ test("the Grammarian saves the word of the day, counts its uses, writes notes an
   await expectNotice(page, "Word of the day saved.");
 
   const row = grammarRow(page, SEED_DAY.speaker.name);
-  const plus = row.getByRole("button", { name: /^\+ Used the word/ });
+  const plus = row.getByRole("button", { name: new RegExp(`^\\+ Used the word for ${SEED_DAY.speaker.name}`) });
   await submit(page, plus);
   await submit(page, plus);
   await submit(page, plus);
   await submit(page, row.getByRole("button", { name: `Take one use of the word off for ${SEED_DAY.speaker.name}` }));
-  await expect(row.getByTestId("word-uses")).toHaveText("2");
+  await expect(row.getByTestId("word-uses")).toHaveText("Used 2 times");
   await row.getByLabel("Good use of language").fill("Vivid opening line");
   await row.getByLabel("To improve").fill("Fewer long sentences");
   await submit(page, row.getByRole("button", { name: `Save notes for ${SEED_DAY.speaker.name}` }));
@@ -263,7 +263,7 @@ test("the Grammarian saves the word of the day, counts its uses, writes notes an
   await expect(grammarRow(page, "Floor Grammardaytest")).toHaveCount(1);
 
   await page.reload();
-  await expect(grammarRow(page, SEED_DAY.speaker.name).getByTestId("word-uses")).toHaveText("2");
+  await expect(grammarRow(page, SEED_DAY.speaker.name).getByTestId("word-uses")).toHaveText("Used 2 times");
   await expect(grammarRow(page, SEED_DAY.speaker.name).getByLabel("Good use of language")).toHaveValue("Vivid opening line");
   const report = page.getByTestId("grammar-report-text");
   await expect(report).toContainText("Word of the day: Immerse");

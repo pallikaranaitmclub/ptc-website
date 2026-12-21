@@ -146,29 +146,34 @@ begin
   perform tests.throws($q$select public.member_grammarian_word_save(900, 'Ok', repeat('m', 201), null)$q$, 'PT400', 'DB28 the meaning is up to 200 characters');
 
   k := tests.gm_row(900, 'Asha Testperson') ->> 'row_key';
-  v_id := public.member_grammarian_save(900, k, 2, E'Vivid opening line\nGood pause', null);
+  perform tests.ok(public.member_grammarian_bump(900, k, 1) = 1 and public.member_grammarian_bump(900, k, 1) = 2,
+                   'DB28 a tap adds one to the times used; a role''s row is made on its first tap');
+  v_id := public.member_grammarian_save(900, k, E'Vivid opening line\nGood pause', null);
   perform tests.ok((tests.gm_row(900, 'Asha Testperson') ->> 'word_uses')::int = 2
                and tests.gm_row(900, 'Asha Testperson') ->> 'good_use' = E'Vivid opening line\nGood pause'
                and tests.gm_row(900, 'Asha Testperson') ->> 'entry_id' = v_id::text,
-                   'DB28 a role''s row is made on its first save, with several lines of notes');
+                   'DB28 notes save with several lines and leave the count alone');
   perform tests.as_owner();
   perform tests.ok((select person_id = tests.gp(1) from public.grammarian_entries where id = v_id), 'DB28 the row names the speaker''s person');
   perform tests.as_user(tests.gm_gram());
-  v_id2 := public.member_grammarian_save(900, k, 3, 'Vivid opening line', 'Said "basically" often');
+  perform public.member_grammarian_bump(900, k, 1);
+  v_id2 := public.member_grammarian_save(900, k, 'Vivid opening line', 'Said "basically" often');
   perform tests.as_owner();
-  perform tests.ok(v_id2 = v_id and (select count(*) from public.grammarian_entries where meeting_id = tests.gmm(900)) = 1,
-                   'DB28 saving again updates the same row');
+  perform tests.ok(v_id2 = v_id and (select count(*) from public.grammarian_entries where meeting_id = tests.gmm(900)) = 1
+               and (select word_uses from public.grammarian_entries where id = v_id) = 3,
+                   'DB28 saving again updates the same row; taps and notes never undo each other');
   perform tests.as_user(tests.gm_gram());
-  perform tests.throws(format($q$select public.member_grammarian_save(900, %L, 100, null, null)$q$, k), 'PT400', 'DB28 uses are 0 to 99');
-  perform tests.throws(format($q$select public.member_grammarian_save(900, %L, -1, null, null)$q$, k), 'PT400', 'DB28 uses are never below 0');
-  perform tests.throws(format($q$select public.member_grammarian_save(900, %L, 1, repeat('g', 301), null)$q$, k), 'PT400', 'DB28 notes are up to 300 characters');
-  perform tests.throws($q$select public.member_grammarian_save(900, 'slot:00000000-0000-4000-8000-000000000000', 1, null, null)$q$,
+  perform tests.throws(format($q$select public.member_grammarian_bump(900, %L, 2)$q$, k), 'PT400', 'DB28 a tap is 1 or -1');
+  perform tests.throws(format($q$select public.member_grammarian_save(900, %L, repeat('g', 301), null)$q$, k), 'PT400', 'DB28 notes are up to 300 characters');
+  perform tests.throws($q$select public.member_grammarian_bump(900, 'slot:00000000-0000-4000-8000-000000000000', 1)$q$,
                        'PT400', 'DB28 a row key from elsewhere is refused');
 
   v_id := public.member_grammarian_add(900, '  Walk-in   Speaker ');
   perform tests.ok(tests.gm_row(900, 'Walk-in Speaker') ->> 'added' = 'true', 'DB28 a speaker is added by hand');
-  perform public.member_grammarian_save(900, 'entry:' || v_id, 1, null, 'Shorter sentences');
-  perform tests.ok((tests.gm_row(900, 'Walk-in Speaker') ->> 'word_uses')::int = 1, 'DB28 an added row saves by its entry key');
+  perform public.member_grammarian_bump(900, 'entry:' || v_id, -1);
+  perform public.member_grammarian_bump(900, 'entry:' || v_id, 1);
+  perform public.member_grammarian_save(900, 'entry:' || v_id, null, 'Shorter sentences');
+  perform tests.ok((tests.gm_row(900, 'Walk-in Speaker') ->> 'word_uses')::int = 1, 'DB28 an added row saves by its entry key; never below 0');
   perform tests.throws(format($q$select public.member_grammarian_remove(%L)$q$, v_id2), 'PT409', 'DB28 a role''s row cannot be removed', 'not_added_row');
   perform public.member_grammarian_remove(v_id);
   perform tests.ok(tests.gm_row(900, 'Walk-in Speaker') is null, 'DB28 an added row is removed');
@@ -187,7 +192,7 @@ begin
 
   perform tests.as_user(tests.gm_tmod());
   k := tests.gm_row(900, 'Kiran Evalguest') ->> 'row_key';
-  perform public.member_grammarian_save(900, k, 1, null, null);
+  perform public.member_grammarian_bump(900, k, 1);
   perform tests.ok((tests.gm_row(900, 'Kiran Evalguest') ->> 'word_uses')::int = 1, 'DB28 the TMOD can write too');
   perform tests.as_owner();
 end $$;

@@ -198,23 +198,36 @@ export async function grammarWordSaveAction(number: number, _prev: AdminActionSt
   return done("Word of the day saved.");
 }
 
-/** Saves one speaker's row: times they used the word and the two notes. Called straight from the Grammarian's screen. */
-export async function grammarSaveAction(number: number, input: { rowKey: string; wordUses: number; goodUse: string; toImprove: string }): Promise<SheetResult> {
-  const { rowKey, wordUses, goodUse, toImprove } = input;
+export type GrammarBumpResult = { ok: true; wordUses: number } | { ok: false; message: string };
+
+/** One tap: plus one (or minus one) to the times a speaker used the word. Called straight from the Grammarian's screen; no page refresh. */
+export async function grammarBumpAction(number: number, rowKey: string, delta: 1 | -1): Promise<GrammarBumpResult> {
+  if (!validNumber(number)) return { ok: false, message: ROOM_MESSAGES.meetingNotFound };
+  if (typeof rowKey !== "string" || !ROW_KEY.test(rowKey) || (delta !== 1 && delta !== -1)) return { ok: false, message: DAY_MESSAGES.entryNotFound };
+  const d = await doors();
+  if (typeof d === "string") return { ok: false, message: d };
+  try {
+    return { ok: true, wordUses: await d.grammarBump(number, rowKey, delta) };
+  } catch (e) {
+    return { ok: false, message: dayErrorMessage(e) };
+  }
+}
+
+/** Saves one speaker's two notes. Called straight from the Grammarian's screen. */
+export async function grammarSaveAction(number: number, input: { rowKey: string; goodUse: string; toImprove: string }): Promise<SheetResult> {
+  const { rowKey, goodUse, toImprove } = input;
   if (!validNumber(number)) return { ok: false, message: ROOM_MESSAGES.meetingNotFound };
   if (typeof rowKey !== "string" || !ROW_KEY.test(rowKey)) return { ok: false, message: DAY_MESSAGES.entryNotFound };
-  if (typeof wordUses !== "number" || !Number.isInteger(wordUses) || wordUses < 0 || wordUses > GRAMMAR_LIMITS.usesMax) return { ok: false, message: DAY_MESSAGES.wordUses };
   if (typeof goodUse !== "string" || typeof toImprove !== "string" || chars(goodUse.trim()) > GRAMMAR_LIMITS.note || chars(toImprove.trim()) > GRAMMAR_LIMITS.note) {
     return { ok: false, message: DAY_MESSAGES.note };
   }
   const d = await doors();
   if (typeof d === "string") return { ok: false, message: d };
   try {
-    await d.grammarSave(number, rowKey, { wordUses, goodUse: optional(goodUse), toImprove: optional(toImprove) });
+    await d.grammarSave(number, rowKey, { goodUse: optional(goodUse), toImprove: optional(toImprove) });
   } catch (e) {
     return { ok: false, message: dayErrorMessage(e) };
   }
-  refresh(number);
   return { ok: true };
 }
 

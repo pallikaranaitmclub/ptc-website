@@ -12,7 +12,7 @@ vi.mock("@/lib/meeting-day/runtime", () => runtime);
 const cache = vi.hoisted(() => ({ revalidatePath: vi.fn() }));
 vi.mock("next/cache", () => cache);
 
-import { grammarAddAction, grammarRemoveAction, grammarSaveAction, grammarWordSaveAction } from "./actions";
+import { grammarAddAction, grammarBumpAction, grammarRemoveAction, grammarSaveAction, grammarWordSaveAction } from "./actions";
 
 const MEETING = "00000000-0000-4000-8000-000000000106";
 const TMOD = "00000000-0000-4000-8000-000000000201";
@@ -82,20 +82,29 @@ describe("grammarWordSaveAction", () => {
   });
 });
 
-describe("grammarSaveAction", () => {
-  it("saves a speaker's uses and notes; blank notes are cleared", async () => {
+describe("grammarBumpAction and grammarSaveAction", () => {
+  it("a tap adds one to a speaker's uses; notes save on their own and blank clears", async () => {
     const store = world(GRAM);
-    expect(await grammarSaveAction(106, { rowKey: SPEAKER_ROW, wordUses: 2, goodUse: "Vivid opening", toImprove: "  " })).toEqual({ ok: true });
+    expect(await grammarBumpAction(106, SPEAKER_ROW, 1)).toEqual({ ok: true, wordUses: 1 });
+    expect(await grammarBumpAction(106, SPEAKER_ROW, 1)).toEqual({ ok: true, wordUses: 2 });
+    expect(await grammarSaveAction(106, { rowKey: SPEAKER_ROW, goodUse: "Vivid opening", toImprove: "  " })).toEqual({ ok: true });
     expect(store.state.grammarian_entries).toMatchObject([{ person_id: pid(4), word_uses: 2, good_use: "Vivid opening", to_improve: null }]);
+    // A tap refreshes nothing: the screen keeps its own count.
+    expect(cache.revalidatePath).not.toHaveBeenCalled();
   });
 
   it("refuses bad input without calling the database", async () => {
     world(GRAM);
-    expect(await grammarSaveAction(106, { rowKey: "drop table", wordUses: 1, goodUse: "", toImprove: "" })).toEqual({ ok: false, message: DAY_MESSAGES.entryNotFound });
-    expect(await grammarSaveAction(106, { rowKey: SPEAKER_ROW, wordUses: 100, goodUse: "", toImprove: "" })).toEqual({ ok: false, message: DAY_MESSAGES.wordUses });
-    expect(await grammarSaveAction(106, { rowKey: SPEAKER_ROW, wordUses: 1.5, goodUse: "", toImprove: "" })).toEqual({ ok: false, message: DAY_MESSAGES.wordUses });
-    expect(await grammarSaveAction(106, { rowKey: SPEAKER_ROW, wordUses: 1, goodUse: "g".repeat(301), toImprove: "" })).toEqual({ ok: false, message: DAY_MESSAGES.note });
+    expect(await grammarBumpAction(106, "drop table", 1)).toEqual({ ok: false, message: DAY_MESSAGES.entryNotFound });
+    expect(await grammarBumpAction(106, SPEAKER_ROW, 5 as 1)).toEqual({ ok: false, message: DAY_MESSAGES.entryNotFound });
+    expect(await grammarSaveAction(106, { rowKey: "drop table", goodUse: "", toImprove: "" })).toEqual({ ok: false, message: DAY_MESSAGES.entryNotFound });
+    expect(await grammarSaveAction(106, { rowKey: SPEAKER_ROW, goodUse: "g".repeat(301), toImprove: "" })).toEqual({ ok: false, message: DAY_MESSAGES.note });
     expect(runtime.daySession).not.toHaveBeenCalled();
+  });
+
+  it("a member with no role is refused", async () => {
+    world(SPEAKER);
+    expect(await grammarBumpAction(106, SPEAKER_ROW, 1)).toEqual({ ok: false, message: DAY_MESSAGES.notMeetingRole });
   });
 });
 

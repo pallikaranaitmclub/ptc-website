@@ -220,14 +220,12 @@ export class SupabaseDaySession implements DaySessionDoors {
     await call(this.db, "member_grammarian_word_save", { p_meeting_number: number, p_word: w.word, p_meaning: w.meaning, p_example: w.example });
   }
 
-  grammarSave(number: number, rowKey: string, e: { wordUses: number; goodUse: string | null; toImprove: string | null }): Promise<string> {
-    return call<string>(this.db, "member_grammarian_save", {
-      p_meeting_number: number,
-      p_row_key: rowKey,
-      p_word_uses: e.wordUses,
-      p_good_use: e.goodUse,
-      p_to_improve: e.toImprove,
-    });
+  async grammarBump(number: number, rowKey: string, delta: 1 | -1): Promise<number> {
+    return Number(await call<number>(this.db, "member_grammarian_bump", { p_meeting_number: number, p_row_key: rowKey, p_delta: delta }));
+  }
+
+  grammarSave(number: number, rowKey: string, n: { goodUse: string | null; toImprove: string | null }): Promise<string> {
+    return call<string>(this.db, "member_grammarian_save", { p_meeting_number: number, p_row_key: rowKey, p_good_use: n.goodUse, p_to_improve: n.toImprove });
   }
 
   grammarAdd(number: number, name: string): Promise<string> {

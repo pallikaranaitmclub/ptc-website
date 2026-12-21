@@ -139,8 +139,10 @@ export interface DaySessionDoors {
   grammarSheet(meetingNumber: number): Promise<GrammarSheet>;
   /** The word is required; a blank meaning or example clears it. */
   grammarWordSave(meetingNumber: number, word: { word: string; meaning: string | null; example: string | null }): Promise<void>;
-  /** Returns the entry id. Blank notes clear. */
-  grammarSave(meetingNumber: number, rowKey: string, entry: { wordUses: number; goodUse: string | null; toImprove: string | null }): Promise<string>;
+  /** One tap on a row: +1 or -1 to the times it used the word (0 to 99). Returns the new count. */
+  grammarBump(meetingNumber: number, rowKey: string, delta: 1 | -1): Promise<number>;
+  /** Saves a row's two notes; blank clears. The count is left alone. Returns the entry id. */
+  grammarSave(meetingNumber: number, rowKey: string, notes: { goodUse: string | null; toImprove: string | null }): Promise<string>;
   grammarAdd(meetingNumber: number, name: string): Promise<string>;
   grammarRemove(entryId: string): Promise<void>;
   myGrammarNotes(): Promise<MyGrammarNotes>;

@@ -19,7 +19,9 @@
 --
 -- Doors (SECURITY DEFINER, empty search_path):
 --   authenticated, as auth.uid(): member_grammarian_sheet,
---     member_grammarian_word_save, member_grammarian_save,
+--     member_grammarian_word_save, member_grammarian_bump (one tap, +1 or
+--     -1, so two phones never overwrite each other), member_grammarian_save
+--     (the notes),
 --     member_grammarian_add, member_grammarian_remove, member_my_grammar_notes.
 --   member_my_meeting_tools (replaced in place) also lists 'grammarian'.
 --   anon and authenticated: public_meeting_word (word, meaning, example of a
@@ -30,6 +32,8 @@
 --
 -- No BEGIN or COMMIT: the runner wraps the file in one transaction.
 -- Safe to apply again: every step checks what is already there.
+
+set local lock_timeout = '3s';
 
 -- Word of the day ---------------------------------------------------------------------
 
@@ -199,10 +203,69 @@ $$;
 revoke all on function public.member_grammarian_word_save(integer, text, text, text) from public, anon, authenticated;
 grant execute on function public.member_grammarian_word_save(integer, text, text, text) to authenticated;
 
--- Saves one row: word uses (0 to 99) and the two notes (null or blank clears).
+-- The entry of a sheet row (made for a role's row on first use), or PT400 row_key.
+create or replace function private.grammarian_entry(p_meeting_id uuid, p_row_key text)
+returns uuid
+language plpgsql
+volatile
+set search_path = ''
+as $$
+declare
+  v_role record;
+  v_id uuid;
+begin
+  if p_row_key ~ '^entry:[0-9a-f-]{36}$' then
+    select e.id into v_id from public.grammarian_entries e
+     where e.meeting_id = p_meeting_id and e.id::text = pg_catalog.substr(p_row_key, 7);
+  else
+    select r.* into v_role from private.ah_roster(p_meeting_id) r where r.source_key = p_row_key;
+    if v_role.source_key is not null then
+      insert into public.grammarian_entries (meeting_id, person_id, source_key, name)
+      values (p_meeting_id, v_role.person_id, v_role.source_key, v_role.name)
+      on conflict (meeting_id, source_key) where source_key is not null do nothing;
+    end if;
+    select e.id into v_id from public.grammarian_entries e where e.meeting_id = p_meeting_id and e.source_key = p_row_key;
+  end if;
+  if v_id is null then
+    perform private.invalid('row_key', 'not a row of this sheet');
+  end if;
+  return v_id;
+end;
+$$;
+revoke all on function private.grammarian_entry(uuid, text) from public;
+
+-- One tap: adds 1 (or with -1 takes 1 off, never below 0 or above 99) to
+-- the times a row used the word. A tap, not a total, so two phones on the
+-- same sheet never overwrite each other. Returns the new count.
+create or replace function public.member_grammarian_bump(p_meeting_number integer, p_row_key text, p_delta integer)
+returns integer
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  v_meeting uuid := private.tool_meeting(p_meeting_number, 'grammarian', true);
+  v_id uuid;
+  v_uses integer;
+begin
+  if p_delta is null or p_delta not in (1, -1) then
+    perform private.invalid('delta', '1 or -1');
+  end if;
+  v_id := private.grammarian_entry(v_meeting, p_row_key);
+  update public.grammarian_entries e
+     set word_uses = least(99, greatest(0, e.word_uses + p_delta))
+   where e.id = v_id
+  returning e.word_uses into v_uses;
+  return v_uses;
+end;
+$$;
+revoke all on function public.member_grammarian_bump(integer, text, integer) from public, anon, authenticated;
+grant execute on function public.member_grammarian_bump(integer, text, integer) to authenticated;
+
+-- Saves one row's two notes (null or blank clears). The count is left alone.
 -- A role's row is made on its first save. Returns the entry id.
-create or replace function public.member_grammarian_save(p_meeting_number integer, p_row_key text, p_word_uses integer,
-                                                         p_good_use text, p_to_improve text)
+create or replace function public.member_grammarian_save(p_meeting_number integer, p_row_key text, p_good_use text, p_to_improve text)
 returns uuid
 language plpgsql
 volatile
@@ -211,38 +274,19 @@ set search_path = ''
 as $$
 declare
   v_meeting uuid := private.tool_meeting(p_meeting_number, 'grammarian', true);
-  v_role record;
-  v_id uuid;
   v_good text := private.room_text(p_good_use, 'good_use', 300, true, false);
   v_improve text := private.room_text(p_to_improve, 'to_improve', 300, true, false);
+  v_id uuid := private.grammarian_entry(v_meeting, p_row_key);
 begin
-  if p_word_uses is null or p_word_uses not between 0 and 99 then
-    perform private.invalid('word_uses', '0 to 99');
-  end if;
-  if p_row_key ~ '^entry:[0-9a-f-]{36}$' then
-    select e.id into v_id from public.grammarian_entries e
-     where e.meeting_id = v_meeting and e.id::text = pg_catalog.substr(p_row_key, 7);
-  else
-    select r.* into v_role from private.ah_roster(v_meeting) r where r.source_key = p_row_key;
-    if v_role.source_key is not null then
-      insert into public.grammarian_entries (meeting_id, person_id, source_key, name)
-      values (v_meeting, v_role.person_id, v_role.source_key, v_role.name)
-      on conflict (meeting_id, source_key) where source_key is not null do nothing;
-    end if;
-    select e.id into v_id from public.grammarian_entries e where e.meeting_id = v_meeting and e.source_key = p_row_key;
-  end if;
-  if v_id is null then
-    perform private.invalid('row_key', 'not a row of this sheet');
-  end if;
   update public.grammarian_entries e
-     set word_uses = p_word_uses, good_use = v_good, to_improve = v_improve
+     set good_use = v_good, to_improve = v_improve
    where e.id = v_id
-     and (e.word_uses, e.good_use, e.to_improve) is distinct from (p_word_uses, v_good, v_improve);
+     and (e.good_use, e.to_improve) is distinct from (v_good, v_improve);
   return v_id;
 end;
 $$;
-revoke all on function public.member_grammarian_save(integer, text, integer, text, text) from public, anon, authenticated;
-grant execute on function public.member_grammarian_save(integer, text, integer, text, text) to authenticated;
+revoke all on function public.member_grammarian_save(integer, text, text, text) from public, anon, authenticated;
+grant execute on function public.member_grammarian_save(integer, text, text, text) to authenticated;
 
 create or replace function public.member_grammarian_add(p_meeting_number integer, p_name text)
 returns uuid
@@ -533,7 +577,8 @@ begin
     end if;
   end loop;
   foreach f in array array['public.member_grammarian_sheet(integer)', 'public.member_grammarian_word_save(integer, text, text, text)',
-                           'public.member_grammarian_save(integer, text, integer, text, text)',
+                           'public.member_grammarian_save(integer, text, text, text)',
+                           'public.member_grammarian_bump(integer, text, integer)',
                            'public.member_grammarian_add(integer, text)', 'public.member_grammarian_remove(uuid)',
                            'public.member_my_grammar_notes()', 'public.member_my_meeting_tools()'] loop
     if pg_catalog.has_function_privilege('anon', f, 'execute') or not pg_catalog.has_function_privilege('authenticated', f, 'execute') then

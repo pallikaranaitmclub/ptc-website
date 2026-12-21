@@ -296,7 +296,8 @@ Migration `20261223090000_grammarian.sql`, tests `supabase/tests/27_grammarian_t
 |---|---|---|---|
 | member_grammarian_sheet(p_meeting_number) | Grammarian, TMOD or admin | jsonb `meeting_number`, `title`, `starts_at`, `india_date`, `word` (`word`, `meaning`, `example`, `from_booking`, or null), `rows` (`row_key`, `entry_id`, `name`, `word_uses`, `good_use`, `to_improve`, `added`) | `42501`, `PT404` `meeting_not_found`, `PT403` `not_meeting_role` |
 | member_grammarian_word_save(p_meeting_number, p_word, p_meaning, p_example) | Grammarian, TMOD or admin | nothing (blank meaning or example clears it) | as the sheet, `PT400` (`word_of_day`, `meaning`, `example`), `PT409` `sheet_closed` |
-| member_grammarian_save(p_meeting_number, p_row_key, p_word_uses, p_good_use, p_to_improve) | Grammarian, TMOD or admin | entry id | as the sheet, `PT400` (`row_key`, `word_uses`, `good_use`, `to_improve`), `PT409` `sheet_closed` |
+| member_grammarian_bump(p_meeting_number, p_row_key, p_delta) | Grammarian, TMOD or admin | the row's new `word_uses` (one tap, +1 or -1, kept 0 to 99, so two phones never overwrite each other) | as the sheet, `PT400` (`row_key`, `delta`), `PT409` `sheet_closed` |
+| member_grammarian_save(p_meeting_number, p_row_key, p_good_use, p_to_improve) | Grammarian, TMOD or admin | entry id (the notes only; the count is left alone) | as the sheet, `PT400` (`row_key`, `good_use`, `to_improve`), `PT409` `sheet_closed` |
 | member_grammarian_add(p_meeting_number, p_name), member_grammarian_remove(p_entry_id) | Grammarian, TMOD or admin | entry id / nothing | as the timer add and remove |
 | member_my_grammar_notes() | authenticated | jsonb list, newest meeting first: `meeting_number`, `title`, `starts_at`, `word`, `word_uses`, `good_use`, `to_improve` of the caller's own rows that say something | |
 | public_meeting_word(p_number) | anon, authenticated | jsonb `word`, `meaning`, `example` of a published meeting, or null | |
