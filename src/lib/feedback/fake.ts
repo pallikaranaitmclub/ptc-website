@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { FakeMeetingRow, FakeStore } from "@/lib/forms/backend/fake";
 import { indiaDate } from "@/lib/forms/visit-dates";
+import { notInTime } from "@/lib/meeting-day/fake";
 import { slotKind } from "@/lib/roles/site-booking";
 import type { FakeMeetingRoomRow, FakeVoteCandidateRow } from "./fake-tables";
 import {
@@ -274,6 +275,7 @@ export class FakeRoomGate extends FakeRooms implements RoomGateDoors {
       indiaDate: r.indiaDate,
       windowOpen: r.windowOpen,
       windowEndsOn: addDays(r.indiaDate, 7),
+      checkInOpen: r.indiaDate === this.today(),
       votingStatus: r.status,
       membersOnly: this.membersOnly(),
       candidates: r.status === "open" ? candidates.map((c) => ({ candidateId: c.id, category: c.category, name: c.name })) : [],
@@ -585,7 +587,14 @@ export class FakeRoomSession extends FakeRooms implements RoomSessionDoors {
     const m = this.host(number);
     return this.s.vote_candidates
       .filter((c) => c.meeting_id === m.id)
-      .map((c) => ({ category: c.category, candidateId: c.id, name: c.name, personId: c.person_id, votes: this.s.votes.filter((v) => v.candidate_id === c.id).length }))
+      .map((c) => ({
+        category: c.category,
+        candidateId: c.id,
+        name: c.name,
+        personId: c.person_id,
+        votes: this.s.votes.filter((v) => v.candidate_id === c.id).length,
+        notInTime: notInTime(this.s, m.id, c.category, c.name, c.person_id),
+      }))
       .sort((a, b) => categoryOrder(a.category) - categoryOrder(b.category) || b.votes - a.votes || byName(a.name, b.name) || (a.candidateId < b.candidateId ? -1 : 1));
   }
 

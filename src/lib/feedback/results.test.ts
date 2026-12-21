@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { tallies } from "./results";
 import type { VoteResult } from "./types";
 
-const r = (category: VoteResult["category"], name: string, votes: number): VoteResult => ({ category, candidateId: `${category}-${name}`, name, personId: null, votes });
+const r = (category: VoteResult["category"], name: string, votes: number): VoteResult => ({ category, candidateId: `${category}-${name}`, name, personId: null, votes, notInTime: false });
 
 describe("tallies", () => {
   it("groups by category in the fixed order, leader first, and flags a tie at the top", () => {

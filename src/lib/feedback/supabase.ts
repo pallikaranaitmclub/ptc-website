@@ -40,6 +40,7 @@ type RoomJson = {
   india_date: string;
   window_open: boolean;
   window_ends_on: string;
+  check_in_open?: boolean;
   voting_status: VotingStatus;
   members_only: boolean;
   candidates: { candidate_id: string; category: VoteCategory; name: string }[];
@@ -62,6 +63,7 @@ export class SupabaseRoomGate implements RoomGateDoors {
       indiaDate: r.india_date,
       windowOpen: r.window_open,
       windowEndsOn: r.window_ends_on,
+      checkInOpen: r.check_in_open === true,
       votingStatus: r.voting_status,
       membersOnly: r.members_only,
       candidates: (r.candidates ?? []).map((c) => ({ candidateId: c.candidate_id, category: c.category, name: c.name })),
@@ -214,9 +216,9 @@ export class SupabaseRoomSession implements RoomSessionDoors {
   }
 
   async voteResults(number: number): Promise<VoteResult[]> {
-    type Row = { category: VoteCategory; candidate_id: string; name: string; person_id: string | null; votes: number | string };
+    type Row = { category: VoteCategory; candidate_id: string; name: string; person_id: string | null; votes: number | string; not_in_time?: boolean | null };
     const rows = await call<Row[] | null>(this.db, "member_vote_results", { p_meeting_number: number });
-    return (rows ?? []).map((r) => ({ category: r.category, candidateId: r.candidate_id, name: r.name, personId: r.person_id, votes: Number(r.votes) }));
+    return (rows ?? []).map((r) => ({ category: r.category, candidateId: r.candidate_id, name: r.name, personId: r.person_id, votes: Number(r.votes), notInTime: r.not_in_time === true }));
   }
 
   async saveWinner(number: number, category: VoteCategory, candidateId: string | null): Promise<void> {

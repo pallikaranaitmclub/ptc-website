@@ -12,7 +12,7 @@ describe("SupabaseRoomGate", () => {
     const c = client(async () => ({
       data: {
         meeting_number: 106, title: "Meeting #106", starts_at: "2026-12-13T05:00:00+00:00", india_date: "2026-12-13", window_open: true,
-        window_ends_on: "2026-12-20", voting_status: "open", members_only: false,
+        window_ends_on: "2026-12-20", check_in_open: true, voting_status: "open", members_only: false,
         candidates: [{ candidate_id: "c1", category: "best_speaker", name: "Speaker Test" }],
         slip_targets: [{ target_id: "s1", full_name: "Speaker Test" }],
       },
@@ -20,7 +20,7 @@ describe("SupabaseRoomGate", () => {
     }));
     const gate = new SupabaseRoomGate(c);
     expect(await gate.publicMeetingRoom("0123456789abcdef")).toEqual({
-      meetingNumber: 106, title: "Meeting #106", startsAt: "2026-12-13T05:00:00.000Z", indiaDate: "2026-12-13", windowOpen: true, windowEndsOn: "2026-12-20",
+      meetingNumber: 106, title: "Meeting #106", startsAt: "2026-12-13T05:00:00.000Z", indiaDate: "2026-12-13", windowOpen: true, windowEndsOn: "2026-12-20", checkInOpen: true,
       votingStatus: "open", membersOnly: false, candidates: [{ candidateId: "c1", category: "best_speaker", name: "Speaker Test" }], slipTargets: [{ targetId: "s1", fullName: "Speaker Test" }],
     });
     expect(c.rpc).toHaveBeenCalledWith("public_meeting_room", { p_code: "0123456789abcdef" });
@@ -50,11 +50,11 @@ describe("SupabaseRoomSession", () => {
   it("results come back as numbers, and host refusals as reasons", async () => {
     const c = client(async (fn) =>
       fn === "member_vote_results"
-        ? { data: [{ category: "best_speaker", candidate_id: "c1", name: "A Test", person_id: null, votes: "3" }], error: null }
+        ? { data: [{ category: "best_speaker", candidate_id: "c1", name: "A Test", person_id: null, votes: "3", not_in_time: true }], error: null }
         : { data: null, error: { code: "PT403", message: "not_room_host" } },
     );
     const s = new SupabaseRoomSession(c);
-    expect(await s.voteResults(106)).toEqual([{ category: "best_speaker", candidateId: "c1", name: "A Test", personId: null, votes: 3 }]);
+    expect(await s.voteResults(106)).toEqual([{ category: "best_speaker", candidateId: "c1", name: "A Test", personId: null, votes: 3, notInTime: true }]);
     const err = await s.memberMeetingRoom(106).catch((e) => e);
     expect(isRoomError(err) && err.reason).toBe("not_room_host");
     expect(c.rpc).toHaveBeenLastCalledWith("member_meeting_room", { p_meeting_number: 106 });

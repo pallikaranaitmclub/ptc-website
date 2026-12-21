@@ -8,11 +8,13 @@ import { ROOM_MESSAGES } from "@/lib/feedback/messages";
 import { roomGate, roomMember } from "@/lib/feedback/runtime";
 import { isRoomCode, type MyVote, type PublicRoom } from "@/lib/feedback/types";
 import { formLog } from "@/lib/forms/log";
+import { dayDoors } from "@/lib/meeting-day/runtime";
 import { rateAction, slipAction, voteAction } from "./actions";
+import { guestCheckInAction, memberCheckInAction } from "./check-in-actions";
 
-export const metadata: Metadata = { title: "Meeting feedback" };
+export const metadata: Metadata = { title: "Meeting check-in and feedback" };
 
-const TAB_PARAM: Record<string, RoomTab> = { vote: "vote", slips: "slips", rate: "rate" };
+const TAB_PARAM: Record<string, RoomTab> = { checkin: "checkin", vote: "vote", slips: "slips", rate: "rate" };
 
 function NotActive() {
   return (
@@ -35,7 +37,7 @@ export default async function RoomPage({ params, searchParams }: PageProps<"/m/[
   const { code } = await params;
   if (!isRoomCode(code)) return <NotActive />;
   const tabParam = (await searchParams).tab;
-  const initialTab = TAB_PARAM[typeof tabParam === "string" ? tabParam : ""] ?? "vote";
+  const askedTab = TAB_PARAM[typeof tabParam === "string" ? tabParam : ""];
 
   const gate = roomGate();
   if (!gate.ok) {
@@ -69,6 +71,17 @@ export default async function RoomPage({ params, searchParams }: PageProps<"/m/[
     myVotes = [];
   }
 
+  let checkedInAt: string | null = null;
+  if (member && room.checkInOpen) {
+    try {
+      checkedInAt = (await (await dayDoors())?.memberMyCheckIn(code)) ?? null;
+    } catch {
+      checkedInAt = null;
+    }
+  }
+  // Check in comes first; once voting is open the page opens on Vote.
+  const initialTab: RoomTab = askedTab ?? (room.votingStatus === "open" ? "vote" : "checkin");
+
   return (
     <>
       <h1 className="text-h1 font-bold text-loyal-blue md:text-h1-lg">Meeting #{room.meetingNumber}</h1>
@@ -87,6 +100,9 @@ export default async function RoomPage({ params, searchParams }: PageProps<"/m/[
           voteAction={voteAction.bind(null, code)}
           slipAction={slipAction.bind(null, code)}
           rateAction={rateAction.bind(null, code)}
+          checkedInAt={checkedInAt}
+          memberCheckInAction={memberCheckInAction.bind(null, code)}
+          guestCheckInAction={guestCheckInAction.bind(null, code)}
         />
       </div>
     </>

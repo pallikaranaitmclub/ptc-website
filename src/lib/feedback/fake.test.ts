@@ -88,7 +88,7 @@ describe("the room read door", () => {
   it("shows a room before its day with the window shut, and no slip targets", async () => {
     const t = setup(new Date("2026-12-11T05:30:00.000Z"));
     const room = await t.gate.publicMeetingRoom(CODE);
-    expect(room).toMatchObject({ meetingNumber: 106, windowOpen: false, indiaDate: "2026-12-13", windowEndsOn: "2026-12-20", votingStatus: "not_open", membersOnly: false, candidates: [], slipTargets: [] });
+    expect(room).toMatchObject({ meetingNumber: 106, windowOpen: false, indiaDate: "2026-12-13", windowEndsOn: "2026-12-20", checkInOpen: false, votingStatus: "not_open", membersOnly: false, candidates: [], slipTargets: [] });
   });
 
   it("slip targets are the meeting's speakers who are members with a login, from the roles, by slot id (no ballot needed)", async () => {
@@ -171,6 +171,7 @@ describe("guest votes", () => {
     expect(await t.gate.roomMyVotes({ gateSecret: SECRET, code: CODE, ballotToken: TOKEN2 })).toEqual([]);
     const results = await t.tmod.voteResults(106);
     expect(results.filter((r) => r.votes > 0).map((r) => `${r.name}:${r.votes}`)).toEqual(["Guest Speaker Test:1"]);
+    expect(results.every((r) => r.notInTime === false)).toBe(true);
     expect(t.store.state.vote_ballots[0].token_hash).toMatch(/^[0-9a-f]{64}$/);
     expect(JSON.stringify(t.store.state)).not.toContain(TOKEN);
   });
@@ -320,5 +321,20 @@ describe("the host doors", () => {
     t.setClock(new Date("2026-12-21T05:30:00.000Z"));
     expect(await reason(t.tmod.saveWinner(106, "best_speaker", c))).toBe("room_closed");
     expect(await reason(t.admin.saveWinner(106, "best_speaker", c))).toBe("ok");
+  });
+});
+
+describe("not in time on the results (meeting-day tools, pick A)", () => {
+  it("tags a candidate whose timed row of the matching kind is Under or Over; nobody is removed", async () => {
+    const t = setup();
+    expect(await t.tmod.fillCandidates(106)).toBe(7);
+    t.store.state.timer_entries.push({
+      id: "00000000-0000-4000-8000-000000000901", meeting_id: MEETING, person_id: pid(2), source_key: null, name: "Speaker One Test", kind: "speech",
+      green_seconds: 300, yellow_seconds: 360, red_seconds: 420, duration_seconds: 461, added_by_timer: true, created_at: NOW.toISOString(),
+    });
+    const results = await t.tmod.voteResults(106);
+    expect(results.find((r) => r.name === "Speaker One Test")?.notInTime).toBe(true);
+    expect(results.find((r) => r.name === "Guest Speaker Test")?.notInTime).toBe(false);
+    expect(results).toHaveLength(7);
   });
 });

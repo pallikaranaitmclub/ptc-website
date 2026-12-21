@@ -12,15 +12,18 @@ import { ROOM_MESSAGES } from "@/lib/feedback/messages";
 import { startRoomPoll } from "@/lib/feedback/poll";
 import type { RateState, SlipState, VoteState } from "@/lib/feedback/room-pipeline";
 import { CATEGORY_LABELS, FEEDBACK_LIMITS, VOTE_CATEGORIES, type MyVote, type PublicRoom } from "@/lib/feedback/types";
+import type { CheckInState } from "@/lib/meeting-day/check-in";
+import { CheckInPanel } from "./CheckInPanel";
 
 /**
- * The phone page behind the meeting's QR code: three tabs (Vote, Feedback
- * slips, Rate the meeting). A guest's first write in the room passes the
+ * The phone page behind the meeting's QR code: four tabs (Check in, Vote,
+ * Feedback slips, Rate the meeting). Check in comes first; the page opens on
+ * Vote once voting is open. A guest's first write in the room passes the
  * Turnstile check; after that the server knows them by the ballot cookie, so
  * later taps go straight through.
  */
 
-export type RoomTab = "vote" | "slips" | "rate";
+export type RoomTab = "checkin" | "vote" | "slips" | "rate";
 type Action<S> = (state: S, fd: FormData) => Promise<S>;
 
 type Props = {
@@ -34,9 +37,14 @@ type Props = {
   voteAction: Action<VoteState>;
   slipAction: Action<SlipState>;
   rateAction: Action<RateState>;
+  /** A signed-in member's check-in time today, or null. */
+  checkedInAt: string | null;
+  memberCheckInAction: Action<CheckInState>;
+  guestCheckInAction: Action<CheckInState>;
 };
 
 const TABS: { id: RoomTab; label: string }[] = [
+  { id: "checkin", label: "Check in" },
   { id: "vote", label: "Vote" },
   { id: "slips", label: "Feedback slips" },
   { id: "rate", label: "Rate the meeting" },
@@ -82,7 +90,7 @@ export function RoomView(props: Props) {
 
   return (
     <div className="space-y-6">
-      <div role="tablist" aria-label="Meeting feedback" className="grid grid-cols-3 gap-1 rounded-button border border-cool-gray bg-fair-gray p-1">
+      <div role="tablist" aria-label="Meeting feedback" className="grid grid-cols-2 gap-1 rounded-button sm:grid-cols-4 border border-cool-gray bg-fair-gray p-1">
         {TABS.map((t, i) => (
           <button
             key={t.id}
@@ -105,6 +113,16 @@ export function RoomView(props: Props) {
       </div>
       {TABS.map((t) => (
         <section key={t.id} id={`${base}-panel-${t.id}`} role="tabpanel" aria-labelledby={`${base}-tab-${t.id}`} hidden={tab !== t.id} tabIndex={0} className="space-y-4 focus:outline-none">
+          {t.id === "checkin" && (
+            <CheckInPanel
+              room={room}
+              isMember={isMember}
+              checkedInAt={props.checkedInAt}
+              siteKey={props.siteKey}
+              memberAction={props.memberCheckInAction}
+              guestAction={props.guestCheckInAction}
+            />
+          )}
           {t.id === "vote" && <VotePanel {...shared} room={room} myVotes={props.myVotes} action={props.voteAction} />}
           {t.id === "slips" && <SlipPanel {...shared} room={room} action={props.slipAction} />}
           {t.id === "rate" && <RatePanel {...shared} room={room} action={props.rateAction} />}
