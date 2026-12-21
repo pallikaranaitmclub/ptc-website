@@ -5,6 +5,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { LeaderMessages } from "@/components/club/LeaderMessages";
+import { MeetingRecap, recapHasContent } from "@/components/club/MeetingRecap";
 import { PageHero } from "@/components/club/PageHero";
 import { RoleBoard } from "@/components/club/RoleBoard";
 import { SiteRoleBoard, SiteRoleBoardLive } from "@/components/club/SiteRoleBoard";
@@ -16,12 +17,14 @@ import { getCelebration, getMeetings, getSiteSettings } from "@/lib/content";
 import { CONTENT_TAGS, PUBLIC_CACHE_LIFE } from "@/lib/content/cache";
 import { getAwards, getMeetingDetail, getMeetingNumbers, getMeetingPhotos, meetingBadge, neighbours } from "@/lib/content/club";
 import { recapPhotos, type NumberedPhoto, type RecapPhotos } from "@/lib/content/gallery";
+import { getMeetingRecap } from "@/lib/content/recap";
 import { getMeetingRoles, getMeetingSlots } from "@/lib/content/roles";
 import type { Award, Meeting, MeetingDetail, SiteSettings } from "@/lib/content/types";
 import { formatInIndia, parseIsoUtc } from "@/lib/datetime";
 import { jsonLdScript, meetingEventJsonLd } from "@/lib/jsonld";
 import { fullAddress, whatsappShareUrl } from "@/lib/links";
 import { pageMetadata } from "@/lib/page-metadata";
+import type { MeetingRecap as Recap } from "@/lib/recap/types";
 import { roleBoard, rolesShareUrl, syncedText, type RoleBoardView } from "@/lib/roles/board";
 import type { BoardGroup } from "@/lib/roles/roles";
 import { siteBoardGroups, type SlotDoorRow } from "@/lib/roles/site-booking";
@@ -70,6 +73,8 @@ type RecapData = {
   roles: { board: RoleBoardView; synced: string; shareUrl: string } | null;
   /** A meeting booked on the website: its slots by group (the member's buttons are added per request). */
   siteRoles: { groups: BoardGroup<SlotDoorRow>[]; shareUrl: string } | null;
+  /** A past meeting: winners, attendance, word of the day and roles (public_meeting_recap); null when there is nothing to show. */
+  recap: Recap | null;
 };
 
 /** Everything the page shows for one meeting, cached for at most a minute. null when it is not a published meeting. */
@@ -81,7 +86,7 @@ async function loadRecap(number: number): Promise<RecapData | null> {
   if (!meeting) return null;
   const now = serverNow();
   const upcoming = parseIsoUtc(meeting.endsAt).getTime() > now.getTime();
-  const [settings, all, awards, photoList, celebration, roleRows, slotRows] = await Promise.all([
+  const [settings, all, awards, photoList, celebration, roleRows, slotRows, recap] = await Promise.all([
     getSiteSettings(),
     getMeetings(),
     getAwards(),
@@ -91,6 +96,8 @@ async function loadRecap(number: number): Promise<RecapData | null> {
     upcoming ? getMeetingRoles(number) : Promise.resolve([]),
     // Website booking: the slots of a meeting booked on the website (none for a T360 meeting).
     upcoming ? getMeetingSlots(number) : Promise.resolve([]),
+    // The recap is for meetings that are over; the door gives null for any other.
+    upcoming ? Promise.resolve(null) : getMeetingRecap(number),
   ]);
   const { previous, next } = neighbours(all, number);
   const board = roleBoard({ upcoming, rows: roleRows });
@@ -117,6 +124,7 @@ async function loadRecap(number: number): Promise<RecapData | null> {
       slotRows.length > 0
         ? { groups: siteBoardGroups(slotRows), shareUrl: rolesShareUrl({ meeting, pageUrl, roles: slotRows, bookOn: "site" }) }
         : null,
+    recap: recap && recapHasContent(recap) ? recap : null,
   };
 }
 
@@ -140,7 +148,7 @@ export default async function MeetingPage({ params }: PageProps<"/meetings/[numb
   const number = meetingNumber((await params).number);
   const data = number === null ? null : await loadRecap(number);
   if (!data) notFound();
-  const { meeting, settings, awards, photos, photoCount, previous, next, upcoming, isCelebration, eventLd, roles, siteRoles } = data;
+  const { meeting, settings, awards, photos, photoCount, previous, next, upcoming, isCelebration, eventLd, roles, siteRoles, recap } = data;
   const album = `/gallery/${meeting.number}`;
   const moments = photos.moments.slice(0, MOMENTS_ON_RECAP);
   const venueName = meeting.venueOverride ?? settings.venue.name;
@@ -212,6 +220,8 @@ export default async function MeetingPage({ params }: PageProps<"/meetings/[numb
         )}
       </Section>
 
+      {recap && <MeetingRecap recap={recap} tone="fair" />}
+
       {siteRoles ? (
         <Suspense
           fallback={
@@ -232,7 +242,7 @@ export default async function MeetingPage({ params }: PageProps<"/meetings/[numb
       )}
 
       {meeting.agenda.length > 0 && (
-        <Section labelledBy="agenda-title" tone={roles || siteRoles ? "white" : "fair"}>
+        <Section labelledBy="agenda-title" tone={roles || siteRoles || recap ? "white" : "fair"}>
           <h2 id="agenda-title" className={h2Class}>
             Agenda
           </h2>

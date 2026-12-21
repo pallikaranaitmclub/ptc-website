@@ -227,7 +227,7 @@ declare
     'weekly_job_state', 'weekly_job_claim', 'weekly_job_mark', 'weekly_job_record_run', 'weekly_emails_stop',
     'guest_job_state', 'guest_job_claim', 'guest_job_mark', 'guest_job_record_run', 'guest_emails_stop',
     'public_meeting_room', 'room_cast_vote', 'room_my_votes', 'room_submit_slip', 'room_rate_meeting',
-    'room_guest_check_in'];
+    'room_guest_check_in', 'public_meeting_recap'];
   -- anon only: the T360 sync and the weekly email job call these with the
   -- anon key and their own secret.
   anon_only constant text[] := array['t360_apply_snapshot',
@@ -247,7 +247,8 @@ declare
     'member_check_in', 'member_my_check_in', 'member_meeting_attendance', 'member_mark_present', 'member_unmark_present',
     'member_timer_sheet', 'member_timer_save', 'member_timer_add', 'member_timer_remove',
     'member_ah_sheet', 'member_ah_bump', 'member_ah_add', 'member_ah_remove',
-    'member_my_meeting_stats', 'member_my_meeting_tools'];
+    'member_my_meeting_stats', 'member_my_meeting_tools',
+    'member_meeting_recap', 'member_my_history', 'admin_member_history'];
   -- Admin-only readers that run with the caller's rights, so RLS applies as well
   -- as their own is_admin() check (never SECURITY DEFINER).
   invoker_admin constant text[] := array['admin_visitor_stats', 'admin_meeting_rating_summary'];

@@ -5,6 +5,7 @@ import type { MailMessage, MailTransport } from "../mail";
 import { indiaDate } from "../visit-dates";
 import { emptyFeedbackTables, type FeedbackFakeTables } from "../../feedback/fake-tables";
 import { emptyMeetingDayTables, type MeetingDayFakeTables } from "../../meeting-day/fake-tables";
+import { fakePublicMeetingRecap } from "../../recap/fake";
 import {
   DoorError,
   type AwardCategory,
@@ -996,6 +997,11 @@ export class FakeFormsBackend implements DoorsBackend {
         theme: s.theme ?? null,
       }));
     return { number: m.number, title: m.title, theme: m.theme, starts_at: m.starts_at, ends_at: m.ends_at, plan: structuredClone(m.agenda_plan ?? null), slots };
+  }
+
+  /** As public_meeting_recap(p_number) (src/lib/recap/fake.ts). */
+  async publicMeetingRecap(number: number): Promise<unknown> {
+    return fakePublicMeetingRecap(this.store.state, number, this.now());
   }
 
   /** As record_site_visit: gate, every value checked, 120 page views an hour per visitor code, 600 per IP code. */

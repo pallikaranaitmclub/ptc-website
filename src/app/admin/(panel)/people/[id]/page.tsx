@@ -2,11 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PersonForm } from "@/components/admin/PersonForm";
+import { HistoryView } from "@/components/members/HistoryView";
 import { Notice, PageHeading, linkClass } from "@/components/admin/ui";
 import { personPhotoNote } from "@/lib/admin/media-forms";
 import { isUuid } from "@/lib/admin/validate";
 import { MEDIA_LIMITS } from "@/lib/media/files";
 import { splitPath } from "@/lib/media/paths";
+import { daySession } from "@/lib/meeting-day/runtime";
 import { savePerson } from "../../../_actions/people";
 import { adminPageData, one } from "../../../_lib";
 
@@ -24,6 +26,9 @@ export default async function EditPersonPage({ params, searchParams }: PageProps
   const file = splitPath(person.photoPath);
   const photoUrl = file ? await admin.data.signedFileUrl(file.bucket, file.name, MEDIA_LIMITS.previewSeconds).catch(() => null) : null;
   const photoNote = personPhotoNote(person);
+  // Their club record through the admin's own session (admin_member_history); left out if it cannot be read.
+  const day = await daySession();
+  const history = day.state === "signed_in" ? await day.doors.memberHistory(person.id).catch(() => null) : null;
   return (
     <div className="space-y-6">
       <p>
@@ -35,6 +40,7 @@ export default async function EditPersonPage({ params, searchParams }: PageProps
       {saved && <Notice tone="ok">{photoNote ? `Saved. ${photoNote}` : "Saved. The website follows these switches now."}</Notice>}
       {/* A new photo path (after Add, Replace, Remove or a move) starts the form afresh, so a chosen file is never sent twice. */}
       <PersonForm key={`${saved ? "saved" : "edit"} ${person.photoPath ?? ""}`} person={person} action={savePerson} photoUrl={photoUrl} />
+      {history && <HistoryView history={history} title="Club history" id="person-history" empty="No roles, awards or check-ins on the website yet." />}
     </div>
   );
 }

@@ -330,6 +330,8 @@ export interface DoorsBackend extends FormsBackend {
   publicMeetingSlots(number: number): Promise<SlotDoorRow[]>;
   /** The agenda of a published meeting booked on the website; null for any other meeting. */
   publicMeetingAgenda(number: number): Promise<MeetingAgendaDoor | null>;
+  /** The recap of a published meeting that has ended (public_meeting_recap, jsonb as the door gives it); null otherwise. */
+  publicMeetingRecap(number: number): Promise<unknown>;
   /** Records a page view or a conversion. Throws DoorError: PT400 invalid_input, PT429 rate_limited (views only: per visitor code and per IP code). */
   recordSiteVisit(args: SiteVisitArgs): Promise<boolean>;
   /** The weekly emails' stop link (weekly_emails_stop): true when the token is known (the emails are then off), false otherwise. */

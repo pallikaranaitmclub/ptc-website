@@ -22,6 +22,7 @@ export type PublicReader = Pick<
   | "publicMeetingRoles"
   | "publicMeetingSlots"
   | "publicMeetingAgenda"
+  | "publicMeetingRecap"
 >;
 
 /**

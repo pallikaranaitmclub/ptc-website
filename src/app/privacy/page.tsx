@@ -89,6 +89,10 @@ export default async function PrivacyPage() {
             Photos of people, and members&rsquo; details such as a phone number or email, appear on this site only when that person has
             agreed.
           </p>
+          <p>
+            A past meeting&rsquo;s page shows who did which role and who won, with a member&rsquo;s name only when they agreed to be shown on the
+            site. Guests are never named there. Each member&rsquo;s own history of roles, speeches and awards is seen only by them and admins.
+          </p>
         </Part>
 
         <Part id="remove" heading="Asking us to remove your details">

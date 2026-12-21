@@ -283,6 +283,23 @@ Migration `20261222090000_meeting_day.sql`, tests `supabase/tests/26_meeting_day
 | member_my_meeting_stats() | authenticated | jsonb list, newest meeting first: `meeting_number`, `title`, `starts_at`, `timings` (kind, time, limits, result), `fillers` (counts or null) of the caller's own rows | |
 | member_my_meeting_tools() | authenticated | `meeting_number`, `starts_at`, `tool` (`timer` or `ah_counter`) for published meetings from 7 days ago to 7 days ahead where the caller is the Timer or the Ah-Counter | |
 
+## Recaps and history
+
+Migration `20261224090000_recap_history.sql`, tests `supabase/tests/27_recap_history_test.sql`; app code `src/lib/recap/` (the fake copy in `fake.ts` is checked against the SQL by `recap-contract.test.ts`). New functions only: no table, no column, no replaced function. Nothing is typed in for a recap: it is read from the roles (website slots of a `site` meeting, or the booked T360 roles of the only T360 meeting on its India date), `vote_winners`, `meeting_attendance`, `meeting_guest_checkins` and `awards`.
+
+- A meeting has ended at `ends_at`, or `starts_at` + 2 hours without one (`private.meeting_ended`).
+- Public names (`private.recap_public_name`): a person's `full_name` only with `consent_profile`; `Guest` for a guest holding a website slot; otherwise null (the page says "Name not shown"). A winner without a consenting person is null. Never a guest's or a T360 name, never timer or filler data.
+- Roles are in running order (`private.recap_kind_order`: TMOD, speeches, evaluators, General Evaluator, Table Topics, Grammarian, Timer, Ah-Counter, others), then by role name. Open slots are left out.
+- Word of the day: the `word` of the meeting's Grammarian slot (website meetings). The Grammarian slice may add its own store later.
+- History (`private.person_history`): only published meetings whose India date has come. Roles: website slots of `site` meetings; booked T360 roles linked to the person on dates with no published `site` meeting (number: the published meeting of that date, else `t360_number`). Attendance, vote wins and published awards, newest first.
+
+| Function | Who may call | Returns | Errors |
+|---|---|---|---|
+| public_meeting_recap(p_number) | anon, authenticated | jsonb or null (draft, unknown, not ended): `number`, `title`, `theme`, `starts_at`, `ends_at`, `ended`, `roles` (`role_name`, `kind`, `display_name`, `speech_title`), `winners` (`category`, `display_name`), `attendance` (`members`, `guests` counts), `word` | none |
+| member_meeting_recap(p_number) | the meeting's TMOD or an admin, any time | as above, each role also with `name` (full, guest or T360 name), `pathways_path`, `pathways_level`, `project`; each winner with `name` | `42501`, `PT404` `meeting_not_found`, `PT403` `not_room_host` |
+| member_my_history() | authenticated | jsonb `roles` (`meeting_number`, `meeting_date`, `title`, `role_name`, `kind`, `speech_title`, `pathways_path`, `pathways_level`, `project`), `attendance` (`meeting_number`, `meeting_date`, `checked_in_at`), `wins` (`meeting_number`, `meeting_date`, `category`), `awards` (`title`, `category`, `awarded_on`, `meeting_number`); null for a login without a person | `42501` |
+| admin_member_history(p_person_id) | admins | as above for any person | `42501` not an admin, `PT404` `person_not_found` |
+
 ## Doors
 
 | Door | Who may call | Returns |
@@ -323,6 +340,8 @@ Migration `20261222090000_meeting_day.sql`, tests `supabase/tests/26_meeting_day
 | member_cast_vote, member_my_votes, member_submit_slip, member_rate_meeting, member_my_feedback_slips | authenticated (a linked member) | see "Meeting feedback and voting" |
 | member_meeting_room, member_my_rooms, member_fill_candidates, member_add_candidate, member_rename_candidate, member_remove_candidate, member_set_voting, member_vote_results, member_save_winner | authenticated (the meeting's TMOD or an admin) | see "Meeting feedback and voting" |
 | admin_meeting_rating_summary() | admins (caller's rights, refuses others with 42501) | rating average and counts per meeting |
+| public_meeting_recap(p_number) | anon, authenticated | the recap of an ended published meeting, names masked; see "Recaps and history" |
+| member_meeting_recap, member_my_history, admin_member_history | authenticated (TMOD or admin; the caller; admins) | see "Recaps and history" |
 
 `is_admin()` is callable by logged-in users only, like the two admin functions. Everything else (helpers, triggers, retention) lives in schema `private`, which the API cannot reach. The first migration revokes the API roles' default rights and turns RLS on for each table as it is created, so nothing is reachable before the access rules exist.
 

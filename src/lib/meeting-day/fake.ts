@@ -2,6 +2,9 @@ import { randomBytes } from "node:crypto";
 import type { FakeGuestRow, FakeMeetingRow, FakeState, FakeStore } from "@/lib/forms/backend/fake";
 import { indiaDate } from "@/lib/forms/visit-dates";
 import { RoomError } from "@/lib/feedback/types";
+import { fakeMeetingRecap, fakePersonHistory } from "@/lib/recap/fake";
+import { historyFromJson, recapFromJson } from "@/lib/recap/parse";
+import type { MeetingRecap, PersonHistory } from "@/lib/recap/types";
 import type { FakeAhEntryRow, FakeTimerEntryRow } from "./fake-tables";
 import { TIMER_DEFAULTS, timerResult } from "./logic";
 import {
@@ -588,6 +591,26 @@ export class FakeDaySession extends FakeDay implements DaySessionDoors {
         return [{ meetingNumber: m.number, title: m.title, startsAt: new Date(m.starts_at).toISOString(), timings, fillers }];
       })
       .sort((a, b) => byText(b.startsAt, a.startsAt) || b.meetingNumber - a.meetingNumber);
+  }
+
+  // Recaps and history (src/lib/recap/fake.ts) ------------------------------------------------
+
+  async meetingRecap(number: number): Promise<MeetingRecap> {
+    if (!this.userId) throw new RoomError("signed_out");
+    const r = recapFromJson(fakeMeetingRecap(this.s, this.host(number), true, this.now()));
+    if (!r) throw new RoomError("meeting_not_found");
+    return r;
+  }
+
+  async myHistory(): Promise<PersonHistory | null> {
+    const person = this.personId();
+    return person ? historyFromJson(fakePersonHistory(this.s, person, this.now())) : null;
+  }
+
+  async memberHistory(personId: string): Promise<PersonHistory> {
+    if (!this.isAdmin()) throw new RoomError("signed_out");
+    if (!this.s.people.some((p) => p.id === personId)) throw new RoomError("unavailable");
+    return historyFromJson(fakePersonHistory(this.s, personId, this.now()))!;
   }
 
   async myTools(): Promise<MyMeetingTool[]> {
