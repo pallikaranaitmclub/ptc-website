@@ -586,10 +586,12 @@ begin
   end if;
 
   if v_reg.id is not null then
-    -- The guest asked for emails now: only when the registration has an email.
-    if p_email_opt_in is true then
+    -- The guest asked for emails now: only when they typed the email the
+    -- registration already has, so nobody can opt someone else in by mobile.
+    if p_email_opt_in is true and v_email is not null then
       update public.guest_registrations set email_opt_in_at = pg_catalog.now()
-       where id = v_reg.id and email_opt_in_at is null and pg_catalog.btrim(coalesce(email, '')) <> '';
+       where id = v_reg.id and email_opt_in_at is null
+         and pg_catalog.lower(pg_catalog.btrim(coalesce(email, ''))) = pg_catalog.lower(v_email);
     end if;
     insert into public.meeting_guest_checkins (meeting_id, registration_id) values (v_meeting, v_reg.id);
     return v_outcome;

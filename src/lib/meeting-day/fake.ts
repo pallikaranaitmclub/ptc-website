@@ -229,7 +229,9 @@ export class FakeDayGate extends FakeDay implements DayGateDoors {
       }
     }
     if (reg) {
-      if (a.emailOptIn === true && !reg.email_opt_in_at && (reg.email ?? "").trim() !== "") reg.email_opt_in_at = this.now().toISOString();
+      // As the door: only with the email the registration already has.
+      const same = email !== null && (reg.email ?? "").trim().toLowerCase() === email.toLowerCase();
+      if (a.emailOptIn === true && !reg.email_opt_in_at && same) reg.email_opt_in_at = this.now().toISOString();
       this.checkin(meeting.id, reg.id);
       return outcome;
     }

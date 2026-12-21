@@ -49,6 +49,8 @@ export function TimerSheet({ meetingNumber, rows, save, add, remove }: { meeting
   const [now, setNow] = useState(0);
   const [saved, setSaved] = useState<Record<string, Partial<TimerRow>>>({});
   const [notes, setNotes] = useState<Record<string, { ok: boolean; text: string }>>({});
+  // A stopwatch time whose save failed: kept in the row's box to save again.
+  const [unsaved, setUnsaved] = useState<Record<string, number>>({});
 
   useEffect(() => {
     if (!running) return;
@@ -76,6 +78,14 @@ export function TimerSheet({ meetingNumber, rows, save, add, remove }: { meeting
     return r.ok;
   }
 
+  async function storeStopwatch(row: TimerRow, duration: number) {
+    const ok = await store(row, { green: row.greenSeconds, yellow: row.yellowSeconds, red: row.redSeconds, duration });
+    if (!ok) {
+      setUnsaved((u) => ({ ...u, [row.rowKey]: duration }));
+      setNotes((n) => ({ ...n, [row.rowKey]: { ok: false, text: `${n[row.rowKey]?.text ?? ""} ${DAY_MESSAGES.stopwatchUnsaved}`.trim() } }));
+    }
+  }
+
   function start(row: TimerRow) {
     const t = clock();
     setNow(t);
@@ -86,7 +96,7 @@ export function TimerSheet({ meetingNumber, rows, save, add, remove }: { meeting
     if (!running || !active) return;
     const duration = Math.max(0, Math.floor((clock() - running.startedAt) / 1000));
     setRunning(null);
-    await store(active, { green: active.greenSeconds, yellow: active.yellowSeconds, red: active.redSeconds, duration });
+    await storeStopwatch(active, duration);
   }
 
   return (
@@ -111,7 +121,7 @@ export function TimerSheet({ meetingNumber, rows, save, add, remove }: { meeting
       ) : (
         <ol className="space-y-4">
           {view.map((r) => (
-            <TimerRowCard key={r.rowKey} row={r} disabled={running !== null} onStart={() => start(r)} onSave={(c) => store(r, c)} note={notes[r.rowKey]} remove={remove} />
+            <TimerRowCard key={r.rowKey} row={r} disabled={running !== null} onStart={() => start(r)} onSave={(c) => store(r, c)} note={notes[r.rowKey]} unsavedDuration={unsaved[r.rowKey]} remove={remove} />
           ))}
         </ol>
       )}
@@ -137,6 +147,7 @@ function TimerRowCard({
   onStart,
   onSave,
   note,
+  unsavedDuration,
   remove,
 }: {
   row: TimerRow;
@@ -144,6 +155,7 @@ function TimerRowCard({
   onStart: () => void;
   onSave: (c: { green: number; yellow: number; red: number; duration: number | null }) => Promise<boolean>;
   note?: { ok: boolean; text: string };
+  unsavedDuration?: number;
   remove: FormAction;
 }) {
   const id = useId();
@@ -160,6 +172,12 @@ function TimerRowCard({
   if (seenDuration !== row.durationSeconds) {
     setSeenDuration(row.durationSeconds);
     setTime(row.durationSeconds === null ? "" : formatMmSs(row.durationSeconds));
+  }
+  // A stopwatch time that did not save shows in the box, ready to save again.
+  const [seenUnsaved, setSeenUnsaved] = useState(unsavedDuration);
+  if (seenUnsaved !== unsavedDuration) {
+    setSeenUnsaved(unsavedDuration);
+    if (unsavedDuration !== undefined) setTime(formatMmSs(unsavedDuration));
   }
 
   const current = { green: row.greenSeconds, yellow: row.yellowSeconds, red: row.redSeconds };

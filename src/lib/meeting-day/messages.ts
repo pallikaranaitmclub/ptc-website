@@ -21,6 +21,7 @@ export const DAY_MESSAGES = {
   rowName: "Please enter a name of up to 100 characters.",
   chooseKind: "Please choose the type.",
   saved: "Saved.",
+  stopwatchUnsaved: "The time is in the box below. Tap Save time to try again.",
   notSaved: "Not saved. Please check your connection and tap again.",
 } as const;
 

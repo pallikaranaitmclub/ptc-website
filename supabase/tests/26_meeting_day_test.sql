@@ -473,3 +473,25 @@ begin
   perform tests.ok(r ? 'timer_entries' and r ? 'ah_counter_entries' and r ? 'vote_candidates' and r ? 'guest_registrations',
                    'DB27 the retention job reports them and keeps every earlier count', r::text);
 end $$;
+
+-- ---------------------------------------------------------------------
+-- Email opt-in at check-in: only with the email the registration already has
+-- ---------------------------------------------------------------------
+do $$
+begin
+  insert into public.guest_registrations (full_name, phone, email, visit_date, heard_from, consent_at, stage, came_on) values
+    ('Meena Optintest', '+91 98765 00011', 'meena@example.test', tests.md_today(), 'WhatsApp', now(), 'registered', null),
+    ('Kala Optintest', '+91 98765 00012', 'Kala@Example.test', tests.md_today(), 'WhatsApp', now(), 'registered', null),
+    ('Noor Optintest', '+91 98765 00013', 'noor@example.test', tests.md_today(), 'WhatsApp', now(), 'registered', null);
+  perform tests.as_anon();
+  perform tests.md_checkin('Meena', '9876500011', 'someone.else@example.test', true, p_ip => 'ip-md-optin');
+  perform tests.md_checkin('Kala', '9876500012', ' kala@example.TEST ', true, p_ip => 'ip-md-optin');
+  perform tests.md_checkin('Noor', '9876500013', null, true, p_ip => 'ip-md-optin');
+  perform tests.as_owner();
+  perform tests.ok((tests.md_guest('9876500011')).email_opt_in_at is null and (tests.md_guest('9876500011')).email = 'meena@example.test',
+                   'DB27 a different email at check-in neither opts in nor changes the stored email');
+  perform tests.ok((tests.md_guest('9876500012')).email_opt_in_at is not null,
+                   'DB27 the registration''s own email (case and spaces ignored) opts in');
+  perform tests.ok((tests.md_guest('9876500013')).email_opt_in_at is null,
+                   'DB27 no email typed: no opt-in, so nobody is opted in by mobile alone');
+end $$;

@@ -108,6 +108,17 @@ describe("guest check-in", () => {
     expect(await checkIn(t, "Priya Guesttest", "+91 98765 00001")).toBe("already");
     expect(t.store.state.meeting_guest_checkins).toHaveLength(1);
   });
+  it("opts in a matched guest only with the email the registration has", async () => {
+    const other = setup();
+    await checkIn(other, "Priya G", "98765 00001", { email: "someone.else@example.test", emailOptIn: true });
+    expect(other.store.state.guest_registrations.find((x) => x.full_name === "Priya Guesttest")!.email_opt_in_at).toBeFalsy();
+    const none = setup();
+    await checkIn(none, "Priya G", "98765 00001", { emailOptIn: true });
+    expect(none.store.state.guest_registrations.find((x) => x.full_name === "Priya Guesttest")!.email_opt_in_at).toBeFalsy();
+    const own = setup();
+    await checkIn(own, "Priya G", "98765 00001", { email: " PRIYA@example.test ", emailOptIn: true });
+    expect(own.store.state.guest_registrations.find((x) => x.full_name === "Priya Guesttest")!.email_opt_in_at).toBeTruthy();
+  });
   it("an earlier guest who came: Came again", async () => {
     const t = setup();
     expect(await checkIn(t, "Ravi E", "9876500002")).toBe("came_again");
