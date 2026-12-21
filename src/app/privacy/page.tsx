@@ -78,15 +78,8 @@ export default async function PrivacyPage() {
             <li>Guestbook wishes we decide not to publish: 3 months.</li>
             <li>The record of changes made by admins, which never holds your details: 24 months.</li>
             <li>Visit counts: 13 months.</li>
-            <li>Feedback slips and meeting ratings: 12 months. Votes: 3 months after the meeting.</li>
-            <li>
-              Meeting check-in: a member&rsquo;s is kept with the meeting&rsquo;s record; a guest&rsquo;s goes with their registration
-              (12 months).
-            </li>
-            <li>
-              Speech times and filler-word counts from the Timer and Ah-Counter: 24 months after the meeting. Only you, that
-              meeting&rsquo;s Toastmaster, Timer or Ah-Counter, and the website admins can see yours.
-            </li>
+            <li>Feedback and ratings: 12 months. Votes: 3 months.</li>
+            <li>Speech times and filler counts: 24 months, seen only by you, that meeting&rsquo;s role holders and admins.</li>
           </ul>
           <p>After that they are deleted automatically.</p>
         </Part>
