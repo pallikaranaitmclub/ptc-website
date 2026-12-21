@@ -159,3 +159,15 @@ insert into public.feedback_slips (meeting_id, speaker_person_id, went_well, try
   ('12000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', 'Clear structure', 'Slow down', null);
 insert into public.meeting_ratings (meeting_id, stars, enjoyed, come_again, is_member) values
   ('12000000-0000-4000-8000-000000000001', 5, 'Friendly people', 'yes', false);
+
+-- Meeting-day tools (20261222090000_meeting_day.sql): Asha checked in at
+-- meeting 1, the fake guest checked in there too, one timed speech and one
+-- ah-counter row for her.
+insert into public.meeting_attendance (meeting_id, person_id, how) values
+  ('12000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', 'self');
+insert into public.meeting_guest_checkins (meeting_id, registration_id) values
+  ('12000000-0000-4000-8000-000000000001', '1b000000-0000-4000-8000-000000000001');
+insert into public.timer_entries (meeting_id, person_id, name, kind, green_seconds, yellow_seconds, red_seconds, duration_seconds, added_by_timer) values
+  ('12000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', 'Asha Testperson', 'speech', 300, 360, 420, 400, true);
+insert into public.ah_counter_entries (meeting_id, person_id, name, added_by_counter, ah_count) values
+  ('12000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', 'Asha Testperson', true, 2);
