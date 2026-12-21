@@ -9,7 +9,10 @@ import {
   type DaySessionDoors,
   type FillerCounts,
   type FillerWord,
+  type GrammarSheet,
   type MemberCheckIn,
+  type MeetingTool,
+  type MyGrammarNotes,
   type MyMeetingStats,
   type MyMeetingTool,
   type TimerKind,
@@ -190,7 +193,60 @@ export class SupabaseDaySession implements DaySessionDoors {
   }
 
   async myTools(): Promise<MyMeetingTool[]> {
-    const rows = await call<{ meeting_number: number; starts_at: string; tool: "timer" | "ah_counter" }[] | null>(this.db, "member_my_meeting_tools");
+    const rows = await call<{ meeting_number: number; starts_at: string; tool: MeetingTool }[] | null>(this.db, "member_my_meeting_tools");
     return (rows ?? []).map((r) => ({ meetingNumber: r.meeting_number, startsAt: iso(r.starts_at), tool: r.tool }));
+  }
+
+  async grammarSheet(number: number): Promise<GrammarSheet> {
+    type RowJson = { row_key: string; entry_id: string | null; name: string; word_uses: number; good_use: string | null; to_improve: string | null; added: boolean };
+    type WordJson = { word: string; meaning: string | null; example: string | null; from_booking: boolean } | null;
+    const s = await call<SheetJson<RowJson> & { word: WordJson }>(this.db, "member_grammarian_sheet", { p_meeting_number: number });
+    return {
+      ...sheetMeeting(s),
+      word: s.word ? { word: s.word.word, meaning: s.word.meaning ?? null, example: s.word.example ?? null, fromBooking: s.word.from_booking === true } : null,
+      rows: (s.rows ?? []).map((r) => ({
+        rowKey: r.row_key,
+        entryId: r.entry_id,
+        name: r.name,
+        wordUses: Number(r.word_uses) || 0,
+        goodUse: r.good_use ?? null,
+        toImprove: r.to_improve ?? null,
+        added: r.added === true,
+      })),
+    };
+  }
+
+  async grammarWordSave(number: number, w: { word: string; meaning: string | null; example: string | null }): Promise<void> {
+    await call(this.db, "member_grammarian_word_save", { p_meeting_number: number, p_word: w.word, p_meaning: w.meaning, p_example: w.example });
+  }
+
+  async grammarBump(number: number, rowKey: string, delta: 1 | -1): Promise<number> {
+    return Number(await call<number>(this.db, "member_grammarian_bump", { p_meeting_number: number, p_row_key: rowKey, p_delta: delta }));
+  }
+
+  grammarSave(number: number, rowKey: string, n: { goodUse: string | null; toImprove: string | null }): Promise<string> {
+    return call<string>(this.db, "member_grammarian_save", { p_meeting_number: number, p_row_key: rowKey, p_good_use: n.goodUse, p_to_improve: n.toImprove });
+  }
+
+  grammarAdd(number: number, name: string): Promise<string> {
+    return call<string>(this.db, "member_grammarian_add", { p_meeting_number: number, p_name: name });
+  }
+
+  async grammarRemove(entryId: string): Promise<void> {
+    await call(this.db, "member_grammarian_remove", { p_entry_id: entryId });
+  }
+
+  async myGrammarNotes(): Promise<MyGrammarNotes> {
+    type Json = { meeting_number: number; title: string; starts_at: string; word: string | null; word_uses: number; good_use: string | null; to_improve: string | null };
+    const rows = await call<Json[] | null>(this.db, "member_my_grammar_notes");
+    return (rows ?? []).map((m) => ({
+      meetingNumber: m.meeting_number,
+      title: m.title,
+      startsAt: iso(m.starts_at),
+      word: m.word ?? null,
+      wordUses: Number(m.word_uses) || 0,
+      goodUse: m.good_use ?? null,
+      toImprove: m.to_improve ?? null,
+    }));
   }
 }

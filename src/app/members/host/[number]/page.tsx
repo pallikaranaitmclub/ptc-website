@@ -104,6 +104,9 @@ export default async function HostPage({ params }: PageProps<"/members/host/[num
         <Link href={`/members/meeting/${room.meetingNumber}/ah-counter`} className={buttonClasses("secondary", "w-full sm:w-auto")}>
           Ah-Counter&apos;s screen
         </Link>
+        <Link href={`/members/meeting/${room.meetingNumber}/grammarian`} className={buttonClasses("secondary", "w-full sm:w-auto")}>
+          Grammarian&apos;s screen
+        </Link>
       </nav>
 
       <div className="mt-8">

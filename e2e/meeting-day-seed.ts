@@ -8,7 +8,8 @@ import { FAKE_ADMIN, FAKE_BOOKING_MEMBER, FAKE_HELPER, FAKE_MEMBER, FAKE_PROFILE
  * T_BEFORE: 11:00 AM India time on Wednesday 2 Dec 2026). Meeting #130 is
  * that day at 10:00 AM, booked on the website: the TMOD is
  * FAKE_PROFILE_MEMBER's person, the Timer FAKE_MEMBER's, the Ah-Counter
- * FAKE_HELPER's, Prepared Speaker 1 FAKE_BOOKING_MEMBER's. One guest
+ * FAKE_HELPER's (also the Grammarian, word "Immerse" on the booking),
+ * Prepared Speaker 1 FAKE_BOOKING_MEMBER's. One guest
  * registered for that day. Invented names only.
  */
 export const DAY_PORT = 3106;
@@ -36,7 +37,7 @@ const person = (pid: string, full_name: string, auth_user_id: string | null = nu
 });
 
 export function meetingDaySeedState(): Partial<FakeState> {
-  const slot = (n: number, role_name: string, person_id: string | null, guest_name: string | null = null) => ({ id: id(100 + n), meeting_id: SEED_DAY.meetingId, role_name, person_id, guest_name });
+  const slot = (n: number, role_name: string, person_id: string | null, guest_name: string | null = null, word: string | null = null) => ({ id: id(100 + n), meeting_id: SEED_DAY.meetingId, role_name, person_id, guest_name, word });
   return {
     admin_users: [{ user_id: FAKE_ADMIN.id, added_by: null, created_at: "2026-11-01T00:00:00.000Z" }],
     people: [
@@ -57,6 +58,7 @@ export function meetingDaySeedState(): Partial<FakeState> {
       slot(4, "Table Topics Speaker 1", null, SEED_DAY.topicsGuest),
       slot(5, "Timer", SEED_DAY.timer.personId),
       slot(6, "Ah Counter", SEED_DAY.ah.personId),
+      slot(7, "Grammarian", SEED_DAY.ah.personId, null, "Immerse"),
     ],
     guest_registrations: [
       {

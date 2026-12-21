@@ -19,6 +19,7 @@ const ROOM = `/m/${SEED_DAY.code}`;
 const HOST = `/members/host/${SEED_DAY.number}`;
 const TIMER = `/members/meeting/${SEED_DAY.number}/timer`;
 const AH = `/members/meeting/${SEED_DAY.number}/ah-counter`;
+const GRAM = `/members/meeting/${SEED_DAY.number}/grammarian`;
 const store = () => readStore(DAY_PORT);
 const latestCode = (email: string) => /\b(\d{6})\b/.exec(store().outbox.filter((m) => m.to === email).at(-1)?.text ?? "")?.[1] ?? "";
 const meetingRows = <T extends { meeting_id: string }>(rows: T[]) => rows.filter((r) => r.meeting_id === SEED_DAY.meetingId);
@@ -131,16 +132,18 @@ test("the TMOD sees the attendance, marks a member present and finds the Timer's
 
   await expect(page.getByRole("link", { name: "Timer's screen" })).toHaveAttribute("href", TIMER);
   await expect(page.getByRole("link", { name: "Ah-Counter's screen" })).toHaveAttribute("href", AH);
+  await expect(page.getByRole("link", { name: "Grammarian's screen" })).toHaveAttribute("href", GRAM);
 });
 
 test("a member with no role on the meeting is refused on the Timer's and Ah-Counter's screens", async ({ page }) => {
   await memberSignIn(page, FAKE_BOOKING_MEMBER.email);
   await expect(page.getByTestId("my-tools")).toHaveCount(0);
-  for (const path of [TIMER, AH]) {
+  for (const path of [TIMER, AH, GRAM]) {
     await page.goto(path);
     await expect(page.getByText(DAY_MESSAGES.notMeetingRole)).toBeVisible();
     await expect(page.getByRole("button", { name: "Start" })).toHaveCount(0);
     await expect(page.getByTestId("ah-row")).toHaveCount(0);
+    await expect(page.getByTestId("grammar-row")).toHaveCount(0);
   }
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
 });
@@ -223,12 +226,66 @@ test("the Ah-Counter counts filler words; every tap is saved", async ({ page }) 
   expect(meetingRows(store().ah_counter_entries).find((e) => e.person_id === SEED_DAY.speaker.personId)).toMatchObject({ ah_count: 1, um_count: 2 });
 });
 
+const grammarRow = (page: Page, name: string) => page.getByTestId("grammar-row").filter({ hasText: name });
+
+test("the Grammarian saves the word of the day, counts its uses, writes notes and copies the report", async ({ page }) => {
+  await memberSignIn(page, FAKE_HELPER.email);
+  await page.getByTestId("my-tools").getByRole("link", { name: /Grammarian of #130/ }).click();
+  await page.waitForURL((url) => url.pathname === GRAM);
+  for (const name of [SEED_DAY.tmod.name, SEED_DAY.speaker.name, SEED_DAY.evaluator.name, SEED_DAY.timer.name, SEED_DAY.ah.name, SEED_DAY.topicsGuest]) {
+    await expect(grammarRow(page, name)).toHaveCount(1);
+  }
+  expect(await hasSidewaysScroll(page)).toBe(false);
+  expect(await seriousAxe(page)).toEqual([]);
+
+  // The word comes from the booking; add the meaning and an example.
+  const word = page.getByTestId("word-card");
+  await expect(word.getByLabel("Word")).toHaveValue("Immerse");
+  await word.getByLabel("Meaning").fill("To involve deeply");
+  await word.getByLabel("Example sentence").fill("She immersed herself in the book.");
+  await submit(page, word.getByRole("button", { name: "Save word" }));
+  await expectNotice(page, "Word of the day saved.");
+
+  const row = grammarRow(page, SEED_DAY.speaker.name);
+  const plus = row.getByRole("button", { name: new RegExp(`^\\+ Used the word for ${SEED_DAY.speaker.name}`) });
+  await submit(page, plus);
+  await submit(page, plus);
+  await submit(page, plus);
+  await submit(page, row.getByRole("button", { name: `Take one use of the word off for ${SEED_DAY.speaker.name}` }));
+  await expect(row.getByTestId("word-uses")).toHaveText("Used 2 times");
+  await row.getByLabel("Good use of language").fill("Vivid opening line");
+  await row.getByLabel("To improve").fill("Fewer long sentences");
+  await submit(page, row.getByRole("button", { name: `Save notes for ${SEED_DAY.speaker.name}` }));
+  await expect(row.getByRole("status")).toHaveText(DAY_MESSAGES.saved);
+
+  await page.getByRole("textbox", { name: "Name" }).fill("Floor Grammardaytest");
+  await submit(page, page.getByRole("button", { name: "Add speaker" }));
+  await expect(grammarRow(page, "Floor Grammardaytest")).toHaveCount(1);
+
+  await page.reload();
+  await expect(grammarRow(page, SEED_DAY.speaker.name).getByTestId("word-uses")).toHaveText("Used 2 times");
+  await expect(grammarRow(page, SEED_DAY.speaker.name).getByLabel("Good use of language")).toHaveValue("Vivid opening line");
+  const report = page.getByTestId("grammar-report-text");
+  await expect(report).toContainText("Word of the day: Immerse");
+  await expect(report).toContainText("Meaning: To involve deeply");
+  await expect(report).toContainText(`${SEED_DAY.speaker.name}: 2 times`);
+  await expect(report).toContainText(`${SEED_DAY.speaker.name}: Fewer long sentences`);
+  await page.getByRole("button", { name: "Copy for WhatsApp" }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("Grammarian's report, Meeting #130");
+  expect(store().grammarian_words.find((w) => w.meeting_id === SEED_DAY.meetingId)).toMatchObject({ word: "Immerse", meaning: "To involve deeply" });
+  expect(meetingRows(store().grammarian_entries).find((e) => e.person_id === SEED_DAY.speaker.personId)).toMatchObject({ word_uses: 2, good_use: "Vivid opening line" });
+});
+
 test("the speaker sees their stats on My profile, and times play no part in the live results", async ({ page, browser }) => {
   await memberSignIn(page, FAKE_BOOKING_MEMBER.email);
   const stats = page.getByTestId("my-stats");
   await expect(stats).toContainText("Meeting #130");
   await expect(stats).toContainText(/Prepared speech: 7:4\d, Over/);
   await expect(stats).toContainText("Filler words: 3 (Ah 1, Um 2)");
+  const grammar = page.getByTestId("my-grammar");
+  await expect(grammar).toContainText('Word of the day "Immerse": used 2 times');
+  await expect(grammar).toContainText("Good use: Vivid opening line");
+  await expect(grammar).toContainText("To improve: Fewer long sentences");
 
   const host = await (await browser.newContext({ baseURL: DAY_URL, viewport: { width: 375, height: 812 } })).newPage();
   await memberSignIn(host, FAKE_PROFILE_MEMBER.email);
