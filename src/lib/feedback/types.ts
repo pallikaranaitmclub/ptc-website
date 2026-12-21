@@ -39,6 +39,8 @@ export type PublicRoom = {
   /** The India date has come: slips and ratings are taken. */
   windowOpen: boolean;
   windowEndsOn: string;
+  /** Check-in is open: the meeting's India date is today (meeting-day tools). */
+  checkInOpen: boolean;
   votingStatus: VotingStatus;
   membersOnly: boolean;
   /** Only while voting is open. */
@@ -155,6 +157,13 @@ export type RoomErrorReason =
   | "no_candidates"
   | "voting_not_closed"
   | "room_closed"
+  // Meeting-day tools (src/lib/meeting-day):
+  | "check_in_closed"
+  | "not_meeting_role"
+  | "sheet_closed"
+  | "not_added_row"
+  | "entry_not_found"
+  | "admin_only"
   | "unavailable";
 
 export class RoomError extends Error {
@@ -191,6 +200,12 @@ const KNOWN: Record<string, RoomErrorReason> = {
   PT409_no_candidates: "no_candidates",
   PT409_voting_not_closed: "voting_not_closed",
   PT409_room_closed: "room_closed",
+  PT409_check_in_closed: "check_in_closed",
+  PT403_not_meeting_role: "not_meeting_role",
+  PT409_sheet_closed: "sheet_closed",
+  PT409_not_added_row: "not_added_row",
+  PT404_entry_not_found: "entry_not_found",
+  PT403_admin_only: "admin_only",
 };
 
 /**

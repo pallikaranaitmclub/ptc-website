@@ -88,7 +88,7 @@ describe("the room read door", () => {
   it("shows a room before its day with the window shut, and no slip targets", async () => {
     const t = setup(new Date("2026-12-11T05:30:00.000Z"));
     const room = await t.gate.publicMeetingRoom(CODE);
-    expect(room).toMatchObject({ meetingNumber: 106, windowOpen: false, indiaDate: "2026-12-13", windowEndsOn: "2026-12-20", votingStatus: "not_open", membersOnly: false, candidates: [], slipTargets: [] });
+    expect(room).toMatchObject({ meetingNumber: 106, windowOpen: false, indiaDate: "2026-12-13", windowEndsOn: "2026-12-20", checkInOpen: false, votingStatus: "not_open", membersOnly: false, candidates: [], slipTargets: [] });
   });
 
   it("slip targets are the meeting's speakers who are members with a login, from the roles, by slot id (no ballot needed)", async () => {

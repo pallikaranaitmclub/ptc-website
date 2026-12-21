@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { startTransition, useActionState, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { buttonClasses, ChatIcon } from "@/components/ui/Button";
 import {
@@ -17,10 +16,11 @@ import { formatCalendarDate } from "@/lib/datetime";
 import { whatsappUrl } from "@/lib/links";
 import { upcomingSundays } from "@/lib/forms/visit-dates";
 import { inviteParams, inviteVisitDate, type InviteMeeting } from "@/lib/guests/invite";
-import { CheckboxField, FormAlert, Honeypot, RadioGroup, SelectField, SubmitButton, TextField } from "./Fields";
+import { FormAlert, Honeypot, RadioGroup, SelectField, SubmitButton, TextField } from "./Fields";
 import { useEditedFields } from "./useEditedFields";
 import { FormPanel, thanksHeadingProps, type FormFrame } from "./FormPanel";
 import { Turnstile, type TurnstileHandle } from "./Turnstile";
+import { GuestConsentCheckbox, GuestOptInCheckbox } from "./GuestConsent";
 
 export type VisitFormProps = {
   action: (state: GuestFormState, formData: FormData) => Promise<GuestFormState>;
@@ -195,16 +195,8 @@ export function VisitForm({ action, siteKey, frame, initialDates, meetings = [],
           error={errors.visit_date}
         />
         <SelectField id="visit-heard" name="heard_from" label="How did you hear about us?" options={HEARD_FROM_OPTIONS} optional error={errors.heard_from} />
-        <CheckboxField id="visit-consent" name="consent" error={errors.consent}>
-          I agree that the club may contact me about my visit.{" "}
-          <Link href="/privacy" className="font-semibold text-loyal-blue underline underline-offset-4 hover:no-underline">
-            See how we use your details.
-          </Link>
-        </CheckboxField>
-        <CheckboxField id="visit-optin" name="email_opt_in" optional>
-          Email me about future meetings{" "}
-          <span className="text-ink-soft">(optional: a thank-you after your visit and an invitation to come again; every email has a stop link)</span>
-        </CheckboxField>
+        <GuestConsentCheckbox id="visit-consent" error={errors.consent} />
+        <GuestOptInCheckbox id="visit-optin" />
         <input type="hidden" name={INVITE_FIELD} value={invite.by ?? ""} />
         <Honeypot name={HONEYPOT_FIELD} />
         <Turnstile ref={turnstile} siteKey={siteKey} action="visit" formRef={formRef} />

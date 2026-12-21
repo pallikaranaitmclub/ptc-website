@@ -40,6 +40,7 @@ type RoomJson = {
   india_date: string;
   window_open: boolean;
   window_ends_on: string;
+  check_in_open?: boolean;
   voting_status: VotingStatus;
   members_only: boolean;
   candidates: { candidate_id: string; category: VoteCategory; name: string }[];
@@ -62,6 +63,7 @@ export class SupabaseRoomGate implements RoomGateDoors {
       indiaDate: r.india_date,
       windowOpen: r.window_open,
       windowEndsOn: r.window_ends_on,
+      checkInOpen: r.check_in_open === true,
       votingStatus: r.voting_status,
       membersOnly: r.members_only,
       candidates: (r.candidates ?? []).map((c) => ({ candidateId: c.candidate_id, category: c.category, name: c.name })),

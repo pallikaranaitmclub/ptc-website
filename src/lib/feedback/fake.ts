@@ -274,6 +274,7 @@ export class FakeRoomGate extends FakeRooms implements RoomGateDoors {
       indiaDate: r.indiaDate,
       windowOpen: r.windowOpen,
       windowEndsOn: addDays(r.indiaDate, 7),
+      checkInOpen: r.indiaDate === this.today(),
       votingStatus: r.status,
       membersOnly: this.membersOnly(),
       candidates: r.status === "open" ? candidates.map((c) => ({ candidateId: c.id, category: c.category, name: c.name })) : [],

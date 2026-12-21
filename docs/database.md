@@ -39,6 +39,10 @@ Supabase Postgres. Migrations live in `supabase/migrations` (forward only, appli
 | meeting_ratings | stars 1 to 5, `enjoyed`, `improve`, `come_again`, optional `name`, `is_member`; no writer identity | admins read and delete (delete audited); written by doors |
 | private.vote_ballots, private.votes | one ballot per meeting per member (`person_id`) or guest (sha256 of the ballot token); one vote per ballot and category | nobody through the API, admins included; results only as counts |
 | private.meeting_rating_authors | which member (`p:<person>`) or ballot token (`t:<hash>`) wrote which rating, only to keep one each | nobody through the API |
+| meeting_attendance | one row per meeting and member who was there: `checked_in_at`, `how` (`self`: tapped "I'm here"; `host`: marked present by the TMOD or an admin) | admins read only; written by the check-in and attendance doors; every change audited; kept with the meeting |
+| meeting_guest_checkins | one row per meeting and guest registration checked in; no phone, email or IP of its own | admins read only; written by `room_guest_check_in`; audited; goes with its registration (12 months) |
+| timer_entries | the Timer's rows: `name`, `kind`, green, yellow and red limits and the time taken (seconds), optional `person_id`, `source_key` (the role it came from), `added_by_timer` | admins read only; written by the timer doors; audited; deleted 24 months after the meeting |
+| ah_counter_entries | the Ah-Counter's rows: `name`, optional `person_id`, counts for ah, um, er, so, and, like, you know, repeat and other, `source_key`, `added_by_counter` | admins read only; written by the ah-counter doors; audited; deleted 24 months after the meeting |
 | audit_log | who changed which row or storage file and which columns (never the values) | admins read; only triggers write |
 | private.form_rate_limits | form, ip_hash, time | nobody through the API |
 | private.guest_email_tokens | one stop-link token per guest registration (64 hex characters), made by a trigger | nobody through the API; only `guest_job_state` hands tokens to the job |
@@ -249,6 +253,36 @@ Room doors. Write doors check, in order: gate secret (guest doors), inputs (room
 
 "Host errors" are `42501` signed out, `PT404` `meeting_not_found`, `PT403` `not_room_host`. Admins read `meeting_rooms`, `feedback_slips` and `meeting_ratings`, delete slips and ratings, and write `vote_candidates` and `vote_winners` directly.
 
+## Meeting-day tools
+
+Migration `20261222090000_meeting_day.sql`, tests `supabase/tests/26_meeting_day_test.sql`. The room QR code of a meeting (`/m/<code>`) gets a first tab, **Check in**; the host screen gets the attendance list; the Timer and the Ah-Counter get their own screens (`/members/meeting/<number>/timer` and `/ah-counter`, never indexed, not counted in the visitor stats).
+
+- Check-in is open only on the meeting's India date (`check_in_open` in `public_meeting_room`; otherwise `PT409` `check_in_closed`). A signed-in member checks in with one tap (`member_check_in`); again returns the first time with `already` true.
+- Guest check-in (`room_guest_check_in`, server only, gate secret; the app asks Turnstile every time): name and mobile required, email and how they heard optional, consent required (the /visit words), email opt-in optional and off by default. The mobile is matched on its 10 Indian digits in any format (`private.mobile_key`). In order: a registration for that India date at Registered turns Came (`came_on`) and returns `came`; else an earlier registration at Came or Came again turns Came again (`came_again_on`) and returns `came_again`; a Joined guest stays Joined (`came`); else a new registration at Came for that date with the consent time (`new`). The same mobile twice on one meeting returns `already`. On a match the email is never overwritten, and the opt-in is set only when the row already has an email. 30 an hour per IP hash (`guest_check_in`). A new registration gets a stop token like a /visit one.
+- Who holds a role comes from the meeting's website slots (`site`) or the booked T360 roles of the only T360 meeting on its India date (`t360`), through `private.meeting_day_kind` (Ice Breaker, Prepared Speaker and Keynote are `speech` kinds for timing, Educational, Evaluator, General Evaluator, Table Topics, TMOD, Timer, Ah Counter, Grammarian). The booking rules' `private.slot_kind` is unchanged. Table Topics speakers on the ballot (`vote_candidates`, `best_table_topics`) are added when not already a Table Topics role.
+- Timer rows: every timed role (Ice Breaker, prepared speech, Educational, Table Topics, Evaluator, General Evaluator), shown live from the roles; a row is stored on its first save. Default limits (green, yellow, red): Ice Breaker 4:00, 5:00, 6:00; prepared speech (and Keynote) 5:00, 6:00, 7:00; Educational 15:00, 17:30, 20:00; Table Topics 1:00, 1:30, 2:00; Evaluator 2:00, 2:30, 3:00; General Evaluator 4:00, 5:00, 6:00. Limits 1 second to 60 minutes, green <= yellow <= red; time 0 to 120 minutes. Result: Under below green less 30 seconds, Over above red plus 30 seconds, else Within.
+- Ah-Counter rows: everyone with a role plus the Table Topics names; a tap adds or takes off one (never below 0).
+- Who: the attendance list and Mark present for the meeting's TMOD or an admin (the TMOD only on the India date); take off (`member_unmark_present`) for admins only. Timer doors for the meeting's Timer, TMOD or an admin; ah-counter doors for its Ah-Counter, TMOD or an admin. Role holders and the TMOD write from the India date to 7 days after (`PT409` `sheet_closed`); admins any time. Only rows added by hand can be removed (`PT409` `not_added_row`).
+- Times play no part in voting (Suresh, 21 Dec 2026): `member_vote_results` is unchanged.
+
+| Function | Who may call | Returns | Errors |
+|---|---|---|---|
+| public_meeting_room(p_code) | anon, authenticated | as before, plus `check_in_open` | none (null) |
+| member_check_in(p_room_code) | authenticated (a linked member) | jsonb `checked_in_at`, `already` | `42501`, `PT404` `no_linked_person`, `PT404` `room_not_found`, `PT409` `check_in_closed` |
+| member_my_check_in(p_room_code) | authenticated | the caller's check-in time or null | |
+| room_guest_check_in(p_gate_secret, p_ip_hash, p_room_code, p_full_name, p_phone, p_email, p_heard_from, p_consent, p_email_opt_in) | the Next.js server (gate secret) | `came`, `came_again`, `new` or `already` | gate, `PT400` `invalid_input` (`ip_hash`, `full_name`, `phone`, `email`, `heard_from`, `consent`), `PT404` `room_not_found`, `PT409` `check_in_closed`, `PT429` |
+| member_meeting_attendance(p_meeting_number) | TMOD or admin | jsonb `meeting_number`, `india_date`, `check_in_open`, `counts` (`members`, `guests`), `members_in` (`person_id`, `full_name`, `checked_in_at`, `how`), `members_not_in` (members only), `guests` (`first_name`, `checked_in_at`; admins also `full_name`, `stage`, `registration_id`) | host errors |
+| member_mark_present(p_meeting_number, p_person_id) | TMOD (India date) or admin | nothing | host errors, `PT400` `person_id`, `PT409` `check_in_closed` |
+| member_unmark_present(p_meeting_number, p_person_id) | admin | nothing | `42501`, `PT403` `admin_only` |
+| member_timer_sheet(p_meeting_number) | Timer, TMOD or admin | jsonb `meeting_number`, `title`, `starts_at`, `india_date`, `rows` (`row_key`, `entry_id`, `name`, `kind`, `green_seconds`, `yellow_seconds`, `red_seconds`, `duration_seconds`, `result`, `added`) in running order | `42501`, `PT404` `meeting_not_found`, `PT403` `not_meeting_role` |
+| member_timer_save(p_meeting_number, p_row_key, p_green, p_yellow, p_red, p_duration) | Timer, TMOD or admin | entry id | as the sheet, `PT400` (`row_key`, `limits`, `duration`), `PT409` `sheet_closed` |
+| member_timer_add(p_meeting_number, p_name, p_kind), member_timer_remove(p_entry_id) | Timer, TMOD or admin | entry id / nothing | as the sheet, `PT400` (`name` 1 to 100, `kind`), `PT404` `entry_not_found`, `PT409` `not_added_row`, `sheet_closed` |
+| member_ah_sheet(p_meeting_number) | Ah-Counter, TMOD or admin | jsonb as the timer sheet with `rows` (`row_key`, `entry_id`, `name`, `counts`, `added`) | as the timer sheet |
+| member_ah_bump(p_meeting_number, p_row_key, p_word, p_delta) | Ah-Counter, TMOD or admin | the row's counts (each word and `total`) | as the sheet, `PT400` (`row_key`, `word`, `delta` 1 or -1), `PT409` `sheet_closed` |
+| member_ah_add(p_meeting_number, p_name), member_ah_remove(p_entry_id) | Ah-Counter, TMOD or admin | entry id / nothing | as the timer add and remove |
+| member_my_meeting_stats() | authenticated | jsonb list, newest meeting first: `meeting_number`, `title`, `starts_at`, `timings` (kind, time, limits, result), `fillers` (counts or null) of the caller's own rows | |
+| member_my_meeting_tools() | authenticated | `meeting_number`, `starts_at`, `tool` (`timer` or `ah_counter`) for published meetings from 7 days ago to 7 days ahead where the caller is the Timer or the Ah-Counter | |
+
 ## Doors
 
 | Door | Who may call | Returns |
@@ -364,6 +398,7 @@ After that, admins add other admins by email on the Team screen (`admin_add_by_e
 | guest_email_runs | 90 days after `ran_at` |
 | feedback_slips, meeting_ratings (with their authors) | 12 months after created |
 | private.vote_ballots (with their votes), vote_candidates | 3 months after their meeting ends (or starts, with no end); `vote_winners` are kept |
+| timer_entries, ah_counter_entries | 24 months after their meeting; `meeting_attendance` is kept |
 
 The retention migration fails with `pg_cron_unavailable` if pg_cron cannot be enabled, so the job is never skipped quietly. Enable pg_cron (Database, Extensions) and apply it again. Only the local test runner sets `ptc.allow_missing_cron = 'on'` to skip the schedule; never set it on a real project.
 

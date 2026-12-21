@@ -102,13 +102,23 @@ A meeting booked on the website gets an agenda page at `/meetings/<number>/agend
 6. Every change is kept in the change log.
 
 ## Running the vote on meeting day
-Each meeting has its own QR code. It opens a page on people's phones with three tabs: **Vote**, **Feedback slips** and **Rate the meeting**. Guests and members both use it; members who are signed in vote as themselves.
+Each meeting has its own QR code. It opens a page on people's phones with four tabs: **Check in**, **Vote**, **Feedback slips** and **Rate the meeting**. Guests and members both use it; members who are signed in vote as themselves.
 1. Who runs it: the member booked as **Toastmaster of the Day** for that meeting, or any admin. The TMOD finds it in **My profile** ("You are TMOD of #106: run voting"). Admins open the meeting in **Meetings** and tap **Run voting and feedback for this meeting**.
 2. Before the meeting: tap **Fill from roles**. It lists the booked speakers, evaluators, Table Topics speakers and role players under the four awards. Add a name that is missing (a guest who took a role), rename or remove one. Names can change only until you open voting.
 3. Show the QR code on your phone or the screen, or tap **Copy for WhatsApp** and post the link in the meeting group.
 4. Near the end, tap **Open voting**. Voting can open only on the meeting day. People tap one name in each award and can change it until you close. The results show live on your screen; nobody can see who voted for whom.
 5. Tap **Close voting**. Once closed, voting cannot open again. If you forget, it closes by itself 4 hours after the meeting starts (the screen then says "Voting closed by itself 4 hours after the start."); changing the start time afterwards does not open it again. If it says "Tie at the top", decide the winner. Choose the winner of each award and tap **Save winner** (the leading name is chosen for you). The TMOD can save winners up to 7 days after the meeting; after that, ask an admin.
 6. The link works on the meeting day and for 7 days after (for slips and ratings). After that it says "This link is not active."
+
+## Meeting day: check-in, Timer and Ah-Counter
+The meeting's QR code opens on **Check in** first (until voting opens).
+1. **Members** who are signed in tap **I'm here** once. The page then says "Checked in at 10:02 AM". Check-in works only on the meeting day.
+2. **Guests** fill a short form: name and mobile number, email and how they heard about us if they like, the same consent box as the visit form, and "Email me about future meetings" (not ticked unless they tick it). A guest who registered for that day moves to **Came** in **Guests and RSVPs**; a guest who came before moves to **Came again**; anyone else is added at **Came**. A guest who has joined stays **Joined**.
+3. **Attendance**: the TMOD's screen (**Run voting** in **My profile**) shows how many members and guests are in, who is in, who is not yet in, and guests by first name. The TMOD can tap **Mark present** next to a member on the meeting day. In **Meetings**, an admin sees the same list with guests' full names, can mark present on any day, and can tap **Take off** to remove someone marked by mistake. Every change is kept in the change log.
+4. **Timer**: the member booked as Timer finds **You are Timer of #106** in **My profile** (the TMOD and admins have a **Timer's screen** link on the TMOD's screen). Each timed speaker has a row with the usual limits; tap **Change limits** to change them. Tap **Start**: the screen turns green, yellow and red at the limits; tap **Stop** and the time is saved. A time can also be typed as m:ss and saved. Add a row for a Table Topics speaker from the floor; only rows added by hand can be removed. The report at the bottom lists each time as Under, Within or Over (30 seconds' grace each side); tap **Copy for WhatsApp**.
+5. **Ah-Counter**: the same way, **You are Ah-Counter of #106**. Each person with a role has a row; tap the big **+** button for a word each time you hear it, the small minus to take one off. Every tap is saved at once; if a tap does not reach the website the row says so. Tap **Copy for WhatsApp** for the report.
+6. The Timer, the Ah-Counter and the TMOD can make changes from the meeting day to 7 days after; after that, ask an admin.
+7. Each member sees their own times and filler counts in **My profile**, under **Your meeting stats**. Times and counts are deleted 24 months after the meeting; attendance is kept.
 
 ## Feedback
 1. **Feedback slips** are short notes to a speaker of the meeting (Prepared Speaker, Ice Breaker, Educational or Keynote) who is a member with a login, taken from the booked roles (not from the voting names): what worked well and one thing to try next time. The writer may leave their name or stay anonymous. Each speaker reads their slips in **My profile**, under **Feedback on your speeches**.

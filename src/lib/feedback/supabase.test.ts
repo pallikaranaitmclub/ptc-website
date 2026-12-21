@@ -12,7 +12,7 @@ describe("SupabaseRoomGate", () => {
     const c = client(async () => ({
       data: {
         meeting_number: 106, title: "Meeting #106", starts_at: "2026-12-13T05:00:00+00:00", india_date: "2026-12-13", window_open: true,
-        window_ends_on: "2026-12-20", voting_status: "open", members_only: false,
+        window_ends_on: "2026-12-20", check_in_open: true, voting_status: "open", members_only: false,
         candidates: [{ candidate_id: "c1", category: "best_speaker", name: "Speaker Test" }],
         slip_targets: [{ target_id: "s1", full_name: "Speaker Test" }],
       },
@@ -20,7 +20,7 @@ describe("SupabaseRoomGate", () => {
     }));
     const gate = new SupabaseRoomGate(c);
     expect(await gate.publicMeetingRoom("0123456789abcdef")).toEqual({
-      meetingNumber: 106, title: "Meeting #106", startsAt: "2026-12-13T05:00:00.000Z", indiaDate: "2026-12-13", windowOpen: true, windowEndsOn: "2026-12-20",
+      meetingNumber: 106, title: "Meeting #106", startsAt: "2026-12-13T05:00:00.000Z", indiaDate: "2026-12-13", windowOpen: true, windowEndsOn: "2026-12-20", checkInOpen: true,
       votingStatus: "open", membersOnly: false, candidates: [{ candidateId: "c1", category: "best_speaker", name: "Speaker Test" }], slipTargets: [{ targetId: "s1", fullName: "Speaker Test" }],
     });
     expect(c.rpc).toHaveBeenCalledWith("public_meeting_room", { p_code: "0123456789abcdef" });

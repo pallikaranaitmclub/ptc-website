@@ -9,6 +9,10 @@ import { PhotoList } from "@/components/admin/PhotoList";
 import { RoleSlotsPanel } from "@/components/admin/RoleSlots";
 import { T360RolesPanel } from "@/components/admin/T360";
 import { Notice, PageHeading, cardClass, linkClass } from "@/components/admin/ui";
+import { AttendancePanel } from "@/components/meeting-day/AttendancePanel";
+import { daySession } from "@/lib/meeting-day/runtime";
+import type { Attendance } from "@/lib/meeting-day/types";
+import { markPresentAction, unmarkPresentAction } from "@/app/members/meeting/actions";
 import { adminAgendaSlots } from "@/lib/admin/agenda";
 import { matchT360 } from "@/lib/admin/role-board";
 import { adminSlotGroups } from "@/lib/admin/role-slots";
@@ -62,6 +66,12 @@ export default async function EditMeetingPage({ params, searchParams }: PageProp
           return agendaShareText({ meetingNumber: meeting.number, startsAt: meeting.startsAt, theme: meeting.theme, agenda, pageUrl: `${siteUrl()}/meetings/${meeting.number}/agenda`, format });
         })
       : null;
+  // Attendance through the admin's own meeting-day doors (marks and unmarks are in the audit log).
+  let attendance: Attendance | null = null;
+  if (meeting.status === "published") {
+    const day = await daySession();
+    if (day.state === "signed_in") attendance = await day.doors.attendance(meeting.number).catch(() => null);
+  }
   const start = utcToIndia(meeting.startsAt);
   const end = meeting.endsAt ? utcToIndia(meeting.endsAt) : null;
 
@@ -93,6 +103,17 @@ export default async function EditMeetingPage({ params, searchParams }: PageProp
           <span className="block text-small text-ink-soft">The room QR code, the names on the ballot, open and close voting, live results and winners.</span>
         </p>
       )}
+      {meeting.status === "published" &&
+        (attendance ? (
+          <AttendancePanel
+            attendance={attendance}
+            mode="admin"
+            markPresent={markPresentAction.bind(null, meeting.number)}
+            unmarkPresent={unmarkPresentAction.bind(null, meeting.number)}
+          />
+        ) : (
+          <Notice tone="info">The attendance could not be read right now. Please reload the page.</Notice>
+        ))}
       <MeetingForm
         key={`${meeting.id}-${saved ?? ""}-${addedLeader?.id ?? ""}`}
         action={saveMeeting}

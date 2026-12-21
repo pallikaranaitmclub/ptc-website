@@ -104,7 +104,8 @@ begin
              from pg_class c2 join pg_namespace s on s.oid = c2.relnamespace
             where s.nspname = 'public' and c2.relkind in ('r', 'p') and c2.relname not in ('audit_log', 't360_sync_runs', 'site_visits', 'weekly_email_log', 'weekly_email_runs',
                                   'invite_codes', 'guest_email_log', 'guest_email_runs',
-                                  'meeting_rooms', 'feedback_slips', 'meeting_ratings')
+                                  'meeting_rooms', 'feedback_slips', 'meeting_ratings',
+                                  'meeting_attendance', 'meeting_guest_checkins', 'timer_entries', 'ah_counter_entries')
             order by 1 loop
     t := r.relname;
     perform tests.ok(ins ? t, format('DB2 admin test covers public.%s', t));
@@ -198,6 +199,21 @@ select tests.throws($$update public.meeting_ratings set stars = 1$$, '42501', 'D
 select tests.lives($$delete from public.meeting_ratings$$, 'DB2 admin can delete meeting_ratings');
 rollback;
 
+-- Meeting-day tables (attendance, guest check-ins, timer and ah-counter rows):
+-- written only by doors (audited); admins read, never write directly.
+begin;
+select tests.as_user(tests.admin_id());
+select tests.ok(tests.cnt('select * from public.meeting_attendance') > 0 and tests.cnt('select * from public.meeting_guest_checkins') > 0
+            and tests.cnt('select * from public.timer_entries') > 0 and tests.cnt('select * from public.ah_counter_entries') > 0,
+                'DB2 admin can read the meeting-day tables');
+select tests.throws($$insert into public.meeting_attendance (meeting_id, person_id, how) values ('12000000-0000-4000-8000-000000000003', '10000000-0000-4000-8000-000000000002', 'host')$$,
+                    '42501', 'DB2 admin cannot insert into meeting_attendance directly');
+select tests.throws($$delete from public.meeting_attendance$$, '42501', 'DB2 admin cannot delete from meeting_attendance directly');
+select tests.throws($$update public.timer_entries set duration_seconds = 1$$, '42501', 'DB2 admin cannot edit timer_entries directly');
+select tests.throws($$update public.ah_counter_entries set ah_count = 1$$, '42501', 'DB2 admin cannot edit ah_counter_entries directly');
+select tests.throws($$delete from public.meeting_guest_checkins$$, '42501', 'DB2 admin cannot delete meeting_guest_checkins directly');
+rollback;
+
 -- Functions in public: anon may execute only the allowlisted doors.
 do $$
 declare
@@ -210,7 +226,8 @@ declare
     'public_meeting_slots', 'public_meeting_agenda', 'record_site_visit',
     'weekly_job_state', 'weekly_job_claim', 'weekly_job_mark', 'weekly_job_record_run', 'weekly_emails_stop',
     'guest_job_state', 'guest_job_claim', 'guest_job_mark', 'guest_job_record_run', 'guest_emails_stop',
-    'public_meeting_room', 'room_cast_vote', 'room_my_votes', 'room_submit_slip', 'room_rate_meeting'];
+    'public_meeting_room', 'room_cast_vote', 'room_my_votes', 'room_submit_slip', 'room_rate_meeting',
+    'room_guest_check_in'];
   -- anon only: the T360 sync and the weekly email job call these with the
   -- anon key and their own secret.
   anon_only constant text[] := array['t360_apply_snapshot',
@@ -226,7 +243,11 @@ declare
     'member_meeting_room', 'member_my_rooms', 'member_fill_candidates', 'member_add_candidate',
     'member_rename_candidate', 'member_remove_candidate', 'member_set_voting', 'member_vote_results',
     'member_save_winner', 'member_cast_vote', 'member_my_votes', 'member_submit_slip',
-    'member_my_feedback_slips', 'member_rate_meeting', 'admin_meeting_rating_summary'];
+    'member_my_feedback_slips', 'member_rate_meeting', 'admin_meeting_rating_summary',
+    'member_check_in', 'member_my_check_in', 'member_meeting_attendance', 'member_mark_present', 'member_unmark_present',
+    'member_timer_sheet', 'member_timer_save', 'member_timer_add', 'member_timer_remove',
+    'member_ah_sheet', 'member_ah_bump', 'member_ah_add', 'member_ah_remove',
+    'member_my_meeting_stats', 'member_my_meeting_tools'];
   -- Admin-only readers that run with the caller's rights, so RLS applies as well
   -- as their own is_admin() check (never SECURITY DEFINER).
   invoker_admin constant text[] := array['admin_visitor_stats', 'admin_meeting_rating_summary'];

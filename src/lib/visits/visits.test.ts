@@ -151,6 +151,13 @@ describe("classify", () => {
     expect(isTrackedPath("/meetings/106")).toBe(true);
   });
 
+  it("the meeting-day screens are never tracked, like the rooms", () => {
+    expect(isTrackedPath("/members/meeting/106/timer")).toBe(false);
+    expect(isTrackedPath("/members/meeting/106/ah-counter")).toBe(false);
+    expect(isTrackedPath("/members/meeting")).toBe(false);
+    expect(isTrackedPath("/members/meetingx")).toBe(true);
+  });
+
   it("device comes from the screen width", () => {
     expect(deviceFromWidth(375)).toBe("phone");
     expect(deviceFromWidth(767)).toBe("phone");

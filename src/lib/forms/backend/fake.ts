@@ -4,6 +4,7 @@ import { dirname } from "node:path";
 import type { MailMessage, MailTransport } from "../mail";
 import { indiaDate } from "../visit-dates";
 import { emptyFeedbackTables, type FeedbackFakeTables } from "../../feedback/fake-tables";
+import { emptyMeetingDayTables, type MeetingDayFakeTables } from "../../meeting-day/fake-tables";
 import {
   DoorError,
   type AwardCategory,
@@ -386,7 +387,7 @@ export type FakeSiteVisitRow = {
   country: string | null;
 };
 
-export type FakeState = FeedbackFakeTables & {
+export type FakeState = FeedbackFakeTables & MeetingDayFakeTables & {
   guest_registrations: FakeGuestRow[];
   contact_messages: FakeContactRow[];
   form_rate_limits: { form: string; ip_hash: string; created_at: string }[];
@@ -425,6 +426,7 @@ export type FakeState = FeedbackFakeTables & {
 export function emptyFakeState(): FakeState {
   return {
     ...emptyFeedbackTables(),
+    ...emptyMeetingDayTables(),
     guest_registrations: [],
     contact_messages: [],
     form_rate_limits: [],
