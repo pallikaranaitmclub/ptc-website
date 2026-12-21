@@ -85,7 +85,6 @@ function AhRowCard({ row, bump, onCounts, remove }: { row: AhRow; bump: Bump; on
             <button
               type="button"
               onClick={() => tap(w, 1)}
-              aria-label={`Add one ${FILLER_LABELS[w]} for ${row.name}`}
               className="flex min-h-14 flex-1 items-center justify-between gap-2 rounded-button bg-loyal-blue px-3 py-2 text-left font-heading font-semibold text-white active:translate-y-px"
             >
               <span>+ {FILLER_LABELS[w]}</span>
@@ -108,8 +107,9 @@ function AhRowCard({ row, bump, onCounts, remove }: { row: AhRow; bump: Bump; on
       {row.added && row.entryId && (
         <form action={removeRow}>
           <input type="hidden" name="entry_id" value={row.entryId} />
-          <button type="submit" disabled={removing} aria-label={`Remove ${row.name}`} className={buttonClasses("secondary", "min-h-11 px-4 py-2 text-small")}>
+          <button type="submit" disabled={removing} className={buttonClasses("secondary", "min-h-11 px-4 py-2 text-small")}>
             {removing ? "Removing..." : "Remove row"}
+            <span className="sr-only"> for {row.name}</span>
           </button>
           {removeState.status === "error" && <p className="mt-1 text-small font-semibold text-true-maroon">{removeState.message}</p>}
         </form>

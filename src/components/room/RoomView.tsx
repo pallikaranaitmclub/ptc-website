@@ -18,7 +18,7 @@ import { CheckInPanel } from "./CheckInPanel";
 /**
  * The phone page behind the meeting's QR code: four tabs (Check in, Vote,
  * Feedback slips, Rate the meeting). Check in comes first; the page opens on
- * Vote once voting is open. A guest's first write in the room passes the
+ * Vote once voting has opened. A guest's first write in the room passes the
  * Turnstile check; after that the server knows them by the ballot cookie, so
  * later taps go straight through.
  */

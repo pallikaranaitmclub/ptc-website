@@ -4,6 +4,7 @@ import { BEFORE_PORT, DURING_PORT, T_BEFORE, T_DURING, writeSeed } from "./e2e/c
 import { FAILING_TURNSTILE_PORT, FAILING_TURNSTILE_SECRET, TEST_ENV } from "./e2e/forms-helpers";
 import { ADMIN_PORT, writeAdminSeed } from "./e2e/admin-seed";
 import { FEEDBACK_PORT, writeFeedbackSeed } from "./e2e/feedback-seed";
+import { DAY_PORT, writeMeetingDaySeed } from "./e2e/meeting-day-seed";
 
 const PORT = 3100;
 const baseURL = `http://localhost:${PORT}`;
@@ -21,6 +22,8 @@ const seed = writeSeed();
 const adminSeed = writeAdminSeed();
 // A meeting on the fixed clock's day with booked roles, for the voting and feedback tests (invented names).
 const feedbackSeed = writeFeedbackSeed();
+// A meeting on the fixed clock's day with a Timer, an Ah-Counter and a registered guest, for the meeting-day tools (invented names).
+const daySeed = writeMeetingDaySeed();
 
 // Browser tests run against a production build, the same thing visitors get.
 export default defineConfig({
@@ -82,6 +85,14 @@ export default defineConfig({
       timeout: 60_000,
       reuseExistingServer: !process.env.CI,
       env: { ...env, PTC_ADMIN_AUTH: "fake", PTC_TEST_NOW: T_BEFORE, PTC_FAKE_STORE_FILE: store(FEEDBACK_PORT), PTC_FAKE_SEED_FILE: feedbackSeed },
+    },
+    {
+      // Meeting-day tools (e2e/meeting-day.spec.ts): check-in, attendance, Timer and Ah-Counter; the fake sign-in and its own store and build copy.
+      command: `rm -rf .next-e2e-day && cp -r .next .next-e2e-day && PTC_E2E_DIST_DIR=.next-e2e-day pnpm start --port ${DAY_PORT}`,
+      url: `http://localhost:${DAY_PORT}`,
+      timeout: 60_000,
+      reuseExistingServer: !process.env.CI,
+      env: { ...env, PTC_ADMIN_AUTH: "fake", PTC_TEST_NOW: T_BEFORE, PTC_FAKE_STORE_FILE: store(DAY_PORT), PTC_FAKE_SEED_FILE: daySeed },
     },
   ],
 });

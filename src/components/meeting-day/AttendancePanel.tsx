@@ -22,8 +22,9 @@ function PersonButton({ personId, label, name, action }: { personId: string; lab
   return (
     <form action={run} className="shrink-0">
       <input type="hidden" name="person_id" value={personId} />
-      <button type="submit" disabled={pending} aria-label={`${label}: ${name}`} className={small}>
+      <button type="submit" disabled={pending} className={small}>
         {pending ? "Saving..." : label}
+        <span className="sr-only"> for {name}</span>
       </button>
       {state.status === "error" && (
         <p role="alert" className="mt-1 text-small font-semibold text-true-maroon">

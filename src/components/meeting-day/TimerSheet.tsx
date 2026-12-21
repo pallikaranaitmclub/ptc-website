@@ -273,8 +273,9 @@ function TimerRowCard({
       {row.added && row.entryId && (
         <form action={removeRow}>
           <input type="hidden" name="entry_id" value={row.entryId} />
-          <button type="submit" disabled={removing} aria-label={`Remove ${row.name}`} className={small}>
+          <button type="submit" disabled={removing} className={small}>
             {removing ? "Removing..." : "Remove row"}
+            <span className="sr-only"> for {row.name}</span>
           </button>
           {removeState.status === "error" && <p className="mt-1 text-small font-semibold text-true-maroon">{removeState.message}</p>}
         </form>

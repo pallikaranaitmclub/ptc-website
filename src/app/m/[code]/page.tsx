@@ -79,8 +79,8 @@ export default async function RoomPage({ params, searchParams }: PageProps<"/m/[
       checkedInAt = null;
     }
   }
-  // Check in comes first; once voting is open the page opens on Vote.
-  const initialTab: RoomTab = askedTab ?? (room.votingStatus === "open" ? "vote" : "checkin");
+  // Check in comes first; once voting has opened the page opens on Vote.
+  const initialTab: RoomTab = askedTab ?? (room.votingStatus === "not_open" ? "checkin" : "vote");
 
   return (
     <>

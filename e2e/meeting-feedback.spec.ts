@@ -61,6 +61,10 @@ test("an unknown or expired code shows that the link is not active, and the room
 
 test("before voting opens a guest sees Voting opens soon; the room passes axe with no sideways scroll", async ({ page }) => {
   await page.goto(ROOM);
+  // Check in is the first tab and the one shown before voting opens (meeting-day tools).
+  await expect(page.getByRole("tab").first()).toHaveText("Check in");
+  await expect(page.getByRole("tab", { name: "Check in" })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("tab", { name: "Vote" }).click();
   await expect(page.getByRole("heading", { name: ROOM_MESSAGES.votingSoon })).toBeVisible();
   expect(await hasSidewaysScroll(page)).toBe(false);
   expect(await seriousAxe(page)).toEqual([]);
