@@ -224,7 +224,7 @@ describe("ah-counter sheet", () => {
   });
 });
 
-describe("own stats, tools and not in time", () => {
+describe("own stats and tools", () => {
   it("a member sees only their own rows; role holders get their tools", async () => {
     const t = setup();
     const timerRows = (await t.timer.timerSheet(106)).rows;
@@ -238,22 +238,5 @@ describe("own stats, tools and not in time", () => {
     expect(await t.timer.myTools()).toEqual([{ meetingNumber: 106, startsAt: "2026-12-13T04:30:00.000Z", tool: "timer" }]);
     expect(await t.ah.myTools()).toEqual([{ meetingNumber: 106, startsAt: "2026-12-13T04:30:00.000Z", tool: "ah_counter" }]);
     expect(await t.asha.myTools()).toEqual([]);
-  });
-  it("tags Not in time by person or by name, in the matching category only", async () => {
-    const t = setup();
-    const rows = (await t.timer.timerSheet(106)).rows;
-    const save = (name: string, d: number) => {
-      const r = rows.find((x) => x.name === name)!;
-      return t.timer.timerSave(106, r.rowKey, { green: r.greenSeconds, yellow: r.yellowSeconds, red: r.redSeconds }, d);
-    };
-    await save("Asha Testperson", 500);
-    await save("Nila Visitor", 100);
-    await save("Kiran Evalguest", 150);
-    const { notInTime } = await import("./fake");
-    const s = t.store.state;
-    expect(notInTime(s, MEETING, "best_speaker", "Asha Testperson", pid(1))).toBe(true);
-    expect(notInTime(s, MEETING, "best_speaker", "NILA visitor", null)).toBe(true);
-    expect(notInTime(s, MEETING, "best_evaluator", "Kiran Evalguest", null)).toBe(false);
-    expect(notInTime(s, MEETING, "best_table_topics", "Asha Testperson", pid(1))).toBe(false);
   });
 });

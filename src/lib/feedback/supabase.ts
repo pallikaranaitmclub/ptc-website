@@ -216,9 +216,9 @@ export class SupabaseRoomSession implements RoomSessionDoors {
   }
 
   async voteResults(number: number): Promise<VoteResult[]> {
-    type Row = { category: VoteCategory; candidate_id: string; name: string; person_id: string | null; votes: number | string; not_in_time?: boolean | null };
+    type Row = { category: VoteCategory; candidate_id: string; name: string; person_id: string | null; votes: number | string };
     const rows = await call<Row[] | null>(this.db, "member_vote_results", { p_meeting_number: number });
-    return (rows ?? []).map((r) => ({ category: r.category, candidateId: r.candidate_id, name: r.name, personId: r.person_id, votes: Number(r.votes), notInTime: r.not_in_time === true }));
+    return (rows ?? []).map((r) => ({ category: r.category, candidateId: r.candidate_id, name: r.name, personId: r.person_id, votes: Number(r.votes) }));
   }
 
   async saveWinner(number: number, category: VoteCategory, candidateId: string | null): Promise<void> {

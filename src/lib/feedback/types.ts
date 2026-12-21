@@ -76,11 +76,8 @@ export type HostRoom = {
   winners: { category: VoteCategory; candidateName: string; personId: string | null }[];
 };
 
-/**
- * One row of member_vote_results. notInTime: the Timer recorded this
- * candidate Under or Over in the matching kind (a tag only; the TMOD decides).
- */
-export type VoteResult = { category: VoteCategory; candidateId: string; name: string; personId: string | null; votes: number; notInTime: boolean };
+/** One row of member_vote_results. */
+export type VoteResult = { category: VoteCategory; candidateId: string; name: string; personId: string | null; votes: number };
 
 /** One row of member_my_rooms. */
 export type MyRoom = { meetingId: string; meetingNumber: number; title: string; startsAt: string; votingStatus: VotingStatus };

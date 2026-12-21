@@ -135,24 +135,6 @@ function countsOf(e: FakeAhEntryRow | undefined): FillerCounts {
   return { ...c, total: FILLER_WORDS.reduce((sum, w) => sum + c[w], 0) };
 }
 
-const CATEGORY_KINDS: Record<string, string[]> = {
-  best_speaker: ["ice_breaker", "speech", "educational"],
-  best_evaluator: ["evaluator"],
-  best_table_topics: ["table_topics"],
-  best_role_player: ["general_evaluator"],
-};
-
-/** As private.not_in_time: a timed row of the candidate's kind that is Under or Over, by person or by name. */
-export function notInTime(s: FakeState, meetingId: string, category: string, name: string, personId: string | null): boolean {
-  const kinds = CATEGORY_KINDS[category] ?? CATEGORY_KINDS.best_role_player;
-  return s.timer_entries.some((t) => {
-    if (t.meeting_id !== meetingId || !kinds.includes(t.kind)) return false;
-    const r = timerResult(t.duration_seconds, t.green_seconds, t.red_seconds);
-    if (r !== "under" && r !== "over") return false;
-    return (personId !== null && t.person_id === personId) || key(t.name) === key(name);
-  });
-}
-
 class FakeDay {
   constructor(
     protected readonly store: FakeStore,

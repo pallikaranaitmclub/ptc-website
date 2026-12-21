@@ -277,14 +277,7 @@ export function HostPanel({ room, initialResults, actions }: { room: HostRoom; i
               <ul className="space-y-1">
                 {g.rows.map((r) => (
                   <li key={r.candidateId} className="flex justify-between gap-3">
-                    <span className={r.leading ? "font-semibold" : ""}>
-                      {r.name}
-                      {r.notInTime && (
-                        <span className="ml-2 inline-block rounded-button border border-true-maroon px-2 text-small font-semibold text-true-maroon" data-testid="not-in-time">
-                          Not in time
-                        </span>
-                      )}
-                    </span>
+                    <span className={r.leading ? "font-semibold" : ""}>{r.name}</span>
                     <span data-testid="votes">
                       {r.votes} {r.votes === 1 ? "vote" : "votes"}
                     </span>

@@ -2,8 +2,8 @@
 -- QR check-in (public.meeting_attendance for members, public.meeting_guest_checkins
 -- for guests, which also moves the guest's registration to Came or Came again),
 -- the host's attendance list, the Timer's sheet (public.timer_entries), the
--- Ah-Counter's sheet (public.ah_counter_entries), a member's own stats, the
--- "not in time" tag on the vote results, and retention. Invented people only.
+-- Ah-Counter's sheet (public.ah_counter_entries), a member's own stats
+-- and retention. Invented people only.
 
 -- ---------------------------------------------------------------------
 -- Setup. People from fixtures.sql: p1 Asha (member), p2 Bala (member),
@@ -443,28 +443,13 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------
--- Not in time on the vote results (pick A: a tag only)
+-- Times play no part in voting (Suresh, 21 Dec 2026)
 -- ---------------------------------------------------------------------
 do $$
-declare n int;
 begin
-  perform tests.as_user(tests.md_tmod());
-  n := public.member_fill_candidates(800);
-  perform public.member_timer_save(800, tests.md_timer_row(800, 'Asha Testperson') ->> 'row_key', 300, 360, 420, 500);
-  perform tests.ok((select not_in_time from public.member_vote_results(800) where category = 'best_speaker' and name = 'Asha Testperson'),
-                   'DB27 a speaker over time is tagged Not in time (matched by person)');
-  perform tests.ok((select not_in_time from public.member_vote_results(800) where category = 'best_speaker' and name = 'Nila Visitor'),
-                   'DB27 a guest speaker under time is tagged (matched by name, case ignored)');
-  perform tests.ok((select not_in_time from public.member_vote_results(800) where category = 'best_table_topics' and name = 'Uma Topicscand')
-               and not (select not_in_time from public.member_vote_results(800) where category = 'best_evaluator' and name = 'Kiran Evalguest')
-               and not (select not_in_time from public.member_vote_results(800) where category = 'best_table_topics' and lower(name) = 'tara topicsguest'),
-                   'DB27 within time or not timed: no tag');
-  perform tests.ok((select count(*) from public.member_vote_results(800) where category = 'best_speaker') = 2,
-                   'DB27 nobody is removed from the ballot');
-  perform tests.as_owner();
   perform tests.ok(pg_get_function_result('public.member_vote_results(integer)'::regprocedure)
-                   = 'TABLE(category text, candidate_id uuid, name text, person_id uuid, votes bigint, not_in_time boolean)',
-                   'DB27 member_vote_results keeps its columns and adds not_in_time at the end',
+                   = 'TABLE(category text, candidate_id uuid, name text, person_id uuid, votes bigint)',
+                   'DB27 member_vote_results is unchanged by meeting-day tools',
                    pg_get_function_result('public.member_vote_results(integer)'::regprocedure));
 end $$;
 

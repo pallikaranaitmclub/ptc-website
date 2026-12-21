@@ -50,11 +50,11 @@ describe("SupabaseRoomSession", () => {
   it("results come back as numbers, and host refusals as reasons", async () => {
     const c = client(async (fn) =>
       fn === "member_vote_results"
-        ? { data: [{ category: "best_speaker", candidate_id: "c1", name: "A Test", person_id: null, votes: "3", not_in_time: true }], error: null }
+        ? { data: [{ category: "best_speaker", candidate_id: "c1", name: "A Test", person_id: null, votes: "3" }], error: null }
         : { data: null, error: { code: "PT403", message: "not_room_host" } },
     );
     const s = new SupabaseRoomSession(c);
-    expect(await s.voteResults(106)).toEqual([{ category: "best_speaker", candidateId: "c1", name: "A Test", personId: null, votes: 3, notInTime: true }]);
+    expect(await s.voteResults(106)).toEqual([{ category: "best_speaker", candidateId: "c1", name: "A Test", personId: null, votes: 3 }]);
     const err = await s.memberMeetingRoom(106).catch((e) => e);
     expect(isRoomError(err) && err.reason).toBe("not_room_host");
     expect(c.rpc).toHaveBeenLastCalledWith("member_meeting_room", { p_meeting_number: 106 });

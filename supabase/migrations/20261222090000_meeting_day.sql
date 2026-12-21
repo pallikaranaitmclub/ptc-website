@@ -40,10 +40,8 @@
 -- rules' private.slot_kind is unchanged).
 --
 -- Result of a time: Under below green minus 30 seconds, Over above red plus
--- 30 seconds, else Within (club custom, as contests). member_vote_results
--- gains a last column not_in_time (pick A: a tag only, nobody is taken off
--- the ballot), for a candidate whose timed row in the matching kind is Under
--- or Over, matched by person or by name (case and spaces ignored).
+-- 30 seconds, else Within (club custom, as contests). Times play no part
+-- in voting (Suresh, 21 Dec 2026).
 --
 -- Doors (SECURITY DEFINER, empty search_path):
 --   the Next.js server only (form gate secret): room_guest_check_in
@@ -1142,56 +1140,6 @@ $$;
 revoke all on function public.member_my_meeting_tools() from public, anon, authenticated;
 grant execute on function public.member_my_meeting_tools() to authenticated;
 
--- Vote results: as before, plus not_in_time (pick A: a tag only) ---------------------------
-
--- Whether a timed row of the candidate's kind (Best Speaker: speeches; Best
--- Evaluator: evaluators; Best Table Topics: Table Topics; Best Role Player:
--- the General Evaluator) is Under or Over, matched by person or by name.
-create or replace function private.not_in_time(p_meeting_id uuid, p_category text, p_name text, p_person_id uuid)
-returns boolean
-language sql
-stable
-set search_path = ''
-as $$
-  select exists (
-    select 1 from public.timer_entries t
-     where t.meeting_id = p_meeting_id
-       and private.timer_result(t.duration_seconds, t.green_seconds, t.red_seconds) in ('under', 'over')
-       and t.kind = any (case p_category
-                           when 'best_speaker' then array['ice_breaker', 'speech', 'educational']
-                           when 'best_evaluator' then array['evaluator']
-                           when 'best_table_topics' then array['table_topics']
-                           else array['general_evaluator'] end)
-       and ((p_person_id is not null and t.person_id = p_person_id)
-            or pg_catalog.lower(pg_catalog.regexp_replace(pg_catalog.btrim(t.name), '\s+', ' ', 'g'))
-               = pg_catalog.lower(pg_catalog.regexp_replace(pg_catalog.btrim(p_name), '\s+', ' ', 'g'))));
-$$;
-revoke all on function private.not_in_time(uuid, text, text, uuid) from public;
-
-drop function if exists public.member_vote_results(integer);
-create function public.member_vote_results(p_meeting_number integer)
-returns table (category text, candidate_id uuid, name text, person_id uuid, votes bigint, not_in_time boolean)
-language plpgsql
-stable
-security definer
-set search_path = ''
-as $$
-declare
-  v_meeting uuid := private.room_host(p_meeting_number);
-begin
-  return query
-  select c.category, c.id, c.name, c.person_id,
-         (select pg_catalog.count(*) from private.votes v where v.candidate_id = c.id),
-         private.not_in_time(v_meeting, c.category, c.name, c.person_id)
-    from public.vote_candidates c
-   where c.meeting_id = v_meeting
-   order by pg_catalog.array_position(array['best_speaker', 'best_evaluator', 'best_table_topics', 'best_role_player'], c.category),
-            5 desc, pg_catalog.lower(c.name), c.id;
-end;
-$$;
-revoke all on function public.member_vote_results(integer) from public, anon, authenticated;
-grant execute on function public.member_vote_results(integer) to authenticated;
-
 -- Retention: as 20261221090000_feedback_voting.sql, plus timer and
 -- ah-counter rows 24 months after the meeting. Attendance is kept.
 
@@ -1347,8 +1295,7 @@ begin
                            'public.member_timer_add(integer, text, text)', 'public.member_timer_remove(uuid)',
                            'public.member_ah_sheet(integer)', 'public.member_ah_bump(integer, text, text, integer)',
                            'public.member_ah_add(integer, text)', 'public.member_ah_remove(uuid)',
-                           'public.member_my_meeting_stats()', 'public.member_my_meeting_tools()',
-                           'public.member_vote_results(integer)'] loop
+                           'public.member_my_meeting_stats()', 'public.member_my_meeting_tools()'] loop
     if pg_catalog.has_function_privilege('anon', f, 'execute') or not pg_catalog.has_function_privilege('authenticated', f, 'execute') then
       raise exception 'meeting_day_assert: % must be for authenticated only', f;
     end if;

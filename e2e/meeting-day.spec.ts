@@ -223,7 +223,7 @@ test("the Ah-Counter counts filler words; every tap is saved", async ({ page }) 
   expect(meetingRows(store().ah_counter_entries).find((e) => e.person_id === SEED_DAY.speaker.personId)).toMatchObject({ ah_count: 1, um_count: 2 });
 });
 
-test("the speaker sees their stats on My profile, and the TMOD sees Not in time on the live results", async ({ page, browser }) => {
+test("the speaker sees their stats on My profile, and times play no part in the live results", async ({ page, browser }) => {
   await memberSignIn(page, FAKE_BOOKING_MEMBER.email);
   const stats = page.getByTestId("my-stats");
   await expect(stats).toContainText("Meeting #130");
@@ -236,9 +236,9 @@ test("the speaker sees their stats on My profile, and the TMOD sees Not in time 
   await submit(host, host.getByRole("button", { name: "Fill from roles" }));
   await submit(host, host.getByRole("button", { name: "Open voting" }));
   const speakers = host.getByTestId("results-best_speaker");
-  await expect(speakers.getByRole("listitem").filter({ hasText: SEED_DAY.speaker.name }).getByTestId("not-in-time")).toHaveText("Not in time");
-  // Within time: no tag. Nobody is taken off the ballot.
-  await expect(host.getByTestId("results-best_evaluator").getByTestId("not-in-time")).toHaveCount(0);
+  // Over time, still a candidate with no tag: times play no part in voting.
+  await expect(speakers.getByRole("listitem").filter({ hasText: SEED_DAY.speaker.name })).toBeVisible();
+  await expect(host.getByText("Not in time")).toHaveCount(0);
   await host.context().close();
 
   await page.goto(ROOM);
