@@ -120,6 +120,14 @@ The meeting's QR code opens on **Check in** first (until voting opens).
 6. The Timer, the Ah-Counter and the TMOD can make changes from the meeting day to 7 days after; after that, ask an admin.
 7. Each member sees their own times and filler counts in **My profile**, under **Your meeting stats**. Times and counts are deleted 24 months after the meeting; attendance is kept.
 
+## Meeting day: Grammarian
+
+1. The member booked as Grammarian finds **You are Grammarian of #106** in **My profile** (the TMOD and admins have a **Grammarian's screen** link on the TMOD's screen).
+2. **Word of the day**: the word from the Grammarian's booking is filled in. Add the meaning and an example sentence and tap **Save word**.
+3. Each person with a role has a card. Tap **+ Used the word** each time they use the word of the day (the small minus takes one off); each tap is saved at once. Write **Good use of language** and **To improve** notes and tap **Save notes**. Add a speaker from the floor with **Add speaker**; only speakers added by hand can be removed.
+4. The report at the bottom has the word, who used it and the notes. Tap **Copy for WhatsApp**.
+5. The Grammarian and the TMOD can make changes from the meeting day to 7 days after; after that, ask an admin. Each member sees the Grammarian's notes about them in **My profile**. Notes are deleted 24 months after the meeting; the word of the day is kept.
+
 ## Feedback
 1. **Feedback slips** are short notes to a speaker of the meeting (Prepared Speaker, Ice Breaker, Educational or Keynote) who is a member with a login, taken from the booked roles (not from the voting names): what worked well and one thing to try next time. The writer may leave their name or stay anonymous. Each speaker reads their slips in **My profile**, under **Feedback on your speeches**.
 2. **Rate the meeting**: 1 to 5 stars, what people enjoyed, what to improve, and for guests, whether they would come again. Sending it again changes the same rating.

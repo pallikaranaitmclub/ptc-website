@@ -87,8 +87,22 @@ export type MyMeetingStats = {
   fillers: FillerCounts | null;
 }[];
 
-/** member_my_meeting_tools: meetings this week where the member is Timer or Ah-Counter. */
-export type MyMeetingTool = { meetingNumber: number; startsAt: string; tool: "timer" | "ah_counter" };
+/** member_my_meeting_tools: meetings this week where the member is Timer, Ah-Counter or Grammarian. */
+export const MEETING_TOOLS = ["timer", "ah_counter", "grammarian"] as const;
+export type MeetingTool = (typeof MEETING_TOOLS)[number];
+export type MyMeetingTool = { meetingNumber: number; startsAt: string; tool: MeetingTool };
+
+/**
+ * The Grammarian's screen (supabase/migrations/20261223090000_grammarian.sql):
+ * the word of the day and notes per speaker. fromBooking: the word is the one
+ * on the Grammarian's booking, not yet saved on this screen.
+ */
+export type GrammarWord = { word: string; meaning: string | null; example: string | null; fromBooking: boolean };
+export type GrammarRow = { rowKey: string; entryId: string | null; name: string; wordUses: number; goodUse: string | null; toImprove: string | null; added: boolean };
+export type GrammarSheet = SheetMeeting & { word: GrammarWord | null; rows: GrammarRow[] };
+
+/** member_my_grammar_notes: the member's own Grammarian notes, newest meeting first. */
+export type MyGrammarNotes = { meetingNumber: number; title: string; startsAt: string; word: string | null; wordUses: number; goodUse: string | null; toImprove: string | null }[];
 
 export type GuestCheckInInput = {
   fullName: string;
@@ -122,4 +136,12 @@ export interface DaySessionDoors {
   ahRemove(entryId: string): Promise<void>;
   myStats(): Promise<MyMeetingStats>;
   myTools(): Promise<MyMeetingTool[]>;
+  grammarSheet(meetingNumber: number): Promise<GrammarSheet>;
+  /** The word is required; a blank meaning or example clears it. */
+  grammarWordSave(meetingNumber: number, word: { word: string; meaning: string | null; example: string | null }): Promise<void>;
+  /** Returns the entry id. Blank notes clear. */
+  grammarSave(meetingNumber: number, rowKey: string, entry: { wordUses: number; goodUse: string | null; toImprove: string | null }): Promise<string>;
+  grammarAdd(meetingNumber: number, name: string): Promise<string>;
+  grammarRemove(entryId: string): Promise<void>;
+  myGrammarNotes(): Promise<MyGrammarNotes>;
 }

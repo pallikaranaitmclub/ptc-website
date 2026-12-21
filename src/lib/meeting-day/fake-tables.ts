@@ -43,13 +43,31 @@ export type FakeAhEntryRow = {
   created_at: string;
 };
 
+/** As 20261223090000_grammarian.sql. */
+export type FakeGrammarWordRow = { id: string; meeting_id: string; word: string; meaning: string | null; example: string | null };
+
+export type FakeGrammarEntryRow = {
+  id: string;
+  meeting_id: string;
+  person_id: string | null;
+  source_key: string | null;
+  name: string;
+  word_uses: number;
+  good_use: string | null;
+  to_improve: string | null;
+  added_by_grammarian: boolean;
+  created_at: string;
+};
+
 export type MeetingDayFakeTables = {
   meeting_attendance: FakeAttendanceRow[];
   meeting_guest_checkins: FakeGuestCheckinRow[];
   timer_entries: FakeTimerEntryRow[];
   ah_counter_entries: FakeAhEntryRow[];
+  grammarian_words: FakeGrammarWordRow[];
+  grammarian_entries: FakeGrammarEntryRow[];
 };
 
 export function emptyMeetingDayTables(): MeetingDayFakeTables {
-  return { meeting_attendance: [], meeting_guest_checkins: [], timer_entries: [], ah_counter_entries: [] };
+  return { meeting_attendance: [], meeting_guest_checkins: [], timer_entries: [], ah_counter_entries: [], grammarian_words: [], grammarian_entries: [] };
 }

@@ -281,7 +281,25 @@ Migration `20261222090000_meeting_day.sql`, tests `supabase/tests/26_meeting_day
 | member_ah_bump(p_meeting_number, p_row_key, p_word, p_delta) | Ah-Counter, TMOD or admin | the row's counts (each word and `total`) | as the sheet, `PT400` (`row_key`, `word`, `delta` 1 or -1), `PT409` `sheet_closed` |
 | member_ah_add(p_meeting_number, p_name), member_ah_remove(p_entry_id) | Ah-Counter, TMOD or admin | entry id / nothing | as the timer add and remove |
 | member_my_meeting_stats() | authenticated | jsonb list, newest meeting first: `meeting_number`, `title`, `starts_at`, `timings` (kind, time, limits, result), `fillers` (counts or null) of the caller's own rows | |
-| member_my_meeting_tools() | authenticated | `meeting_number`, `starts_at`, `tool` (`timer` or `ah_counter`) for published meetings from 7 days ago to 7 days ahead where the caller is the Timer or the Ah-Counter | |
+| member_my_meeting_tools() | authenticated | `meeting_number`, `starts_at`, `tool` (`timer`, `ah_counter` or, since `20261223090000_grammarian.sql`, `grammarian`) for published meetings from 7 days ago to 7 days ahead where the caller holds that role | |
+
+## Grammarian
+
+Migration `20261223090000_grammarian.sql`, tests `supabase/tests/27_grammarian_test.sql`. The Grammarian's screen (`/members/meeting/<number>/grammarian`, never indexed), linked from **My profile** and the host screen.
+
+- `public.grammarian_words`: one row per meeting: `word` (1 to 50), `meaning` and `example` (each up to 200, optional). Not personal; kept with the meeting. Until the Grammarian saves one, the sheet shows the word on the Grammarian slot's booking (website-booked meetings; `from_booking` true).
+- `public.grammarian_entries`: one row per speaker, the same list as the Ah-Counter (everyone with a role, once each, plus the Table Topics names on the ballot), stored on its first save: `word_uses` (0 to 99), `good_use` and `to_improve` (each up to 300, several lines). Rows added by hand (`added_by_grammarian`) are the only ones that can be removed. Deleted 24 months after the meeting (`private.run_retention`).
+- Both: RLS on, admins read, only the doors write, every change in `audit_log`.
+- Who: the meeting's Grammarian, its TMOD or an admin; role holders and the TMOD write from the India date to 7 days after (`PT409` `sheet_closed`), admins any time.
+
+| Function | Who may call | Returns | Errors |
+|---|---|---|---|
+| member_grammarian_sheet(p_meeting_number) | Grammarian, TMOD or admin | jsonb `meeting_number`, `title`, `starts_at`, `india_date`, `word` (`word`, `meaning`, `example`, `from_booking`, or null), `rows` (`row_key`, `entry_id`, `name`, `word_uses`, `good_use`, `to_improve`, `added`) | `42501`, `PT404` `meeting_not_found`, `PT403` `not_meeting_role` |
+| member_grammarian_word_save(p_meeting_number, p_word, p_meaning, p_example) | Grammarian, TMOD or admin | nothing (blank meaning or example clears it) | as the sheet, `PT400` (`word_of_day`, `meaning`, `example`), `PT409` `sheet_closed` |
+| member_grammarian_save(p_meeting_number, p_row_key, p_word_uses, p_good_use, p_to_improve) | Grammarian, TMOD or admin | entry id | as the sheet, `PT400` (`row_key`, `word_uses`, `good_use`, `to_improve`), `PT409` `sheet_closed` |
+| member_grammarian_add(p_meeting_number, p_name), member_grammarian_remove(p_entry_id) | Grammarian, TMOD or admin | entry id / nothing | as the timer add and remove |
+| member_my_grammar_notes() | authenticated | jsonb list, newest meeting first: `meeting_number`, `title`, `starts_at`, `word`, `word_uses`, `good_use`, `to_improve` of the caller's own rows that say something | |
+| public_meeting_word(p_number) | anon, authenticated | jsonb `word`, `meaning`, `example` of a published meeting, or null | |
 
 ## Doors
 
