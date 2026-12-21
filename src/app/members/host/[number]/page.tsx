@@ -5,6 +5,7 @@ import { Notice, linkClass } from "@/components/admin/ui";
 import { CopyButton } from "@/components/room/CopyButton";
 import { buttonClasses } from "@/components/ui/Button";
 import { AttendancePanel } from "@/components/meeting-day/AttendancePanel";
+import { RecapTextPanel } from "@/components/meeting-day/RecapTextPanel";
 import { HostPanel } from "@/components/room/HostPanel";
 import { formatInIndia } from "@/lib/datetime";
 import { roomUrl, roomWhatsappText } from "@/lib/feedback/links";
@@ -14,6 +15,7 @@ import type { HostRoom, VoteResult } from "@/lib/feedback/types";
 import { qrSvg } from "@/lib/guests/qr";
 import { daySession } from "@/lib/meeting-day/runtime";
 import type { Attendance } from "@/lib/meeting-day/types";
+import type { MeetingRecap } from "@/lib/recap/types";
 import { siteUrl } from "@/lib/site";
 import { readWeeklyConfig } from "@/lib/weekly/config";
 import {
@@ -67,8 +69,10 @@ export default async function HostPage({ params }: PageProps<"/members/host/[num
   // Attendance comes from the meeting-day doors; a failure leaves the rest of the screen working.
   const day = await daySession();
   let attendance: Attendance | null = null;
-  if (day.state === "signed_in") attendance = await day.doors.attendance(number).catch(() => null);
-  const url = roomUrl(readWeeklyConfig(process.env).siteUrl ?? siteUrl(), room.roomCode);
+  let recap: MeetingRecap | null = null;
+  if (day.state === "signed_in") [attendance, recap] = await Promise.all([day.doors.attendance(number).catch(() => null), day.doors.meetingRecap(number).catch(() => null)]);
+  const base = readWeeklyConfig(process.env).siteUrl ?? siteUrl();
+  const url = roomUrl(base, room.roomCode);
   const text = roomWhatsappText(room.meetingNumber, url);
   const svg = await qrSvg(url, `QR code for Meeting #${room.meetingNumber} voting and feedback`);
   const bind = <A extends unknown[], R>(fn: (n: number, ...a: A) => R) => fn.bind(null, room.meetingNumber) as (...a: A) => R;
@@ -132,6 +136,12 @@ export default async function HostPage({ params }: PageProps<"/members/host/[num
           }}
         />
       </div>
+
+      {recap && (
+        <div className="mt-8">
+          <RecapTextPanel recap={recap} pageUrl={`${base}/meetings/${room.meetingNumber}`} />
+        </div>
+      )}
     </>
   );
 }

@@ -161,6 +161,10 @@ export class SupabaseFormsBackend implements DoorsBackend {
     return (await this.call<MeetingAgendaDoor | null>("public_meeting_agenda", { p_number: number })) ?? null;
   }
 
+  async publicMeetingRecap(number: number): Promise<unknown> {
+    return (await this.call<unknown>("public_meeting_recap", { p_number: number })) ?? null;
+  }
+
   recordSiteVisit(args: SiteVisitArgs): Promise<boolean> {
     return this.call<boolean>("record_site_visit", args);
   }

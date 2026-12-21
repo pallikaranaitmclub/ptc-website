@@ -72,6 +72,8 @@ export type TimerRow = {
   added: boolean;
 };
 
+import type { MeetingRecap, PersonHistory } from "@/lib/recap/types";
+
 export type SheetMeeting = { meetingNumber: number; title: string; startsAt: string; indiaDate: string };
 export type TimerSheet = SheetMeeting & { rows: TimerRow[] };
 
@@ -146,4 +148,11 @@ export interface DaySessionDoors {
   grammarAdd(meetingNumber: number, name: string): Promise<string>;
   grammarRemove(entryId: string): Promise<void>;
   myGrammarNotes(): Promise<MyGrammarNotes>;
+  // Recaps and history (src/lib/recap):
+  /** member_meeting_recap: the TMOD's or an admin's recap with full names. */
+  meetingRecap(meetingNumber: number): Promise<MeetingRecap>;
+  /** member_my_history: null when the login is not linked to a person. */
+  myHistory(): Promise<PersonHistory | null>;
+  /** admin_member_history: admins only. */
+  memberHistory(personId: string): Promise<PersonHistory>;
 }

@@ -1,5 +1,7 @@
 import type { RpcClient } from "@/lib/feedback/supabase";
 import { RoomError, toRoomError } from "@/lib/feedback/types";
+import { historyFromJson, recapFromJson } from "@/lib/recap/parse";
+import type { MeetingRecap, PersonHistory } from "@/lib/recap/types";
 import {
   CHECK_IN_OUTCOMES,
   type AhSheet,
@@ -190,6 +192,20 @@ export class SupabaseDaySession implements DaySessionDoors {
       timings: (m.timings ?? []).map((t) => ({ kind: t.kind, durationSeconds: t.duration_seconds, greenSeconds: t.green_seconds, yellowSeconds: t.yellow_seconds, redSeconds: t.red_seconds, result: t.result })),
       fillers: m.fillers,
     }));
+  }
+
+  async meetingRecap(number: number): Promise<MeetingRecap> {
+    const r = recapFromJson(await call<unknown>(this.db, "member_meeting_recap", { p_number: number }));
+    if (!r) throw new RoomError("meeting_not_found");
+    return r;
+  }
+
+  async myHistory(): Promise<PersonHistory | null> {
+    return historyFromJson(await call<unknown>(this.db, "member_my_history"));
+  }
+
+  async memberHistory(personId: string): Promise<PersonHistory> {
+    return historyFromJson(await call<unknown>(this.db, "admin_member_history", { p_person_id: personId })) ?? { roles: [], attendance: [], wins: [], awards: [] };
   }
 
   async myTools(): Promise<MyMeetingTool[]> {

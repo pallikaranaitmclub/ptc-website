@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Notice, cardClass, linkClass } from "@/components/admin/ui";
+import { HistoryView } from "@/components/members/HistoryView";
 import { ProfileForm } from "@/components/members/ProfileForm";
 import { InviteCopyButton } from "@/components/members/InviteCopyButton";
 import { ReminderEmailsForm } from "@/components/members/ReminderEmailsForm";
@@ -273,6 +274,22 @@ async function MyStats({ doors }: { doors: DaySessionDoors }) {
   );
 }
 
+/** "My history": this member's own roles, speeches, awards and meetings attended (member_my_history). Only the member and admins see it. */
+async function MyHistory({ doors }: { doors: DaySessionDoors }) {
+  const history = await doors.myHistory().catch(() => undefined);
+  if (history === undefined) {
+    return (
+      <section aria-labelledby="my-history" className={`${cardClass} mt-8`} data-testid="history">
+        <h2 id="my-history" className="text-h3 font-semibold text-loyal-blue">
+          My history
+        </h2>
+        <p className="mt-3">{MEMBER_MESSAGES.unavailable}</p>
+      </section>
+    );
+  }
+  return <HistoryView history={history} title="My history" id="my-history" empty="Nothing yet. Your roles, speeches, awards and meetings attended show here after each meeting." />;
+}
+
 /** "Grammarian's notes": what the Grammarian noted about this member, newest meeting first (member_my_grammar_notes). Hidden when none. */
 async function MyGrammarNotes({ doors }: { doors: DaySessionDoors }) {
   const notes = await doors.myGrammarNotes().catch(() => []);
@@ -309,6 +326,7 @@ async function MyMeetingDay() {
       <MyTools doors={session.doors} />
       <MyStats doors={session.doors} />
       <MyGrammarNotes doors={session.doors} />
+      <MyHistory doors={session.doors} />
     </>
   );
 }
