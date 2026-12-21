@@ -3,6 +3,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Notice, linkClass } from "@/components/admin/ui";
 import { CopyButton } from "@/components/room/CopyButton";
+import { buttonClasses } from "@/components/ui/Button";
+import { AttendancePanel } from "@/components/meeting-day/AttendancePanel";
 import { HostPanel } from "@/components/room/HostPanel";
 import { formatInIndia } from "@/lib/datetime";
 import { roomUrl, roomWhatsappText } from "@/lib/feedback/links";
@@ -10,6 +12,8 @@ import { hostErrorMessage, ROOM_MESSAGES } from "@/lib/feedback/messages";
 import { roomSession } from "@/lib/feedback/runtime";
 import type { HostRoom, VoteResult } from "@/lib/feedback/types";
 import { qrSvg } from "@/lib/guests/qr";
+import { daySession } from "@/lib/meeting-day/runtime";
+import type { Attendance } from "@/lib/meeting-day/types";
 import { siteUrl } from "@/lib/site";
 import { readWeeklyConfig } from "@/lib/weekly/config";
 import {
@@ -21,6 +25,7 @@ import {
   saveWinnerAction,
   setVotingAction,
 } from "../actions";
+import { markPresentAction } from "../../meeting/actions";
 
 export const metadata: Metadata = { title: "Run voting" };
 
@@ -59,6 +64,10 @@ export default async function HostPage({ params }: PageProps<"/members/host/[num
   } catch (e) {
     return <Refused message={hostErrorMessage(e)} />;
   }
+  // Attendance comes from the meeting-day doors; a failure leaves the rest of the screen working.
+  const day = await daySession();
+  let attendance: Attendance | null = null;
+  if (day.state === "signed_in") attendance = await day.doors.attendance(number).catch(() => null);
   const url = roomUrl(readWeeklyConfig(process.env).siteUrl ?? siteUrl(), room.roomCode);
   const text = roomWhatsappText(room.meetingNumber, url);
   const svg = await qrSvg(url, `QR code for Meeting #${room.meetingNumber} voting and feedback`);
@@ -87,6 +96,23 @@ export default async function HostPage({ params }: PageProps<"/members/host/[num
         </p>
         <CopyButton text={text} label="Copy for WhatsApp" />
       </section>
+
+      <nav aria-label="Meeting-day screens" className="mt-8 flex flex-col gap-3 sm:flex-row">
+        <Link href={`/members/meeting/${room.meetingNumber}/timer`} className={buttonClasses("secondary", "w-full sm:w-auto")}>
+          Timer&apos;s screen
+        </Link>
+        <Link href={`/members/meeting/${room.meetingNumber}/ah-counter`} className={buttonClasses("secondary", "w-full sm:w-auto")}>
+          Ah-Counter&apos;s screen
+        </Link>
+      </nav>
+
+      <div className="mt-8">
+        {attendance ? (
+          <AttendancePanel attendance={attendance} mode="host" markPresent={bind(markPresentAction)} />
+        ) : (
+          <Notice tone="info">The attendance could not be read right now. Please reload the page.</Notice>
+        )}
+      </div>
 
       <div className="mt-8">
         <HostPanel

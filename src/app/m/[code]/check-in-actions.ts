@@ -13,7 +13,7 @@ import { checkInDeps } from "@/lib/meeting-day/runtime";
 
 const notActive: CheckInState = { status: "error", message: ROOM_MESSAGES.notActive, fieldErrors: {} };
 
-export async function memberCheckInAction(code: string, _prev: CheckInState, _fd: FormData): Promise<CheckInState> {
+export async function memberCheckInAction(code: string): Promise<CheckInState> {
   if (!isRoomCode(code)) return notActive;
   return memberCheckIn(code, await checkInDeps());
 }

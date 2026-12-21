@@ -439,7 +439,7 @@ export class FakeDaySession extends FakeDay implements DaySessionDoors {
           byText(a.name.toLowerCase(), b.name.toLowerCase()) ||
           byText(a.rowKey, b.rowKey),
       )
-      .map(({ ord: _o, createdAt: _c, ...row }) => row);
+      .map(withoutSortKeys);
   }
 
   private sheetMeeting(m: FakeMeetingRow) {
@@ -527,7 +527,7 @@ export class FakeDaySession extends FakeDay implements DaySessionDoors {
     ];
     return rows
       .sort((a, b) => a.ord - b.ord || byText(a.name.toLowerCase(), b.name.toLowerCase()) || byText(a.createdAt ?? "", b.createdAt ?? "") || byText(a.rowKey, b.rowKey))
-      .map(({ ord: _o, createdAt: _c, ...row }) => row);
+      .map(withoutSortKeys);
   }
 
   async ahSheet(number: number): Promise<AhSheet> {
@@ -621,4 +621,12 @@ export class FakeDaySession extends FakeDay implements DaySessionDoors {
     }
     return out;
   }
+}
+
+/** A sheet row without the keys used only for sorting. */
+function withoutSortKeys<R extends { ord: number; createdAt: string | null }>(r: R): Omit<R, "ord" | "createdAt"> {
+  const row: Partial<R> = { ...r };
+  delete row.ord;
+  delete row.createdAt;
+  return row as Omit<R, "ord" | "createdAt">;
 }

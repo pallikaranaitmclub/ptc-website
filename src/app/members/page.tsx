@@ -18,6 +18,9 @@ import { MEMBER_MESSAGES } from "@/lib/members/messages";
 import type { MemberData } from "@/lib/members/types";
 import { roomSession } from "@/lib/feedback/runtime";
 import type { MyFeedbackSlip, RoomSessionDoors } from "@/lib/feedback/types";
+import { daySession } from "@/lib/meeting-day/runtime";
+import { fillerBreakdown, formatMmSs } from "@/lib/meeting-day/logic";
+import { RESULT_LABELS, TIMER_KIND_LABELS, type DaySessionDoors } from "@/lib/meeting-day/types";
 import { saveProfileAction, saveReminderEmailsAction, signOutMemberAction } from "./actions";
 
 export const metadata: Metadata = { title: "My profile" };
@@ -201,6 +204,81 @@ async function MyMeetingFeedback() {
   );
 }
 
+/** "You are Timer of #106": links to the Timer's and Ah-Counter's screens for this week's meetings (member_my_meeting_tools). Hidden when none. */
+async function MyTools({ doors }: { doors: DaySessionDoors }) {
+  const tools = await doors.myTools().catch(() => []);
+  if (tools.length === 0) return null;
+  return (
+    <section aria-labelledby="my-tools" className={`${cardClass} mt-8 space-y-3`} data-testid="my-tools">
+      <h2 id="my-tools" className="text-h3 font-semibold text-loyal-blue">
+        Your meeting-day screens
+      </h2>
+      <ul className="space-y-2">
+        {tools.map((t) => (
+          <li key={`${t.meetingNumber}-${t.tool}`}>
+            <Link href={`/members/meeting/${t.meetingNumber}/${t.tool === "timer" ? "timer" : "ah-counter"}`} className={`${linkClass} inline-flex min-h-11 items-center`}>
+              You are {t.tool === "timer" ? "Timer" : "Ah-Counter"} of #{t.meetingNumber} ({formatInIndia(t.startsAt, "shortDate")}): open the {t.tool === "timer" ? "Timer's" : "Ah-Counter's"} screen
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** "Your meeting stats": this member's own times and filler counts, newest meeting first (member_my_meeting_stats). */
+async function MyStats({ doors }: { doors: DaySessionDoors }) {
+  const stats = await doors.myStats().catch(() => null);
+  return (
+    <section aria-labelledby="my-stats" className={`${cardClass} mt-8 space-y-4`} data-testid="my-stats">
+      <h2 id="my-stats" className="text-h3 font-semibold text-loyal-blue">
+        Your meeting stats
+      </h2>
+      {stats === null ? (
+        <p>{MEMBER_MESSAGES.unavailable}</p>
+      ) : stats.length === 0 ? (
+        <p className="text-ink-soft">No times or filler counts yet. After the Timer or the Ah-Counter records you at a meeting, they show here.</p>
+      ) : (
+        <ul className="space-y-3">
+          {stats.map((m) => (
+            <li key={m.meetingNumber} className="space-y-1 border-t border-cool-gray pt-3">
+              <h3 className="font-heading font-semibold text-ink">
+                Meeting #{m.meetingNumber}, {formatInIndia(m.startsAt, "shortDate")}
+              </h3>
+              {m.timings.map((t, i) => (
+                <p key={i}>
+                  {TIMER_KIND_LABELS[t.kind]}: {formatMmSs(t.durationSeconds)}, {RESULT_LABELS[t.result]}{" "}
+                  <span className="text-small text-ink-soft">
+                    (green {formatMmSs(t.greenSeconds)}, red {formatMmSs(t.redSeconds)})
+                  </span>
+                </p>
+              ))}
+              {m.fillers && (
+                <p>
+                  Filler words: {m.fillers.total}
+                  {m.fillers.total > 0 ? ` (${fillerBreakdown(m.fillers)})` : ""}
+                </p>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** The meeting-day screens and stats need the login's own doors; hidden if the session cannot be read. */
+async function MyMeetingDay() {
+  const session = await daySession();
+  if (session.state !== "signed_in") return null;
+  return (
+    <>
+      <MyTools doors={session.doors} />
+      <MyStats doors={session.doors} />
+    </>
+  );
+}
+
 /** My profile: the signed-in member's own row only (the proxy also sends signed-out visitors to the login page). */
 export default async function MyProfilePage() {
   const ctx = await getMemberContext();
@@ -213,6 +291,7 @@ export default async function MyProfilePage() {
           <p className="mt-4 text-ink-soft">Choose what the club website shows about you. Saved changes are on the website at once.</p>
           <MyUpcomingRoles data={ctx.data} />
           <MyMeetingFeedback />
+          <MyMeetingDay />
           <InviteAGuest data={ctx.data} />
           <div className="mt-8">
             <ProfileForm profile={ctx.profile} action={saveProfileAction} />

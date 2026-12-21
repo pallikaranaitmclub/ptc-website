@@ -34,13 +34,13 @@ beforeEach(() => {
 
 describe("check-in actions", () => {
   it("a malformed code is not active and never reads the request", async () => {
-    expect(await memberCheckInAction("NOPE", IDLE, form({}))).toMatchObject({ status: "error", message: ROOM_MESSAGES.notActive });
+    expect(await memberCheckInAction("NOPE")).toMatchObject({ status: "error", message: ROOM_MESSAGES.notActive });
     expect(await guestCheckInAction("x", IDLE, form({}))).toMatchObject({ status: "error", message: ROOM_MESSAGES.notActive });
     expect(runtime.checkInDeps).not.toHaveBeenCalled();
   });
 
   it("a member checks in with one tap", async () => {
-    expect(await memberCheckInAction(CODE, IDLE, form({}))).toMatchObject({ status: "ok", checkedInAt: "2026-12-13T04:32:00.000Z" });
+    expect(await memberCheckInAction(CODE)).toMatchObject({ status: "ok", checkedInAt: "2026-12-13T04:32:00.000Z" });
     expect(memberCheckIn).toHaveBeenCalledWith(CODE);
   });
 

@@ -26,8 +26,8 @@ export function isPrefetch(headers: HeaderReader): boolean {
   return /prefetch|prerender|preview/.test(purpose) || headers.get("next-router-prefetch") !== null;
 }
 
-/** Sections never counted: the admin pages, the email pages (a stop link's path holds the member's token) and the meeting rooms (/m/<code>). */
-const UNTRACKED_SECTIONS = ["/admin", "/emails", "/m"] as const;
+/** Sections never counted: the admin pages, the email pages (a stop link's path holds the member's token), the meeting rooms (/m/<code>) and the meeting-day screens. */
+const UNTRACKED_SECTIONS = ["/admin", "/emails", "/m", "/members/meeting"] as const;
 
 /** A public page path: from a single /, and never an admin or email page. */
 export function isTrackedPath(path: string): boolean {
