@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { Notice, cardClass, linkClass } from "@/components/admin/ui";
 import { HistoryView } from "@/components/members/HistoryView";
 import { ProfileForm } from "@/components/members/ProfileForm";
+import { SpecialDaysForm } from "@/components/members/SpecialDaysForm";
 import { InviteCopyButton } from "@/components/members/InviteCopyButton";
 import { ReminderEmailsForm } from "@/components/members/ReminderEmailsForm";
 import { buttonClasses } from "@/components/ui/Button";
@@ -22,7 +23,7 @@ import type { MyFeedbackSlip, RoomSessionDoors } from "@/lib/feedback/types";
 import { daySession } from "@/lib/meeting-day/runtime";
 import { fillerBreakdown, formatMmSs } from "@/lib/meeting-day/logic";
 import { RESULT_LABELS, TIMER_KIND_LABELS, type DaySessionDoors, type MeetingTool } from "@/lib/meeting-day/types";
-import { saveProfileAction, saveReminderEmailsAction, signOutMemberAction } from "./actions";
+import { saveProfileAction, saveReminderEmailsAction, saveSpecialDaysAction, signOutMemberAction } from "./actions";
 
 export const metadata: Metadata = { title: "My profile" };
 
@@ -117,6 +118,17 @@ async function MyReminderEmails({ data, hasEmail }: { data: MemberData; hasEmail
   return (
     <div className="mt-8">
       <ReminderEmailsForm on={on} hasEmail={hasEmail} action={saveReminderEmailsAction} />
+    </div>
+  );
+}
+
+/** The member's own birthday and anniversary (member_special_days); hidden if they cannot be read. */
+async function MySpecialDays({ data }: { data: MemberData }) {
+  const days = await data.mySpecialDays().catch(() => null);
+  if (!days) return null;
+  return (
+    <div className="mt-8">
+      <SpecialDaysForm days={days} action={saveSpecialDaysAction} />
     </div>
   );
 }
@@ -348,6 +360,7 @@ export default async function MyProfilePage() {
           <div className="mt-8">
             <ProfileForm profile={ctx.profile} action={saveProfileAction} />
           </div>
+          <MySpecialDays data={ctx.data} />
           <MyReminderEmails data={ctx.data} hasEmail={Boolean(ctx.profile.email)} />
         </>
       ) : (

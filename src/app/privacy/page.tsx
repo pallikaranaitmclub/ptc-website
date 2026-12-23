@@ -32,7 +32,7 @@ export default async function PrivacyPage() {
     <Container className="py-14 md:py-24">
       <article className="max-w-2xl">
         <h1 className="text-h1 font-bold text-loyal-blue md:text-h1-lg">Privacy</h1>
-        <p className="mt-6 text-ink-soft">What this website collects, why, and how long it is kept. Updated 17 December 2026.</p>
+        <p className="mt-6 text-ink-soft">What this website collects, why, and how long it is kept. Updated 23 December 2026.</p>
 
         <Part id="who" heading="Who runs this site">
           {/* Toastmasters International Protocol 4.0, Section 2: "The Club President is the publisher of the club website." */}
@@ -88,6 +88,10 @@ export default async function PrivacyPage() {
           <p>
             Photos of people, and members&rsquo; details such as a phone number or email, appear on this site only when that person has
             agreed.
+          </p>
+          <p>
+            Members may add their birthday and wedding anniversary, day and month only, so the club can wish them. Only that member and
+            admins see them, and the member can clear them at any time.
           </p>
           <p>
             A past meeting&rsquo;s page shows who did which role and who won, with a member&rsquo;s name only when they agreed to be shown on the

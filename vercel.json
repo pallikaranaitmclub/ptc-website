@@ -3,5 +3,9 @@
   "framework": "nextjs",
   "installCommand": "pnpm install --frozen-lockfile",
   "buildCommand": "pnpm build",
-  "crons": [{ "path": "/api/cron/weekly", "schedule": "0 13 * * *" }]
+  "crons": [
+    { "path": "/api/cron/weekly", "schedule": "0 13 * * *" },
+    { "path": "/api/cron/special-days", "schedule": "30 1 * * *" },
+    { "path": "/api/cron/special-days", "schedule": "30 5 * * *" }
+  ]
 }

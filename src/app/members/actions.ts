@@ -11,6 +11,7 @@ import type { MemberLoginState } from "@/lib/members/login-state";
 import { getMemberContextForAction, requestMemberCode, verifyMemberCode } from "@/lib/members/auth";
 import { MEMBER_MESSAGES, memberErrorMessage } from "@/lib/members/messages";
 import { isMemberError, MEMBER_BIO_MAX, type MemberData } from "@/lib/members/types";
+import { parseSpecialDays } from "@/lib/special-days/dates";
 import { slotKind, validateRoleDetails } from "@/lib/roles/site-booking";
 
 /** Member sign-in with an emailed code, My profile save and sign out. There is no sign-up. */
@@ -117,6 +118,23 @@ export async function saveReminderEmailsAction(_prev: AdminActionState, fd: Form
   }
   revalidatePath("/members");
   return done(on ? MEMBER_MESSAGES.remindersOn : MEMBER_MESSAGES.remindersOff);
+}
+
+/** My profile: the member's own birthday and anniversary (member_set_special_days). Never public, so no public page is refreshed. */
+export async function saveSpecialDaysAction(_prev: AdminActionState, fd: FormData): Promise<AdminActionState> {
+  const ctx = await getMemberContextForAction();
+  if (ctx.state === "signed_out") return failed(MEMBER_MESSAGES.signedOut);
+  if (ctx.state === "not_linked") return failed(MEMBER_MESSAGES.notLinked);
+  if (ctx.state !== "member") return failed(MEMBER_MESSAGES.unavailable);
+  const parsed = parseSpecialDays(fd);
+  if (!parsed.ok) return failed(MEMBER_MESSAGES.checkForm, parsed.fieldErrors);
+  try {
+    await ctx.data.setMySpecialDays(parsed.value);
+  } catch (e) {
+    return failed(memberErrorMessage(e));
+  }
+  revalidatePath("/members");
+  return done(MEMBER_MESSAGES.datesSaved);
 }
 
 export async function signOutMemberAction(): Promise<void> {

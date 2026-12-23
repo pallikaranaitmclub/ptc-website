@@ -115,7 +115,7 @@ describe("handleWeeklyCron", () => {
 describe("the schedule", () => {
   it("vercel.json runs the route once a day at 13:00 UTC, which is 6:30 PM India time", () => {
     const config = JSON.parse(readFileSync(join(process.cwd(), "vercel.json"), "utf8")) as { crons?: { path: string; schedule: string }[] };
-    expect(config.crons).toEqual([{ path: "/api/cron/weekly", schedule: "0 13 * * *" }]);
+    expect(config.crons?.filter((c) => c.path === "/api/cron/weekly")).toEqual([{ path: "/api/cron/weekly", schedule: "0 13 * * *" }]);
     const run = new Date(Date.UTC(2026, 11, 28, 13, 0));
     expect(new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" }).format(run)).toBe("6:30 PM");
   });

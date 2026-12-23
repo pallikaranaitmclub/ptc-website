@@ -54,6 +54,7 @@ import {
   type Wish,
   type WeeklyStatus,
 } from "./types";
+import { specialDaysFromColumns, specialDaysToColumns, type SpecialDays, type SpecialDaysColumns } from "@/lib/special-days/dates";
 import { countLog, type WeeklyRunOutcome } from "@/lib/weekly/store";
 import type { WeeklyMessage } from "@/lib/weekly/planner";
 import { GUEST_MESSAGES, type GuestMessage, type GuestStage } from "@/lib/guests/planner";
@@ -915,6 +916,19 @@ export class SupabaseAdminData implements AdminData {
 
   async weeklyTestSlot(): Promise<boolean> {
     return check(await this.db.rpc("admin_weekly_test_slot")) === true;
+  }
+
+  async listSpecialDays(): Promise<{ personId: string; days: SpecialDays }[]> {
+    const rows = check(
+      await this.db.from("member_special_days").select("person_id, birthday_month, birthday_day, anniversary_month, anniversary_day"),
+    ) as (SpecialDaysColumns & { person_id: string })[];
+    return rows.map((r) => ({ personId: r.person_id, days: specialDaysFromColumns(r) }));
+  }
+
+  async saveSpecialDays(personId: string, days: SpecialDays): Promise<void> {
+    const table = this.db.from("member_special_days");
+    if (!days.birthday && !days.anniversary) check(await table.delete().eq("person_id", personId));
+    else check(await table.upsert({ person_id: personId, ...specialDaysToColumns(days) }, { onConflict: "person_id" }));
   }
 
   async listSettings(): Promise<Setting[]> {
