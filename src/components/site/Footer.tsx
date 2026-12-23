@@ -3,7 +3,7 @@ import Link from "next/link";
 import { FOOTER_STATEMENTS, LOGO } from "@/content/brand";
 import { Container } from "@/components/ui/Section";
 import type { SiteSettings } from "@/lib/content/types";
-import { MORE_ITEMS, NAV_ITEMS } from "./nav-items";
+import { FOOTER_ITEMS } from "./nav-items";
 
 export function Footer({ settings }: { settings: SiteSettings }) {
   const { club, links, social } = settings;
@@ -40,7 +40,7 @@ export function Footer({ settings }: { settings: SiteSettings }) {
             </div>
           </div>
           <ul className="grid grid-cols-2 gap-x-6 gap-y-1 md:max-w-md print:hidden" aria-label="Club pages">
-            {[...NAV_ITEMS.slice(1), ...MORE_ITEMS].map((item) => (
+            {FOOTER_ITEMS.map((item) => (
               <li key={item.href}>
                 <Link className={linkClass} href={item.href}>
                   {item.label}

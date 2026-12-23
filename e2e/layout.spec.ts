@@ -40,7 +40,8 @@ test("mobile menu opens, closes and is keyboard reachable", async ({ page }) => 
   await expect(button).toHaveAttribute("aria-expanded", "true");
   // a short menu: four primary links, the rest under "More"
   await expect(nav.getByRole("link", { name: "Meetings" })).toBeVisible();
-  await expect(nav.getByRole("link", { name: /100th/ })).toHaveAttribute("href", "/100");
+  await expect(nav.getByRole("link", { name: "Member login" })).toHaveAttribute("href", "/members/login");
+  await expect(nav.getByRole("link", { name: /100th/ })).toHaveCount(0);
   await expect(nav.getByRole("link", { name: "Guestbook" })).toBeHidden();
   await nav.getByText("More", { exact: true }).click();
   await expect(nav.getByRole("link", { name: "Guestbook" })).toBeVisible();
@@ -56,12 +57,13 @@ test("desktop nav shows the primary links and every other page under More", asyn
   const nav = page.getByRole("navigation", { name: "Main" });
   for (const [name, href] of [
     ["Home", "/"],
-    ["100th Milestone Meeting", "/100"],
     ["Visit", "/visit"],
     ["Meetings", "/meetings"],
+    ["Member login", "/members/login"],
   ]) {
     await expect(nav.getByRole("link", { name, exact: true })).toHaveAttribute("href", href);
   }
+  await expect(nav.locator('a[href="/100"]')).toHaveCount(0);
   await nav.getByText("More", { exact: true }).click();
   for (const [name, href] of [
     ["New to Toastmasters", "/new-to-toastmasters"],
@@ -82,7 +84,7 @@ test("desktop nav shows the primary links and every other page under More", asyn
 test("the footer links every club page", async ({ page }) => {
   await page.goto("/");
   const pages = page.getByRole("contentinfo").getByRole("list", { name: "Club pages" });
-  for (const href of ["/meetings", "/journey", "/wall-of-fame", "/testimonials", "/excom", "/new-to-toastmasters", "/table-topics", "/gallery", "/newsletter"]) {
+  for (const href of ["/100", "/visit", "/meetings", "/journey", "/wall-of-fame", "/testimonials", "/excom", "/new-to-toastmasters", "/table-topics", "/gallery", "/newsletter"]) {
     await expect(pages.locator(`a[href="${href}"]`)).toHaveCount(1);
   }
 });
