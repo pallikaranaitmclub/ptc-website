@@ -115,7 +115,7 @@ public forms do (Cloudflare's test keys locally). It is refused wherever the fak
 
 ## Member login
 
-Club members sign in at `/members/login` (link "Member login" in the footer) with a 6 digit code sent to their email, then
+Club members sign in at `/members/login` (link "Member login" in the main menu and the footer) with a 6 digit code sent to their email, then
 change their own profile at `/members` ("My profile"): the text about them and the four switches (show my profile, photo,
 phone, email). Name, phone and email are shown read only; ExCom changes them in the admin. Saves go live at once, like an admin
 save. There is no sign-up and no password. The page reads and writes only through `member_my_profile()` and
