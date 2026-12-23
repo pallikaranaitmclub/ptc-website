@@ -97,7 +97,8 @@ declare
     'meeting_roles',       $q$insert into public.meeting_roles (t360_role_id, t360_meeting_id, role_name, status) values ('e3610000-0000-4000-8000-0000000000a1', 'e3600000-0000-4000-8000-000000000001', 'Timer', 'open') returning id::text$q$,
     'meeting_role_slots',  $q$insert into public.meeting_role_slots (meeting_id, role_name) values ('12000000-0000-4000-8000-000000000150', 'Admin Slot') returning id::text$q$,
     'vote_candidates',     $q$insert into public.vote_candidates (meeting_id, category, name) values ('12000000-0000-4000-8000-000000000150', 'best_role_player', 'Admin Candidate') returning id::text$q$,
-    'vote_winners',        $q$insert into public.vote_winners (meeting_id, category, candidate_name) values ('12000000-0000-4000-8000-000000000150', 'best_evaluator', 'Admin Winner') returning id::text$q$
+    'vote_winners',        $q$insert into public.vote_winners (meeting_id, category, candidate_name) values ('12000000-0000-4000-8000-000000000150', 'best_evaluator', 'Admin Winner') returning id::text$q$,
+    'member_special_days', $q$insert into public.member_special_days (person_id, birthday_month, birthday_day) values ('10000000-0000-4000-8000-000000000005', 2, 29) returning id::text$q$
   );
 begin
   for r in select c2.relname
@@ -239,12 +240,14 @@ declare
     'weekly_job_state', 'weekly_job_claim', 'weekly_job_mark', 'weekly_job_record_run', 'weekly_emails_stop',
     'guest_job_state', 'guest_job_claim', 'guest_job_mark', 'guest_job_record_run', 'guest_emails_stop',
     'public_meeting_room', 'room_cast_vote', 'room_my_votes', 'room_submit_slip', 'room_rate_meeting',
-    'room_guest_check_in', 'public_meeting_word', 'public_meeting_recap'];
+    'room_guest_check_in', 'public_meeting_word', 'public_meeting_recap',
+    'special_days_job_claim', 'special_days_job_mark'];
   -- anon only: the T360 sync and the weekly email job call these with the
   -- anon key and their own secret.
   anon_only constant text[] := array['t360_apply_snapshot',
     'weekly_job_state', 'weekly_job_claim', 'weekly_job_mark', 'weekly_job_record_run',
-    'guest_job_state', 'guest_job_claim', 'guest_job_mark', 'guest_job_record_run'];
+    'guest_job_state', 'guest_job_claim', 'guest_job_mark', 'guest_job_record_run',
+    'special_days_job_claim', 'special_days_job_mark'];
   -- Callable by any logged-in user; each admin one checks is_admin() itself,
   -- each member one acts only on the caller's own people row.
   allow_admin constant text[] := array['is_admin', 'admin_add_by_email', 'admin_list_admins',
@@ -262,7 +265,8 @@ declare
     'member_my_meeting_stats', 'member_my_meeting_tools',
     'member_grammarian_sheet', 'member_grammarian_word_save', 'member_grammarian_save', 'member_grammarian_bump', 'member_grammarian_add',
     'member_grammarian_remove', 'member_my_grammar_notes',
-    'member_meeting_recap', 'member_my_history', 'admin_member_history'];
+    'member_meeting_recap', 'member_my_history', 'admin_member_history',
+    'member_special_days', 'member_set_special_days'];
   -- Admin-only readers that run with the caller's rights, so RLS applies as well
   -- as their own is_admin() check (never SECURITY DEFINER).
   invoker_admin constant text[] := array['admin_visitor_stats', 'admin_meeting_rating_summary'];

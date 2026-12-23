@@ -21,6 +21,7 @@ export const ADMIN_NAV = [
   { href: "/admin/gallery", label: "Gallery" },
   { href: "/admin/newsletters", label: "Newsletters" },
   { href: "/admin/people", label: "People" },
+  { href: "/admin/birthdays", label: "Birthdays" },
   { href: "/admin/settings", label: "Settings" },
   { href: "/admin/team", label: "Team" },
 ] as const;

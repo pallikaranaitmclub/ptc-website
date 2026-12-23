@@ -2,6 +2,8 @@ import { randomBytes } from "node:crypto";
 import type { FakePersonRow, FakeRoleSlotRow, FakeStore } from "@/lib/forms/backend/fake";
 import { publicFileExists } from "@/lib/media/fake-storage";
 import { blockedByOneRole, slotKind, WITHDRAW_CLOSES_BEFORE_MS, type RoleDetails } from "@/lib/roles/site-booking";
+import { specialDaysFromColumns, type SpecialDays } from "@/lib/special-days/dates";
+import { fakeSaveSpecialDays } from "@/lib/special-days/fake-store";
 import { MEMBER_BIO_MAX, MemberError, type MemberData, type MemberProfile, type MemberProfileInput, type MyRole } from "./types";
 
 /**
@@ -103,6 +105,17 @@ export class FakeMemberData implements MemberData {
     p.weekly_emails = on;
     this.store.state.audit_log.push({ actor: this.userId, table_name: "people", row_id: p.id, action: "update", changed_columns: ["weekly_emails"], at: this.now().toISOString() });
     this.store.persist();
+  }
+
+  // Birthday and anniversary, as member_special_days() and member_set_special_days() (20261225090000_special_days.sql).
+
+  async mySpecialDays(): Promise<SpecialDays | null> {
+    const p = this.own();
+    return p ? specialDaysFromColumns(this.store.state.member_special_days.find((r) => r.person_id === p.id)) : null;
+  }
+
+  async setMySpecialDays(days: SpecialDays): Promise<void> {
+    fakeSaveSpecialDays(this.store, this.person().id, days, this.userId, this.now().toISOString());
   }
 
   /** As member_invite_code() (20261220090000_guest_invites.sql); the database makes a code for every person, the fake on first use. */

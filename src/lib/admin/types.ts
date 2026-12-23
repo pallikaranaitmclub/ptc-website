@@ -5,6 +5,7 @@
  * Column names and limits follow supabase/migrations.
  */
 
+import type { SpecialDays } from "@/lib/special-days/dates";
 import type { AgendaPlan } from "@/lib/roles/agenda";
 import type { RoleDetails } from "@/lib/roles/site-booking";
 
@@ -418,6 +419,11 @@ export interface AdminData {
   listPeople(): Promise<Person[]>;
   getPerson(id: string): Promise<Person | null>;
   savePerson(id: string | null, input: PersonInput): Promise<string>;
+
+  /** public.member_special_days, one entry per person with a date. */
+  listSpecialDays(): Promise<{ personId: string; days: SpecialDays }[]>;
+  /** Both none deletes the row. */
+  saveSpecialDays(personId: string, days: SpecialDays): Promise<void>;
 
   // Role board (read only here; the sync job writes these through t360_apply_snapshot) ------------
   /** public.t360_meetings, by date. */

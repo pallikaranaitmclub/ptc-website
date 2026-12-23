@@ -30,6 +30,13 @@ A short guide to the club website's admin pages. Screenshots will be added later
 4. The four WhatsApp buttons on each guest (**Welcome**, **Reminder**, **Thank you**, **Come again**) open WhatsApp on your phone with the text filled in. Nothing is sent until you press send in WhatsApp.
 5. **Club QR code for posters** opens a page with the club's QR code (the Visit page, with no member's name) and **Print this page**.
 
+## Birthdays and anniversaries
+1. Members add their own on **My profile**, under **Birthday and anniversary** (day and month only). You can add or correct them: **People**, open the person, **Save dates**.
+2. **Birthdays** shows the next 30 days with a **Wish on WhatsApp** link, who has given no date yet, and a ready message to ask them in the club group.
+3. **Morning alert**: one email around 7 AM India time, only on a day someone has a birthday or anniversary. Type the address and tap **Save alert email**; leave it blank to turn it off. **Send a test alert** shows what it looks like.
+
+Only admins and the member see these dates. They are never on the website.
+
 ## Invite a guest (members)
 Every member sees **Invite a guest** in **My profile**: their own link for the next published meeting, its QR code to show on their phone, and **Copy for WhatsApp** with a ready message. A guest who registers through it shows "Invited by" that member here. A link with a wrong code still works; it just does not say who invited.
 

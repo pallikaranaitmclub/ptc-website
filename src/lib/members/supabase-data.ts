@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { RoleDetails } from "@/lib/roles/site-booking";
+import { specialDaysFromColumns, specialDaysToColumns, type SpecialDays, type SpecialDaysColumns } from "@/lib/special-days/dates";
 import { MemberError, type MemberData, type MemberProfile, type MemberProfileInput, type MyRole } from "./types";
 
 /**
@@ -135,6 +136,23 @@ export class SupabaseMemberData implements MemberData {
     const { data, error } = await this.db.rpc("member_invite_code");
     if (error) throw toMemberError(error);
     return typeof data === "string" ? data : null;
+  }
+
+  async mySpecialDays(): Promise<SpecialDays | null> {
+    const { data, error } = await this.db.rpc("member_special_days");
+    if (error) throw toMemberError(error);
+    return data ? specialDaysFromColumns(data as SpecialDaysColumns) : null;
+  }
+
+  async setMySpecialDays(days: SpecialDays): Promise<void> {
+    const c = specialDaysToColumns(days);
+    const { error } = await this.db.rpc("member_set_special_days", {
+      p_birthday_month: c.birthday_month,
+      p_birthday_day: c.birthday_day,
+      p_anniversary_month: c.anniversary_month,
+      p_anniversary_day: c.anniversary_day,
+    });
+    if (error) throw toMemberError(error);
   }
 
   async setMyWeeklyEmails(on: boolean): Promise<void> {

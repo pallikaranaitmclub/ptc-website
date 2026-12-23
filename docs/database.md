@@ -154,6 +154,8 @@ The job uses the anon key and its own secret (`CRON_SECRET`; its sha256 hash is 
 | weekly_job_record_run(p_secret, p_outcome, p_meeting_number, p_message, p_sent, p_failed, p_codes) | one run row | `PT400` `invalid_input` |
 | weekly_emails_stop(p_token) | anon and authenticated: true and the emails off for a known token, false otherwise | |
 | member_weekly_emails(), member_set_weekly_emails(p_on) | authenticated: the caller's own switch (null when the login is not linked) | `42501` signed out, `PT404` `no_linked_person`, `PT400` `invalid_input` (null) |
+| special_days_job_claim, special_days_job_mark | anon only (the birthday alert; needs the weekly job secret) | see "Birthdays and anniversaries" |
+| member_special_days, member_set_special_days | authenticated (a linked member) | see "Birthdays and anniversaries" |
 | admin_weekly_test_slot() | admins: true (and counted in `private.form_rate_limits`, form `weekly_test`, keyed by the admin's user id) when they sent fewer than 5 test emails in 10 minutes, else false | `42501` not an admin |
 
 The `weekly_job_*` doors are for anon only (not authenticated). The site's switch is `site_settings` `weekly.emails_on` (not public); admins change it like any setting.
@@ -211,6 +213,15 @@ Migration `20261220090000_guest_invites.sql`, tests `supabase/tests/24_guest_inv
 | member_invite_code() | authenticated: the caller's own invite code (null when the login is not linked) | |
 
 The `guest_job_*` doors are for anon only, like the `weekly_job_*` doors.
+
+## Birthdays and anniversaries
+
+Migration `20261225090000_special_days.sql`, tests `supabase/tests/29_special_days_test.sql`; app code in `src/lib/special-days/`, cron route `src/app/api/cron/special-days/route.ts` (daily 01:30 and 05:30 UTC, about 7 and 11 AM India time).
+
+- `member_special_days`: one row per person, birthday and wedding anniversary as day and month (no year). Admins read and write (RLS, audited). A member reads and changes only their own through `member_special_days()` and `member_set_special_days(...)` (`PT404` `no_linked_person`, `PT400` `invalid_input`). Clearing both dates deletes the row. No public read door returns it.
+- `site_settings` `special_days.alert_email` (string, not public): where the alert goes. Blank or missing means off.
+- `private.special_day_alerts`: one row per India date, so the alert goes at most once; no names; 90 days.
+- `special_days_job_claim(secret)` answers `off`, `nothing_today`, `already_sent` or `send` (with the address, today's people and the next 7 days). `special_days_job_mark` records the result; a failed alert can be claimed again that day. Members only; 29 February falls on 28 February in other years.
 
 ## Meeting feedback and voting
 

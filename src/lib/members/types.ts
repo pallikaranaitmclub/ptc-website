@@ -1,4 +1,5 @@
 import type { RoleDetails } from "@/lib/roles/site-booking";
+import type { SpecialDays } from "@/lib/special-days/dates";
 
 /**
  * A member's own profile (people row linked by auth_user_id), as the
@@ -58,6 +59,10 @@ export interface MemberData {
   myWeeklyEmails(): Promise<boolean | null>;
   /** member_set_weekly_emails: turns the member's own weekly meeting emails on or off. */
   setMyWeeklyEmails(on: boolean): Promise<void>;
+  /** member_special_days: the member's own birthday and anniversary; null when not linked. */
+  mySpecialDays(): Promise<SpecialDays | null>;
+  /** member_set_special_days: saves both; both none deletes the row. */
+  setMySpecialDays(days: SpecialDays): Promise<void>;
   /** member_invite_code: the member's own invite code for /visit?by=...; null when not linked. */
   myInviteCode(): Promise<string | null>;
 }

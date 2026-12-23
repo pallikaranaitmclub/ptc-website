@@ -335,6 +335,19 @@ export type FakeWeeklyRunRow = {
   error_codes: string[];
 };
 
+/** public.member_special_days: birthday and anniversary, day and month only (20261225090000_special_days.sql). */
+export type FakeSpecialDaysRow = {
+  id: string;
+  person_id: string;
+  birthday_month: number | null;
+  birthday_day: number | null;
+  anniversary_month: number | null;
+  anniversary_day: number | null;
+};
+
+/** private.special_day_alerts: one row per India date an alert was due. */
+export type FakeSpecialDayAlertRow = { alert_date: string; status: "sending" | "sent" | "failed"; error_code: string | null; updated_at: string };
+
 /** public.invite_codes: one invite code per person (20261220090000_guest_invites.sql). */
 export type FakeInviteCodeRow = { person_id: string; code: string };
 
@@ -422,6 +435,8 @@ export type FakeState = FeedbackFakeTables & MeetingDayFakeTables & {
   guest_email_tokens: FakeGuestTokenRow[];
   guest_email_log: FakeGuestLogRow[];
   guest_email_runs: FakeGuestRunRow[];
+  member_special_days: FakeSpecialDaysRow[];
+  special_day_alerts: FakeSpecialDayAlertRow[];
 };
 
 export function emptyFakeState(): FakeState {
@@ -461,6 +476,8 @@ export function emptyFakeState(): FakeState {
     guest_email_tokens: [],
     guest_email_log: [],
     guest_email_runs: [],
+    member_special_days: [],
+    special_day_alerts: [],
   };
 }
 

@@ -57,6 +57,8 @@ import {
   type Wish,
   type WeeklyStatus,
 } from "./types";
+import { specialDaysFromColumns, type SpecialDays } from "@/lib/special-days/dates";
+import { fakeSaveSpecialDays } from "@/lib/special-days/fake-store";
 import { countLog } from "@/lib/weekly/store";
 import { GUEST_MESSAGES, type GuestStage } from "@/lib/guests/planner";
 
@@ -631,6 +633,15 @@ export class FakeAdminData implements AdminData {
     return true;
   }
 
+  async listSpecialDays(): Promise<{ personId: string; days: SpecialDays }[]> {
+    return this.rows(this.s.member_special_days).map((r) => ({ personId: r.person_id, days: specialDaysFromColumns(r) }));
+  }
+
+  async saveSpecialDays(personId: string, days: SpecialDays): Promise<void> {
+    this.mustBeAdmin();
+    if (!this.s.people.some((p) => p.id === personId)) throw new AdminError("not_found", "reference");
+    fakeSaveSpecialDays(this.store, personId, days, this.userId, this.now().toISOString());
+  }
 
   async listSettings(): Promise<Setting[]> {
     return this.rows(this.s.site_settings).map((r) => ({ key: r.key, value: structuredClone(r.value), isPublic: r.is_public }));
