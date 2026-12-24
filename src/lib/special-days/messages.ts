@@ -12,11 +12,14 @@ export function wishText(e: Pick<SpecialDayEntry, "name" | "kind">): string {
     : `Happy wedding anniversary, ${name}! 💐 Wishing you both many more happy years together. From all of us at ${CLUB}.`;
 }
 
-/** A WhatsApp chat with the person, the wish filled in; null without a usable phone. Ten digits are an Indian number. */
+/**
+ * A WhatsApp chat with the person, the wish filled in; null without a usable phone. Ten digits are an Indian number.
+ * On api.whatsapp.com because wa.me links break the emoji (see whatsappSendUrl in src/lib/links.ts).
+ */
 export function wishLink(e: Pick<SpecialDayEntry, "name" | "kind" | "phone">): string | null {
   const digits = (e.phone ?? "").replace(/\D/g, "").replace(/^0+/, "");
   if (digits.length < 10) return null;
-  return `https://wa.me/${digits.length === 10 ? `91${digits}` : digits}?text=${encodeURIComponent(wishText(e))}`;
+  return `https://api.whatsapp.com/send?phone=${digits.length === 10 ? `91${digits}` : digits}&text=${encodeURIComponent(wishText(e))}`;
 }
 
 /** "14 March" of a YYYY-MM-DD date. */

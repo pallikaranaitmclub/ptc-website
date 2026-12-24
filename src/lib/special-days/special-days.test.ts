@@ -9,7 +9,7 @@ import type { MailMessage } from "@/lib/forms/mail";
 import { ALERT_EMAIL_KEY, DATE_PROBLEMS, fallsOn, indiaDate, parseSpecialDays } from "./dates";
 import { FakeSpecialDaysStore } from "./fake-store";
 import { runSpecialDaysJob, type SpecialDaysStore } from "./job";
-import { alertEmail, wishLink } from "./messages";
+import { alertEmail, wishLink, wishText } from "./messages";
 import { SupabaseSpecialDaysStore } from "./supabase-store";
 
 /** Spec "Birthday and wedding anniversary alerts". Invented people and example.com addresses. */
@@ -70,9 +70,19 @@ describe("the alert", () => {
     expect(await t.run()).toBe("already_sent");
     expect(t.sent).toHaveLength(1);
     expect(t.sent[0]).toMatchObject({ to: "vpe@example.com", subject: "Birthday today: Asha Testmember. Anniversary today: Ravi Testmember" });
-    expect(t.sent[0].text).toContain("https://wa.me/919000000001?text=Happy%20birthday");
+    expect(t.sent[0].text).toContain("https://api.whatsapp.com/send?phone=919000000001&text=Happy%20birthday");
     expect(t.sent[0].text).toContain("- 18 March: Asha Testmember (wedding anniversary)");
     expect(t.sent[0].text).not.toContain("Alumni");
+  });
+  it("the WhatsApp wish link keeps its emoji: api.whatsapp.com, not wa.me, with the whole wish encoded", () => {
+    for (const [kind, emoji] of [["birthday", "🎂"], ["anniversary", "💐"]] as const) {
+      const e = { name: "Asha Testmember", kind, phone: "90000 00001" };
+      const url = new URL(wishLink(e) ?? "");
+      expect(url.origin + url.pathname).toBe("https://api.whatsapp.com/send");
+      expect(url.searchParams.get("phone")).toBe("919000000001");
+      expect(url.searchParams.get("text")).toBe(wishText(e));
+      expect(url.searchParams.get("text")).toContain(emoji);
+    }
   });
   it("sends nothing when nobody has a day, or with no address", async () => {
     const t = setup();
