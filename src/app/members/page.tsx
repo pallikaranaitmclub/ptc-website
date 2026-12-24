@@ -29,7 +29,7 @@ export const metadata: Metadata = { title: "My profile" };
 
 function SignOut() {
   return (
-    <form action={signOutMemberAction} className="mt-10">
+    <form action={signOutMemberAction} className="mt-4">
       <button type="submit" className={buttonClasses("secondary", "w-full sm:w-auto")}>
         Sign out
       </button>
@@ -344,12 +344,18 @@ async function MyMeetingDay() {
 }
 
 /** My profile: the signed-in member's own row only (the proxy also sends signed-out visitors to the login page). */
-export default async function MyProfilePage() {
+export default async function MyProfilePage({ searchParams }: PageProps<"/members">) {
   const ctx = await getMemberContext();
   if (ctx.state === "signed_out" || ctx.state === "not_configured") redirect("/members/login");
+  const passwordSaved = (await searchParams).password_saved === "1";
   return (
     <>
       <h1 className="text-h1 font-bold text-loyal-blue md:text-h1-lg">My profile</h1>
+      {passwordSaved && (
+        <div className="mt-6">
+          <Notice tone="ok">{MEMBER_MESSAGES.passwordSaved}</Notice>
+        </div>
+      )}
       {ctx.state === "member" ? (
         <>
           <p className="mt-4 text-ink-soft">Choose what the club website shows about you. Saved changes are on the website at once.</p>
@@ -370,6 +376,11 @@ export default async function MyProfilePage() {
           </Notice>
         </div>
       )}
+      <p className="mt-10">
+        <Link href="/members/password" className={`${linkClass} inline-flex min-h-11 items-center`}>
+          Set or change my password
+        </Link>
+      </p>
       <SignOut />
     </>
   );

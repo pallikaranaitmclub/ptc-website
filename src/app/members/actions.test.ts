@@ -9,6 +9,8 @@ import { IDLE } from "@/lib/admin/action-state";
 const auth = vi.hoisted(() => ({
   requestMemberCode: vi.fn<(email: string, token: string) => Promise<string>>(async () => "sent"),
   verifyMemberCode: vi.fn<(email: string, code: string) => Promise<string>>(async () => "ok"),
+  signInMember: vi.fn<(email: string, password: string, token: string) => Promise<string>>(async () => "ok"),
+  setMemberPassword: vi.fn<(password: string) => Promise<string>>(async () => "ok"),
   getMemberContextForAction: vi.fn<() => Promise<unknown>>(),
 }));
 vi.mock("@/lib/members/auth", () => auth);
@@ -23,7 +25,7 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
-import { requestCodeAction, saveProfileAction, saveReminderEmailsAction, signOutMemberAction, verifyCodeAction } from "./actions";
+import { requestCodeAction, saveProfileAction, saveReminderEmailsAction, setPasswordAction, signInMemberAction, signOutMemberAction, verifyCodeAction } from "./actions";
 
 const form = (values: Record<string, string>) => {
   const fd = new FormData();
@@ -80,8 +82,8 @@ describe("step 1: email (A1, A2)", () => {
 });
 
 describe("step 2: the code (A3)", () => {
-  it("a right code signs in and goes to My profile", async () => {
-    await expect(verifyCodeAction(MEMBER_LOGIN_IDLE, form({ email: "nila.membertest@example.com", code: " 123 456 " }))).rejects.toThrow("redirect:/members");
+  it("a right code signs in and goes to choosing a password", async () => {
+    await expect(verifyCodeAction(MEMBER_LOGIN_IDLE, form({ email: "nila.membertest@example.com", code: " 123 456 " }))).rejects.toThrow("redirect:/members/password");
     expect(auth.verifyMemberCode).toHaveBeenCalledWith("nila.membertest@example.com", "123456");
   });
 
@@ -250,5 +252,52 @@ describe("Meeting reminder emails switch (weekly announcement cycle, scenario 5)
     const data = member();
     data.setMyWeeklyEmails.mockRejectedValue(new MemberError("unavailable"));
     expect(await saveReminderEmailsAction(IDLE, form({}))).toMatchObject({ status: "error", message: MEMBER_MESSAGES.unavailable });
+  });
+});
+
+describe("email and password", () => {
+  it("signs in and goes to My profile", async () => {
+    await expect(signInMemberAction(IDLE, form({ email: " nila.membertest@example.com ", password: " spaces kept ", "cf-turnstile-response": "tok" }))).rejects.toThrow(/^redirect:\/members$/);
+    expect(auth.signInMember).toHaveBeenCalledWith("nila.membertest@example.com", " spaces kept ", "tok");
+  });
+
+  it("missing fields are marked and Auth is not called", async () => {
+    expect((await signInMemberAction(IDLE, form({}))).fieldErrors).toEqual({ email: MEMBER_MESSAGES.enterEmail, password: MEMBER_MESSAGES.enterPassword });
+    expect(auth.signInMember).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["invalid", MEMBER_MESSAGES.wrongPassword],
+    ["captcha", MEMBER_MESSAGES.captcha],
+    ["too_many", MEMBER_MESSAGES.tooMany],
+    ["unavailable", MEMBER_MESSAGES.unavailable],
+  ])("%s -> a plain message", async (result, message) => {
+    auth.signInMember.mockResolvedValueOnce(result);
+    expect(await signInMemberAction(IDLE, form({ email: "a@example.com", password: "x", "cf-turnstile-response": "tok" }))).toMatchObject({ status: "error", message });
+  });
+});
+
+describe("choosing a password", () => {
+  const good = { password: "ten-letters-or-more", password_again: "ten-letters-or-more" };
+
+  it("saves it and goes to My profile with a notice", async () => {
+    await expect(setPasswordAction(IDLE, form(good))).rejects.toThrow("redirect:/members?password_saved=1");
+    expect(auth.setMemberPassword).toHaveBeenCalledWith(good.password);
+  });
+
+  it("under 10 characters, or two different ones, is a field error", async () => {
+    expect((await setPasswordAction(IDLE, form({ password: "nine-char", password_again: "nine-char" }))).fieldErrors.password).toBe("Use at least 10 characters.");
+    expect((await setPasswordAction(IDLE, form({ ...good, password_again: "something-else" }))).fieldErrors.password_again).toBeTruthy();
+    expect(auth.setMemberPassword).not.toHaveBeenCalled();
+  });
+
+  it("a grant that ran out asks for a new code", async () => {
+    auth.setMemberPassword.mockResolvedValueOnce("expired");
+    await expect(setPasswordAction(IDLE, form(good))).rejects.toThrow("redirect:/members/password?expired=1");
+  });
+
+  it.each(["same", "weak"])("%s is a field error", async (result) => {
+    auth.setMemberPassword.mockResolvedValueOnce(result);
+    expect((await setPasswordAction(IDLE, form(good))).fieldErrors.password).toBeTruthy();
   });
 });

@@ -52,4 +52,12 @@ export const FAKE_BOOKING_MEMBER: FakeUser = {
   emailConfirmed: true,
 };
 
-export const FAKE_USERS: readonly FakeUser[] = [FAKE_ADMIN, FAKE_MEMBER, FAKE_HELPER, FAKE_UNCONFIRMED, FAKE_PROFILE_MEMBER, FAKE_BOOKING_MEMBER];
+/** Has a login but no people row; only the member password browser test uses it, because it changes the password. */
+export const FAKE_PASSWORD_MEMBER: FakeUser = {
+  id: "ad000000-0000-4000-8000-000000000007",
+  email: "password.member@example.com",
+  password: "test-old-member-password",
+  emailConfirmed: true,
+};
+
+export const FAKE_USERS: readonly FakeUser[] = [FAKE_ADMIN, FAKE_MEMBER, FAKE_HELPER, FAKE_UNCONFIRMED, FAKE_PROFILE_MEMBER, FAKE_BOOKING_MEMBER, FAKE_PASSWORD_MEMBER];

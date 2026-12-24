@@ -152,8 +152,8 @@ describe("A4 /members: signed out goes to the member login page", () => {
     noStoreAndNoindex(res);
   });
 
-  it("/members/login is open while signed out, and never cached or indexed", async () => {
-    const res = await proxy(new NextRequest("http://localhost:3000/members/login"));
+  it.each(["/members/login", "/members/password"])("%s is open while signed out, and never cached or indexed", async (path) => {
+    const res = await proxy(new NextRequest(`http://localhost:3000${path}`));
     expect(res.headers.get("location")).toBeNull();
     noStoreAndNoindex(res);
   });

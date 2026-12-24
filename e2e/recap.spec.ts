@@ -1,9 +1,7 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { FAKE_ADMIN, FAKE_BOOKING_MEMBER, FAKE_PROFILE_MEMBER } from "../src/lib/admin/fake-users";
-import { MEMBER_MESSAGES } from "../src/lib/members/messages";
-import { expectNotice, hasSidewaysScroll, seriousAxe, signIn, submit } from "./admin-helpers";
-import { readStore, waitForTurnstile } from "./forms-helpers";
-import { DAY_PORT, DAY_URL, SEED_DAY } from "./meeting-day-seed";
+import { hasSidewaysScroll, memberSignIn, seriousAxe, signIn } from "./admin-helpers";
+import { DAY_URL, SEED_DAY } from "./meeting-day-seed";
 
 /**
  * Recaps and history on the meeting-day server (port 3106, clock fixed at
@@ -15,18 +13,6 @@ import { DAY_PORT, DAY_URL, SEED_DAY } from "./meeting-day-seed";
 test.use({ baseURL: DAY_URL, viewport: { width: 375, height: 812 } });
 
 const PAST = SEED_DAY.past;
-const latestCode = (email: string) => /\b(\d{6})\b/.exec(readStore(DAY_PORT).outbox.filter((m) => m.to === email).at(-1)?.text ?? "")?.[1] ?? "";
-
-async function memberSignIn(page: Page, email: string): Promise<void> {
-  await page.goto("/members/login");
-  await page.getByLabel("Email").fill(email);
-  await waitForTurnstile(page);
-  await submit(page, page.getByRole("button", { name: "Send me a code" }));
-  await expectNotice(page, MEMBER_MESSAGES.codeSent);
-  await page.getByLabel("6 digit code").fill(latestCode(email));
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await page.waitForURL((url) => url.pathname === "/members");
-}
 
 test("a past meeting's page shows the recap with names masked by consent", async ({ page }) => {
   await page.goto(`/meetings/${PAST.number}`);

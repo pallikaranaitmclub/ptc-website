@@ -230,10 +230,13 @@ export function parseSettingsForm(fd: FormData): Parsed<Setting[]> {
   return { ok: true, value: rows };
 }
 
+/** Supabase Auth's minimum password length for this project (Authentication, Providers, Email). */
+export const PASSWORD_MIN = 10;
+
 export function parseNewPassword(fd: FormData): Parsed<string> {
   const password = typeof fd.get("password") === "string" ? (fd.get("password") as string) : "";
   const again = typeof fd.get("password_again") === "string" ? (fd.get("password_again") as string) : "";
-  if (password.length < 8) return { ok: false, fieldErrors: { password: "Use at least 8 characters." } };
+  if (password.length < PASSWORD_MIN) return { ok: false, fieldErrors: { password: `Use at least ${PASSWORD_MIN} characters.` } };
   if (password.length > 72) return { ok: false, fieldErrors: { password: "Use 72 characters or fewer." } };
   if (password !== again) return { ok: false, fieldErrors: { password_again: "The two passwords are not the same." } };
   return { ok: true, value: password };

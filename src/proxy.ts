@@ -58,7 +58,7 @@ function tableTopicProxy(request: NextRequest): NextResponse {
 }
 
 /** Member pages anyone may open while signed out. Everything else under /members needs a session. */
-const MEMBER_PUBLIC_PATHS = ["/members/login"];
+const MEMBER_PUBLIC_PATHS = ["/members/login", "/members/password"];
 
 /** Where a signed-out visitor to this path goes, or null when the path is open to them. */
 function loginPathFor(pathname: string): string | null {

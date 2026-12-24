@@ -5,16 +5,16 @@ import { redirect } from "next/navigation";
 import { done, failed, type AdminActionState } from "@/lib/admin/action-state";
 import { signOut } from "@/lib/admin/auth";
 import { refreshPublic } from "@/lib/admin/revalidate";
-import { isEmail, isUuid } from "@/lib/admin/validate";
+import { isEmail, isUuid, parseNewPassword } from "@/lib/admin/validate";
 import { CONTENT_TAGS } from "@/lib/content/cache";
 import type { MemberLoginState } from "@/lib/members/login-state";
-import { getMemberContextForAction, requestMemberCode, verifyMemberCode } from "@/lib/members/auth";
+import { getMemberContextForAction, requestMemberCode, setMemberPassword, signInMember, verifyMemberCode } from "@/lib/members/auth";
 import { MEMBER_MESSAGES, memberErrorMessage } from "@/lib/members/messages";
 import { isMemberError, MEMBER_BIO_MAX, type MemberData } from "@/lib/members/types";
 import { parseSpecialDays } from "@/lib/special-days/dates";
 import { slotKind, validateRoleDetails } from "@/lib/roles/site-booking";
 
-/** Member sign-in with an emailed code, My profile save and sign out. There is no sign-up. */
+/** Member sign-in with email and password, setting that password after an emailed code, My profile save and sign out. There is no sign-up. */
 
 const text = (fd: FormData, name: string) => {
   const v = fd.get(name);
@@ -29,7 +29,35 @@ const state = (step: MemberLoginState["step"], status: MemberLoginState["status"
   email,
 });
 
-/** Step 1: the email and the Turnstile token (src/components/forms/Turnstile.tsx puts it in cf-turnstile-response). */
+/** The login page: email, password and the Turnstile token. */
+export async function signInMemberAction(_prev: AdminActionState, fd: FormData): Promise<AdminActionState> {
+  const email = text(fd, "email").trim();
+  const password = text(fd, "password");
+  const fieldErrors: Record<string, string> = {};
+  if (!isEmail(email)) fieldErrors.email = MEMBER_MESSAGES.enterEmail;
+  if (!password) fieldErrors.password = MEMBER_MESSAGES.enterPassword;
+  if (Object.keys(fieldErrors).length > 0) return failed(MEMBER_MESSAGES.checkForm, fieldErrors);
+  const result = await signInMember(email, password, text(fd, "cf-turnstile-response").trim());
+  if (result === "invalid") return failed(MEMBER_MESSAGES.wrongPassword);
+  if (result === "captcha") return failed(MEMBER_MESSAGES.captcha);
+  if (result === "too_many") return failed(MEMBER_MESSAGES.tooMany);
+  if (result !== "ok") return failed(MEMBER_MESSAGES.unavailable);
+  redirect("/members");
+}
+
+/** /members/password after the code: saves the new password; the member stays signed in. */
+export async function setPasswordAction(_prev: AdminActionState, fd: FormData): Promise<AdminActionState> {
+  const parsed = parseNewPassword(fd);
+  if (!parsed.ok) return failed(MEMBER_MESSAGES.checkForm, parsed.fieldErrors);
+  const result = await setMemberPassword(parsed.value);
+  if (result === "expired") redirect("/members/password?expired=1");
+  if (result === "same") return failed(MEMBER_MESSAGES.checkForm, { password: MEMBER_MESSAGES.samePassword });
+  if (result === "weak") return failed(MEMBER_MESSAGES.checkForm, { password: MEMBER_MESSAGES.weakPassword });
+  if (result !== "ok") return failed(MEMBER_MESSAGES.unavailable);
+  redirect("/members?password_saved=1");
+}
+
+/** Set or reset a password, step 1: the email and the Turnstile token (src/components/forms/Turnstile.tsx puts it in cf-turnstile-response). */
 export async function requestCodeAction(_prev: MemberLoginState, fd: FormData): Promise<MemberLoginState> {
   const email = text(fd, "email").trim();
   if (!isEmail(email)) return state("email", "error", MEMBER_MESSAGES.checkForm, email, { email: MEMBER_MESSAGES.enterEmail });
@@ -48,7 +76,7 @@ export async function requestCodeAction(_prev: MemberLoginState, fd: FormData): 
   }
 }
 
-/** Step 2: the 6 digit code (spaces are ignored). A right code signs in and opens My profile. */
+/** Step 2: the 6 digit code (spaces are ignored). A right code signs in and opens the new password form. */
 export async function verifyCodeAction(_prev: MemberLoginState, fd: FormData): Promise<MemberLoginState> {
   const email = text(fd, "email").trim();
   if (!isEmail(email)) return state("email", "error", MEMBER_MESSAGES.startAgain, "");
@@ -58,7 +86,7 @@ export async function verifyCodeAction(_prev: MemberLoginState, fd: FormData): P
   if (result === "invalid") return state("code", "error", MEMBER_MESSAGES.wrongCode, email);
   if (result === "too_many") return state("code", "error", MEMBER_MESSAGES.tooMany, email);
   if (result !== "ok") return state("code", "error", MEMBER_MESSAGES.unavailable, email);
-  redirect("/members");
+  redirect("/members/password");
 }
 
 /**

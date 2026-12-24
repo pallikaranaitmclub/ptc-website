@@ -115,15 +115,21 @@ public forms do (Cloudflare's test keys locally). It is refused wherever the fak
 
 ## Member login
 
-Club members sign in at `/members/login` (link "Member login" in the main menu and the footer) with a 6 digit code sent to their email, then
+Club members sign in at `/members/login` (link "Member login" in the main menu and the footer) with their email and password, then
 change their own profile at `/members` ("My profile"): the text about them and the four switches (show my profile, photo,
 phone, email). Name, phone and email are shown read only; ExCom changes them in the admin. Saves go live at once, like an admin
-save. There is no sign-up and no password. The page reads and writes only through `member_my_profile()` and
+save. There is no sign-up. The page reads and writes only through `member_my_profile()` and
 `member_update_profile()` (see `docs/database.md`, "Member login"); code in `src/lib/members/`, `src/app/members/`,
 `src/components/members/`. While a member's photo file is on the public site, the photo and profile switches cannot be turned off
 from My profile (same rule as for admins). A save that tries is saved again with those two switches as they were, so bio,
 phone and email changes still save, and the page says photo and profile could not be switched off and to ask ExCom to take
 the photo down.
+
+A member sets, resets or changes that password at `/members/password`: a 6 digit code goes to their email, the right code signs
+them in, and within 15 minutes they choose a password (at least 10 characters, Supabase Auth's minimum for this project). It
+needs a session whose `amr` claim says `otp` and the `ptc-member-password` cookie the code step set for that login (HttpOnly,
+only sent to `/members`, 15 minutes, used once, signed with `FORMS_GATE_SECRET`), so an open session alone cannot change a
+password. It is the same login as the admin pages: an admin who sets a password here signs in to `/admin` with it too.
 
 ### Supabase setup for member login
 
@@ -133,10 +139,10 @@ In addition:
 1. Authentication, Emails, the "Magic Link" template must show the code: include `{{ .Token }}` (the 6 digit code), for example
    "Your code for the club website is {{ .Token }}". Without it members get a link but no code, and the login page cannot use
    a link. Keep the email OTP length at 6 digits (Authentication, Providers, Email).
-2. Create each member's login: Authentication, Users, Add user, with the member's email (tick "Auto Confirm User"; no password
-   needed). Never turn sign-ups on for this.
+2. Create each member's login: Authentication, Users, Add user, with the member's email (tick "Auto Confirm User"; the
+   member sets their own password). Never turn sign-ups on for this.
 3. Before go-live: Authentication, Attack Protection: CAPTCHA protection must stay on (Turnstile). The member login form
-   sends the Turnstile token (action `member_login`) to Supabase Auth with every code request.
+   sends the Turnstile token (action `member_login`) to Supabase Auth with every sign-in and code request.
 4. Before go-live: Authentication, Sign In / Providers, Email: set the email OTP expiry ("Email OTP Expiration") to 600
    seconds (10 minutes).
 5. Link the login to the member's row in the SQL editor (a production write: needs Suresh's yes):
@@ -148,7 +154,7 @@ update public.people set auth_user_id = (select id from auth.users where email =
 
 An email with no login gets "This email isn't set up for member login. Ask ExCom." and no email is sent. A login with no linked
 row sees "Your login isn't linked to a member profile yet. Ask ExCom." An admin can also sign in here with their email; it is
-the same login, but a code sign-in does not open the admin pages (they need the admin password).
+the same login. The password opens the admin pages too; a code sign-in alone does not.
 
 To try it locally with the fake sign-in (`PTC_ADMIN_AUTH=fake`, above), use `member.profile@example.com` with a people row whose
 `auth_user_id` is that fake login (the browser tests' admin seed has one); the code is "sent" to the fake outbox

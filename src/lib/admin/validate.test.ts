@@ -208,7 +208,8 @@ describe("parseSettingsForm: the President's message (president.*)", () => {
 });
 
 describe("parseNewPassword", () => {
-  it("needs 8 characters and the same password twice", () => {
+  it("needs 10 characters (what Supabase Auth asks for) and the same password twice", () => {
+    expect(parseNewPassword(form({ password: "nine-char", password_again: "nine-char" })).ok).toBe(false);
     expect(parseNewPassword(form({ password: "short", password_again: "short" })).ok).toBe(false);
     expect(parseNewPassword(form({ password: "long-enough", password_again: "different" })).ok).toBe(false);
     expect(parseNewPassword(form({ password: "long-enough", password_again: "long-enough" }))).toEqual({ ok: true, value: "long-enough" });

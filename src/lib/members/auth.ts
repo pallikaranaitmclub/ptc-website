@@ -3,8 +3,9 @@ import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { cache } from "react";
 import { readAdminAuthConfig, type AdminAuthConfig } from "@/lib/admin/auth-config";
-import { supabaseForRequest } from "@/lib/admin/auth";
-import { FAKE_SESSION_COOKIE, fakeIssueOtp, fakeSessionUser, fakeSessionValue, fakeUserByEmail, fakeVerifyOtp } from "@/lib/admin/fake-auth";
+import { signIn, supabaseForRequest, type SignInResult } from "@/lib/admin/auth";
+import { FAKE_SESSION_COOKIE, fakeIssueOtp, fakeSession, fakeSessionUser, fakeSessionValue, fakeSetPassword, fakeUserByEmail, fakeVerifyOtp } from "@/lib/admin/fake-auth";
+import { isRecentRecovery, RECOVERY_MAX_AGE_SECONDS, recoveryCookieValid, recoveryCookieValue } from "@/lib/admin/recovery";
 import type { FakeStore } from "@/lib/forms/backend/fake";
 import { formLog } from "@/lib/forms/log";
 import { getFormsRuntime } from "@/lib/forms/runtime";
@@ -14,8 +15,8 @@ import { SupabaseMemberData } from "./supabase-data";
 import { isMemberError, type MemberData, type MemberProfile } from "./types";
 
 /**
- * Member sign-in with a 6 digit code sent by email, and who is signed in on
- * the member pages. It uses the same sign-in setup and session cookies as the
+ * Member sign-in with email and password, the 6 digit email code that lets a
+ * member set or reset that password, and who is signed in on the member pages. It uses the same sign-in setup and session cookies as the
  * admin pages (src/lib/admin/auth-config.ts, auth.ts): Supabase Auth with
  * cookie sessions, or the fake sign-in in tests and local runs. There is no
  * sign-up: Auth is always asked with shouldCreateUser false, so only logins
@@ -71,6 +72,11 @@ const isNoLogin = (e: AuthErr) => e.code === "otp_disabled" || e.code === "signu
 
 export type CodeRequestResult = "sent" | "unknown_email" | "captcha" | "too_many" | "unavailable";
 
+/** The usual sign-in: email and password. Refused without a Turnstile token. */
+export function signInMember(email: string, password: string, captchaToken: string): Promise<SignInResult> {
+  return signIn(email, password, captchaToken, "member_login");
+}
+
 /** Step 1: send a sign-in code to this email if it has a login. Refused without a Turnstile token. */
 export async function requestMemberCode(email: string, captchaToken: string): Promise<CodeRequestResult> {
   // No token: refuse without asking Auth at all.
@@ -111,7 +117,7 @@ export async function requestMemberCode(email: string, captchaToken: string): Pr
 
 export type VerifyCodeResult = "ok" | "invalid" | "too_many" | "unavailable";
 
-/** Step 2: the code from the email. On success the session cookies are set (HttpOnly, by the server only). */
+/** Step 2: the code from the email. On success the session cookies are set (HttpOnly, by the server only), and for 15 minutes the member may choose a password. */
 export async function verifyMemberCode(email: string, code: string): Promise<VerifyCodeResult> {
   const cfg = config();
   if (!cfg) return "unavailable";
@@ -124,12 +130,16 @@ export async function verifyMemberCode(email: string, code: string): Promise<Ver
       path: "/",
       secure: false,
     });
+    await setPasswordGrant(user.id, serverNow().getTime());
     return "ok";
   }
   try {
     const supabase = await supabaseForRequest(cfg);
-    const { error } = await supabase.auth.verifyOtp({ email, token: code, type: "email" });
-    if (!error) return "ok";
+    const { data, error } = await supabase.auth.verifyOtp({ email, token: code, type: "email" });
+    if (!error) {
+      if (data.user?.id) await setPasswordGrant(data.user.id, Date.now());
+      return "ok";
+    }
     if (isRateLimit(error)) return "too_many";
     // otp_expired (403 "Token has expired or is invalid") covers a wrong code too
     if (error.code === "otp_expired" || error.code === "validation_failed" || error.status === 403 || error.status === 400) return "invalid";
@@ -137,6 +147,103 @@ export async function verifyMemberCode(email: string, code: string): Promise<Ver
   } catch {
     return "unavailable";
   }
+}
+
+/**
+ * The password grant: a signed cookie for this login, set when an email code
+ * worked, good for 15 minutes and used once. Choosing a password needs it and
+ * a session signed in by code just now (its amr), so a session left open or
+ * signed in with the old password cannot change the password. It is built like
+ * the admin reset cookie (src/lib/admin/recovery.ts) with its own key, so
+ * neither works in place of the other.
+ */
+export const PASSWORD_GRANT_COOKIE = "ptc-member-password";
+
+function grantKey(): string | null {
+  const secret = process.env.FORMS_GATE_SECRET?.trim();
+  return secret ? `ptc-member-password:${secret}` : null;
+}
+
+const grantOptions = (maxAge: number) => ({ httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/members", maxAge }) as const;
+
+async function setPasswordGrant(userId: string, nowMs: number): Promise<void> {
+  const key = grantKey();
+  if (!key) {
+    formLog("error", "member_password_grant_no_secret", {});
+    return;
+  }
+  (await cookies()).set(PASSWORD_GRANT_COOKIE, recoveryCookieValue(key, userId, nowMs), grantOptions(RECOVERY_MAX_AGE_SECONDS));
+}
+
+/** What /members/password shows: the email code first, or the new password form. */
+export type PasswordStep = { step: "code" | "password"; email: string | null } | { step: "unavailable" };
+
+export async function memberPasswordStep(): Promise<PasswordStep> {
+  await connection();
+  const cfg = config();
+  const key = grantKey();
+  if (!cfg || !key) return { step: "unavailable" };
+  const store = await cookies();
+  let userId: string;
+  let email: string | null;
+  let session: { amr?: unknown };
+  let now: number;
+  if (cfg.kind === "fake") {
+    const fake = fakeSession(cfg.signingKey, store.get(FAKE_SESSION_COOKIE)?.value);
+    if (!fake) return { step: "code", email: null };
+    ({ id: userId, email } = fake.user);
+    session = fake;
+    now = serverNow().getTime();
+  } else {
+    try {
+      const supabase = await supabaseForRequest(cfg);
+      const { data, error } = await supabase.auth.getClaims();
+      const claims = data?.claims;
+      if (error || typeof claims?.sub !== "string") return { step: "code", email: null };
+      userId = claims.sub;
+      email = typeof claims.email === "string" ? claims.email : null;
+      session = claims;
+      now = Date.now();
+    } catch {
+      formLog("error", "member_password_check_failed", {});
+      return { step: "unavailable" };
+    }
+  }
+  const granted = isRecentRecovery(session, now) && recoveryCookieValid(key, store.get(PASSWORD_GRANT_COOKIE)?.value, userId, now);
+  return { step: granted ? "password" : "code", email };
+}
+
+export type SetPasswordResult = "ok" | "expired" | "weak" | "same" | "unavailable";
+
+/** Saves the signed-in member's new password and uses up the grant. They stay signed in on this device. */
+export async function setMemberPassword(password: string): Promise<SetPasswordResult> {
+  const current = await memberPasswordStep();
+  if (current.step === "unavailable") return "unavailable";
+  if (current.step !== "password") return "expired";
+  const cfg = config();
+  if (!cfg) return "unavailable";
+  const store = await cookies();
+  if (cfg.kind === "fake") {
+    const user = fakeSessionUser(cfg.signingKey, store.get(FAKE_SESSION_COOKIE)?.value);
+    if (!user) return "expired";
+    fakeSetPassword(user.id, password);
+  } else {
+    try {
+      const supabase = await supabaseForRequest(cfg);
+      const { error } = await supabase.auth.updateUser({ password });
+      if (error?.code === "same_password") return "same";
+      if (error?.code === "weak_password") return "weak";
+      if (error) {
+        formLog("warn", "member_password_save_failed", { code: error.code ?? null });
+        return "unavailable";
+      }
+    } catch {
+      formLog("warn", "member_password_save_failed", {});
+      return "unavailable";
+    }
+  }
+  store.set(PASSWORD_GRANT_COOKIE, "", grantOptions(0));
+  return "ok";
 }
 
 async function readMemberContext(): Promise<MemberContext> {

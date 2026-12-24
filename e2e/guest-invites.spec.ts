@@ -1,8 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FAKE_ADMIN, FAKE_BOOKING_MEMBER } from "../src/lib/admin/fake-users";
-import { MEMBER_MESSAGES } from "../src/lib/members/messages";
 import { ADMIN_URL, SEED_BOOKING, SEED_GUESTS, SEED_INVITE } from "./admin-seed";
-import { expectNotice, hasSidewaysScroll, signIn, submit } from "./admin-helpers";
+import { expectNotice, hasSidewaysScroll, memberSignIn, signIn, submit } from "./admin-helpers";
 import { BEFORE_PORT, SEED_INVITE as DEFAULT_INVITE, T_BEFORE } from "./celebration-seed";
 import { pinBrowserClock, readStore, uniqueName, useUniqueIp, waitForTurnstile } from "./forms-helpers";
 
@@ -156,15 +155,7 @@ test.describe("on the admin server", () => {
   });
 
   test("My profile: the member's own invite link, its QR code and the WhatsApp text", async ({ page }) => {
-    await page.goto("/members/login");
-    await page.getByLabel("Email").fill(FAKE_BOOKING_MEMBER.email);
-    await waitForTurnstile(page);
-    await submit(page, page.getByRole("button", { name: "Send me a code" }));
-    await expectNotice(page, MEMBER_MESSAGES.codeSent);
-    const code = /\b(\d{6})\b/.exec(store().outbox.filter((m) => m.to === FAKE_BOOKING_MEMBER.email).at(-1)?.text ?? "")?.[1] ?? "";
-    await page.getByLabel("6 digit code").fill(code);
-    await page.getByRole("button", { name: "Sign in" }).click();
-    await page.waitForURL((url) => url.pathname === "/members");
+    await memberSignIn(page, FAKE_BOOKING_MEMBER.email);
 
     const invite = page.getByTestId("invite-guest");
     await expect(invite.getByTestId("invite-link")).toContainText(`/visit?`);

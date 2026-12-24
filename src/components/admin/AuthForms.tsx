@@ -91,7 +91,7 @@ export function NewPasswordForm({ action }: { action: Action }) {
   return (
     <form action={run} aria-label="Choose a new password" className="space-y-6" noValidate>
       {state.status === "error" && <Notice tone="error">{state.message}</Notice>}
-      <Input id="password" name="password" type="password" label="New password" hint="At least 8 characters." autoComplete="new-password" error={state.fieldErrors.password} />
+      <Input id="password" name="password" type="password" label="New password" hint="At least 10 characters." autoComplete="new-password" error={state.fieldErrors.password} />
       <Input id="password_again" name="password_again" type="password" label="New password again" autoComplete="new-password" error={state.fieldErrors.password_again} />
       <button type="submit" disabled={pending} className={buttonClasses("primary", "w-full sm:w-auto")}>
         {pending ? "Saving..." : "Save my new password"}
