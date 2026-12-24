@@ -3,8 +3,8 @@ import { expect, test } from "@playwright/test";
 import { FAKE_ADMIN, FAKE_PROFILE_MEMBER } from "../src/lib/admin/fake-users";
 import { MEMBER_MESSAGES } from "../src/lib/members/messages";
 import { ADMIN_URL, SEED_MEMBER } from "./admin-seed";
-import { expectNotice, hasSidewaysScroll, signIn, submit } from "./admin-helpers";
-import { readStore, waitForTurnstile } from "./forms-helpers";
+import { expectNotice, hasSidewaysScroll, memberSignIn, signIn, submit } from "./admin-helpers";
+import { readStore } from "./forms-helpers";
 
 /** Birthdays and anniversaries: a member adds theirs, an admin sees them and sets where the alert goes. */
 test.use({ baseURL: ADMIN_URL, viewport: { width: 375, height: 812 } });
@@ -12,15 +12,7 @@ test.describe.configure({ mode: "serial" });
 const row = () => readStore(3104).member_special_days.find((r) => r.person_id === SEED_MEMBER.personId);
 
 test("a member adds a birthday on My profile; half a date is refused", async ({ page }) => {
-  await page.goto("/members/login");
-  await page.getByLabel("Email").fill(FAKE_PROFILE_MEMBER.email);
-  await waitForTurnstile(page);
-  await submit(page, page.getByRole("button", { name: "Send me a code" }));
-  await expectNotice(page, MEMBER_MESSAGES.codeSent);
-  const code = /\b(\d{6})\b/.exec(readStore(3104).outbox.filter((m) => m.to === FAKE_PROFILE_MEMBER.email).at(-1)!.text)![1];
-  await page.getByLabel("6 digit code").fill(code);
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await page.waitForURL((url) => url.pathname === "/members");
+  await memberSignIn(page, FAKE_PROFILE_MEMBER.email);
 
   const birthday = page.getByRole("group", { name: /Birthday/ });
   await birthday.getByLabel("Day").selectOption("5");

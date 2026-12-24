@@ -39,12 +39,18 @@ type Props = {
   action: TurnstileAction;
   /** The form the widget belongs to; focus inside it starts loading. */
   formRef: React.RefObject<HTMLFormElement | null>;
+  /** Called each time the widget has a new token. */
+  onToken?: () => void;
 };
 
-export const Turnstile = forwardRef<TurnstileHandle, Props>(function Turnstile({ siteKey, action, formRef }, ref) {
+export const Turnstile = forwardRef<TurnstileHandle, Props>(function Turnstile({ siteKey, action, formRef, onToken }, ref) {
   const box = useRef<HTMLDivElement>(null);
   const widgetId = useRef<string | null>(null);
   const token = useRef("");
+  const onTokenRef = useRef(onToken);
+  useEffect(() => {
+    onTokenRef.current = onToken;
+  }, [onToken]);
   const [wanted, setWanted] = useState(false);
   const [ready, setReady] = useState(false);
 
@@ -81,6 +87,7 @@ export const Turnstile = forwardRef<TurnstileHandle, Props>(function Turnstile({
       appearance: "interaction-only",
       callback: (t: string) => {
         token.current = t;
+        onTokenRef.current?.();
       },
       "expired-callback": () => {
         token.current = "";

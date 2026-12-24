@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeStore } from "@/lib/forms/backend/fake";
-import { FAKE_MEMBER, FAKE_PROFILE_MEMBER } from "@/lib/admin/fake-users";
+import { FAKE_MEMBER, FAKE_PASSWORD_MEMBER, FAKE_PROFILE_MEMBER } from "@/lib/admin/fake-users";
 
 /**
  * Member sign-in with an emailed 6 digit code (A1 to A3), with Supabase Auth,
@@ -31,13 +31,15 @@ const rt = vi.hoisted(() => ({ current: null as unknown }));
 vi.mock("@/lib/forms/runtime", () => ({ getFormsRuntime: () => rt.current }));
 
 import { FAKE_SESSION_COOKIE } from "@/lib/admin/fake-auth";
-import { getMemberContextForAction, requestMemberCode, verifyMemberCode } from "./auth";
+import { getMemberContextForAction, memberPasswordStep, PASSWORD_GRANT_COOKIE, requestMemberCode, setMemberPassword, signInMember, verifyMemberCode } from "./auth";
 
-function client(over: Partial<{ otp: Reply; verify: Reply; claims: Reply; profile: Reply }> = {}) {
+function client(over: Partial<{ otp: Reply; verify: Reply; claims: Reply; profile: Reply; password: Reply; update: Reply }> = {}) {
   const c = {
     auth: {
       signInWithOtp: vi.fn(async () => over.otp ?? { data: {}, error: null }),
       verifyOtp: vi.fn(async () => over.verify ?? { data: { session: {} }, error: null }),
+      signInWithPassword: vi.fn(async () => over.password ?? { data: { session: {} }, error: null }),
+      updateUser: vi.fn(async () => over.update ?? { data: { user: {} }, error: null }),
       getClaims: vi.fn(async () => over.claims ?? { data: null, error: null }),
     },
     rpc: vi.fn(async () => over.profile ?? { data: [], error: null }),
@@ -242,5 +244,116 @@ describe("who is signed in on the member pages", () => {
     await requestMemberCode(FAKE_MEMBER.email, "XXXX.DUMMY.TOKEN.XXXX");
     await verifyMemberCode(FAKE_MEMBER.email, codeIn(store.state.outbox.at(-1)!.text));
     expect((await getMemberContextForAction()).state).toBe("not_linked");
+  });
+});
+
+describe("signing in with email and password", () => {
+  it("without a Turnstile token: refused before any Auth call", async () => {
+    useSupabase();
+    const c = client();
+    expect(await signInMember("nila.membertest@example.com", "a-long-password", "")).toBe("captcha");
+    expect(c.auth.signInWithPassword).not.toHaveBeenCalled();
+  });
+
+  it("passes the email, password and token to Supabase Auth; wrong ones are invalid", async () => {
+    useSupabase();
+    let c = client();
+    expect(await signInMember("nila.membertest@example.com", "a-long-password", "tok")).toBe("ok");
+    expect(c.auth.signInWithPassword).toHaveBeenCalledWith({ email: "nila.membertest@example.com", password: "a-long-password", options: { captchaToken: "tok" } });
+    c = client({ password: { data: {}, error: { status: 400, code: "invalid_credentials", message: "Invalid login credentials" } } });
+    expect(await signInMember("nila.membertest@example.com", "wrong", "tok")).toBe("invalid");
+  });
+
+  it("the fake checks the token with action member_login", async () => {
+    const { verifyTurnstile } = useFake();
+    expect(await signInMember(FAKE_PROFILE_MEMBER.email, FAKE_PROFILE_MEMBER.password, "tok")).toBe("ok");
+    expect(verifyTurnstile).toHaveBeenCalledWith("tok", null, "member_login");
+    expect((await getMemberContextForAction()).state).toBe("member");
+  });
+});
+
+describe("setting a password needs an email code from the last 15 minutes", () => {
+  const signInByCode = async (store: FakeStore, email: string) => {
+    await requestMemberCode(email, "tok");
+    expect(await verifyMemberCode(email, codeIn(store.state.outbox.at(-1)!.text))).toBe("ok");
+  };
+
+  it("signed out: a code is needed and nothing is saved", async () => {
+    useFake();
+    expect(await memberPasswordStep()).toEqual({ step: "code", email: null });
+    expect(await setMemberPassword("a-brand-new-password")).toBe("expired");
+  });
+
+  it("a session signed in with the password cannot change it without a code", async () => {
+    useFake();
+    await signInMember(FAKE_PROFILE_MEMBER.email, FAKE_PROFILE_MEMBER.password, "tok");
+    expect(await memberPasswordStep()).toEqual({ step: "code", email: FAKE_PROFILE_MEMBER.email });
+    expect(await setMemberPassword("a-brand-new-password")).toBe("expired");
+  });
+
+  it("after the code: the new password works, the old one does not, and the grant is used up", async () => {
+    const { store } = useFake();
+    await signInByCode(store, FAKE_PASSWORD_MEMBER.email);
+    expect(jar.get(PASSWORD_GRANT_COOKIE)?.options).toMatchObject({ httpOnly: true, sameSite: "lax", path: "/members", maxAge: 900 });
+    expect(await memberPasswordStep()).toEqual({ step: "password", email: FAKE_PASSWORD_MEMBER.email });
+    expect(await setMemberPassword("a-brand-new-password")).toBe("ok");
+    expect(jar.get(PASSWORD_GRANT_COOKIE)?.value).toBe("");
+    expect(await setMemberPassword("another-new-password")).toBe("expired");
+    jar.clear();
+    expect(await signInMember(FAKE_PASSWORD_MEMBER.email, FAKE_PASSWORD_MEMBER.password, "tok")).toBe("invalid");
+    expect(await signInMember(FAKE_PASSWORD_MEMBER.email, "a-brand-new-password", "tok")).toBe("ok");
+  });
+
+  it("another member's grant, or an old one, is refused", async () => {
+    const { store } = useFake();
+    await signInByCode(store, FAKE_MEMBER.email);
+    const others = jar.get(PASSWORD_GRANT_COOKIE)!;
+    jar.clear();
+    await signInByCode(store, FAKE_PROFILE_MEMBER.email);
+    const own = jar.get(PASSWORD_GRANT_COOKIE)!;
+    jar.set(PASSWORD_GRANT_COOKIE, others);
+    expect(await setMemberPassword("a-brand-new-password")).toBe("expired");
+    jar.set(PASSWORD_GRANT_COOKIE, own);
+    vi.useFakeTimers({ now: Date.now() + 16 * 60 * 1000 });
+    try {
+      expect(await setMemberPassword("a-brand-new-password")).toBe("expired");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  describe("Supabase", () => {
+    const fresh = (method: string) => ({
+      data: { claims: { sub: FAKE_PROFILE_MEMBER.id, email: FAKE_PROFILE_MEMBER.email, amr: [{ method, timestamp: Math.floor(Date.now() / 1000) }] } },
+      error: null,
+    });
+    const verify = { data: { session: {}, user: { id: FAKE_PROFILE_MEMBER.id } }, error: null };
+
+    it("saves with updateUser after a code; a password session is refused even with the cookie", async () => {
+      useSupabase();
+      vi.stubEnv("FORMS_GATE_SECRET", "test-gate-secret-not-real");
+      let c = client({ verify, claims: fresh("otp") });
+      await verifyMemberCode(FAKE_PROFILE_MEMBER.email, "123456");
+      const grant = jar.get(PASSWORD_GRANT_COOKIE)!;
+      expect(await setMemberPassword("a-brand-new-password")).toBe("ok");
+      expect(c.auth.updateUser).toHaveBeenCalledWith({ password: "a-brand-new-password" });
+      jar.set(PASSWORD_GRANT_COOKIE, grant);
+      c = client({ claims: fresh("password") });
+      expect(await setMemberPassword("a-brand-new-password")).toBe("expired");
+      expect(c.auth.updateUser).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["same_password", "same"],
+      ["weak_password", "weak"],
+      ["unexpected_failure", "unavailable"],
+    ])("updateUser error %s -> %s, and the member can try again", async (code, result) => {
+      useSupabase();
+      vi.stubEnv("FORMS_GATE_SECRET", "test-gate-secret-not-real");
+      client({ verify, claims: fresh("otp"), update: { data: null, error: { status: 422, code } } });
+      await verifyMemberCode(FAKE_PROFILE_MEMBER.email, "123456");
+      expect(await setMemberPassword("a-brand-new-password")).toBe(result);
+      expect((await memberPasswordStep()).step).toBe("password");
+    });
   });
 });

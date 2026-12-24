@@ -2,8 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { FAKE_ADMIN, FAKE_BOOKING_MEMBER } from "../src/lib/admin/fake-users";
 import { MEMBER_MESSAGES } from "../src/lib/members/messages";
 import { ADMIN_URL, SEED_BOOKING, SEED_T360 } from "./admin-seed";
-import { expectNotice, hasSidewaysScroll, signIn, submit } from "./admin-helpers";
-import { readStore, waitForTurnstile } from "./forms-helpers";
+import { expectNotice, hasSidewaysScroll, memberSignIn, signIn, submit } from "./admin-helpers";
+import { readStore } from "./forms-helpers";
 
 /**
  * Role booking on the website (slice 1) on the admin server (port 3104, fake
@@ -18,20 +18,8 @@ test.describe.configure({ mode: "serial" });
 
 const PAGE = `/meetings/${SEED_BOOKING.number}`;
 const store = () => readStore(3104);
-const latestCode = (email: string) => /\b(\d{6})\b/.exec(store().outbox.filter((m) => m.to === email).at(-1)?.text ?? "")?.[1] ?? "";
 const row = (page: Page, role: string) => page.getByTestId("slot-row").and(page.locator(`[data-slot="${role}"]`));
 const slotOf = (role: string) => store().meeting_role_slots.find((s) => s.meeting_id === SEED_BOOKING.meetingId && s.role_name === role);
-
-async function memberSignIn(page: Page): Promise<void> {
-  await page.goto("/members/login");
-  await page.getByLabel("Email").fill(FAKE_BOOKING_MEMBER.email);
-  await waitForTurnstile(page);
-  await submit(page, page.getByRole("button", { name: "Send me a code" }));
-  await expectNotice(page, MEMBER_MESSAGES.codeSent);
-  await page.getByLabel("6 digit code").fill(latestCode(FAKE_BOOKING_MEMBER.email));
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await page.waitForURL((url) => url.pathname === "/members");
-}
 
 test("a visitor sees the board with names only by consent, Guest for a guest, and a member login link; no Book buttons", async ({ page }) => {
   await page.goto(PAGE);
@@ -57,7 +45,7 @@ test("the board fits a 375px phone with no sideways scroll", async ({ page }) =>
 });
 
 test("scenario 1, 2, 5, 6: a member books a role, adds speech details, sees it in My upcoming roles, then withdraws", async ({ page }) => {
-  await memberSignIn(page);
+  await memberSignIn(page, FAKE_BOOKING_MEMBER.email);
   await expect(page.getByTestId("my-roles")).toContainText("No roles booked on the website yet.");
 
   await page.goto(PAGE);

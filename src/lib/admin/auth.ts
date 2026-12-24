@@ -151,13 +151,14 @@ async function fakeTurnstileOk(token: string, action: TurnstileAction): Promise<
 const isCaptchaError = (error: { code?: string; message?: string }) =>
   error.code === "captcha_failed" || /captcha/i.test(error.message ?? "");
 
-export async function signIn(email: string, password: string, captchaToken: string): Promise<SignInResult> {
+/** Email and password, for the admin sign-in and (action member_login) the member sign-in: it is the same login. */
+export async function signIn(email: string, password: string, captchaToken: string, action: TurnstileAction = "admin_login"): Promise<SignInResult> {
   const cfg = config();
   if (!cfg) return "unavailable";
   // No token: refuse without asking Auth at all.
   if (!captchaToken) return "captcha";
   if (cfg.kind === "fake") {
-    if (!(await fakeTurnstileOk(captchaToken, "admin_login"))) return "captcha";
+    if (!(await fakeTurnstileOk(captchaToken, action))) return "captcha";
     const user = fakeCheckPassword(email, password);
     if (!user) return "invalid";
     (await cookies()).set(FAKE_SESSION_COOKIE, fakeSessionValue(cfg.signingKey, user.id, "password", serverNow()), {

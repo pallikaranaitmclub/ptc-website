@@ -1,8 +1,7 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { FAKE_BOOKING_MEMBER, FAKE_HELPER, FAKE_MEMBER, FAKE_PROFILE_MEMBER } from "../src/lib/admin/fake-users";
-import { MEMBER_MESSAGES } from "../src/lib/members/messages";
 import { DAY_MESSAGES } from "../src/lib/meeting-day/messages";
-import { expectNotice, hasSidewaysScroll, seriousAxe, submit } from "./admin-helpers";
+import { expectNotice, hasSidewaysScroll, memberSignIn, seriousAxe, submit } from "./admin-helpers";
 import { readStore, TEST_IP_HEADER, uniqueIp, waitForTurnstile } from "./forms-helpers";
 import { DAY_PORT, DAY_URL, SEED_DAY } from "./meeting-day-seed";
 
@@ -21,19 +20,7 @@ const TIMER = `/members/meeting/${SEED_DAY.number}/timer`;
 const AH = `/members/meeting/${SEED_DAY.number}/ah-counter`;
 const GRAM = `/members/meeting/${SEED_DAY.number}/grammarian`;
 const store = () => readStore(DAY_PORT);
-const latestCode = (email: string) => /\b(\d{6})\b/.exec(store().outbox.filter((m) => m.to === email).at(-1)?.text ?? "")?.[1] ?? "";
 const meetingRows = <T extends { meeting_id: string }>(rows: T[]) => rows.filter((r) => r.meeting_id === SEED_DAY.meetingId);
-
-async function memberSignIn(page: Page, email: string): Promise<void> {
-  await page.goto("/members/login");
-  await page.getByLabel("Email").fill(email);
-  await waitForTurnstile(page);
-  await submit(page, page.getByRole("button", { name: "Send me a code" }));
-  await expectNotice(page, MEMBER_MESSAGES.codeSent);
-  await page.getByLabel("6 digit code").fill(latestCode(email));
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await page.waitForURL((url) => url.pathname === "/members");
-}
 
 /** A fresh guest phone: its own cookies and its own IP. */
 async function guestPage(browser: Browser): Promise<Page> {
