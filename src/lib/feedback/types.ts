@@ -6,7 +6,7 @@
  * doors: supabase.ts (the real functions) and fake.ts (tests and local runs).
  */
 
-export const VOTE_CATEGORIES = ["best_speaker", "best_evaluator", "best_table_topics", "best_role_player"] as const;
+export const VOTE_CATEGORIES = ["best_speaker", "best_evaluator", "best_table_topics", "best_role_player", "best_tag_role_player"] as const;
 export type VoteCategory = (typeof VOTE_CATEGORIES)[number];
 
 export const CATEGORY_LABELS: Record<VoteCategory, string> = {
@@ -14,6 +14,8 @@ export const CATEGORY_LABELS: Record<VoteCategory, string> = {
   best_evaluator: "Best Evaluator",
   best_table_topics: "Best Table Topics Speaker",
   best_role_player: "Best Role Player",
+  // TAG: Timer, Ah-Counter and Grammarian
+  best_tag_role_player: "Best TAG Role Player",
 };
 
 export const isVoteCategory = (v: unknown): v is VoteCategory => typeof v === "string" && (VOTE_CATEGORIES as readonly string[]).includes(v);

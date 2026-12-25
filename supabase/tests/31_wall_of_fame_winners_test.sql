@@ -62,7 +62,7 @@ begin
   perform tests.as_owner();
   delete from public.awards where meeting_id = tests.wm(910);
   insert into public.awards (person_id, meeting_id, category, title, awarded_on, published) values
-    (tests.wp(2), tests.wm(910), 'meeting_award', 'Best TAG Role Player', '2026-03-08', true),
+    (tests.wp(2), tests.wm(910), 'meeting_award', 'Best Smile', '2026-03-08', true),
     (tests.wp(2), tests.wm(910), 'meeting_award', 'Best Speaker', '2026-03-08', true);
   perform tests.as_anon();
   perform tests.ok(cardinality(tests.wall(910)) = 4, 'DB31 another award or a tie is kept', tests.wall(910)::text);

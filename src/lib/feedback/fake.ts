@@ -67,6 +67,7 @@ export function voteCategory(roleName: string): VoteCategory {
   if (kind === "speech") return "best_speaker";
   if (kind === "table_topics") return "best_table_topics";
   if (/^(speech )?evaluator( [0-9]{1,2})?$/.test(nameKey(roleName))) return "best_evaluator";
+  if (/^(timer|ah[ -]?counter|grammarian)$/.test(nameKey(roleName))) return "best_tag_role_player";
   return "best_role_player";
 }
 

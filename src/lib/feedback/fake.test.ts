@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FakeStore, type FakeMeetingRow, type FakePersonRow, type FakeRoleSlotRow } from "@/lib/forms/backend/fake";
-import { FakeRoomGate, FakeRoomSession } from "./fake";
+import { FakeRoomGate, FakeRoomSession, voteCategory } from "./fake";
 import { isRoomError, type RoomErrorReason } from "./types";
 
 /**
@@ -112,6 +112,11 @@ describe("the room read door", () => {
     expect(room.slipTargets).toEqual([{ targetId: "00000000-0000-4000-8000-000000000401", fullName: "Member Test" }]);
     await t.gate.roomSubmitSlip({ gateSecret: SECRET, ipHash: "ip1", code: CODE, targetId: "00000000-0000-4000-8000-000000000401", wentWell: "Good", tryNext: null, writerName: null });
     expect(t.store.state.feedback_slips.at(-1)).toMatchObject({ speaker_person_id: pid(4) });
+  });
+
+  it("puts the Timer, Ah-Counter and Grammarian under Best TAG Role Player", () => {
+    for (const r of ["Timer", "Ah Counter", "ah-counter", "AhCounter", " Grammarian "]) expect(voteCategory(r), r).toBe("best_tag_role_player");
+    for (const r of ["Toastmaster of the Day", "General Evaluator", "Table Topics Master", "Sergeant at Arms"]) expect(voteCategory(r), r).toBe("best_role_player");
   });
 
   it("lists candidates only while voting is open", async () => {
