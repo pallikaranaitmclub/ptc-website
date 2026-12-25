@@ -27,6 +27,8 @@ export const SEED_DAY = {
   ah: { personId: id(13), name: "Anbu Ahdaytest" },
   speaker: { personId: id(14), name: "Selvi Speakerdaytest" },
   evaluator: { personId: id(15), name: "Eswar Evaldaytest" },
+  /** A member who never took a role (role report). */
+  idle: { personId: id(17), name: "Ila Idledaytest" },
   topicsGuest: "Topics Walkindaytest",
   registered: { id: id(21), name: "Priya Registereddaytest", phone: "+91 98765 43001" },
   /** Recaps and history: meeting #129, the Sunday before, already over. */
@@ -62,6 +64,7 @@ export function meetingDaySeedState(): Partial<FakeState> {
       person(SEED_DAY.speaker.personId, SEED_DAY.speaker.name, FAKE_BOOKING_MEMBER.id),
       person(SEED_DAY.evaluator.personId, SEED_DAY.evaluator.name),
       person(SEED_DAY.past.grammarian.personId, SEED_DAY.past.grammarian.name, null, true),
+      person(SEED_DAY.idle.personId, SEED_DAY.idle.name),
     ],
     meetings: [
       { id: SEED_DAY.meetingId, number: SEED_DAY.number, title: `Meeting #${SEED_DAY.number}`, theme: null, starts_at: "2026-12-02T04:30:00.000Z", ends_at: "2026-12-02T06:30:00.000Z", status: "published", kind: "regular", venue_override: null, agenda: [], recap: null, role_booking: "site" },
