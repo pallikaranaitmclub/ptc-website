@@ -4,6 +4,7 @@ import { useActionState, useEffect, useRef, type ReactNode } from "react";
 import { IDLE, type AdminActionState } from "@/lib/admin/action-state";
 import type { AdminAward, AdminFaq, AdminMilestone, AdminOfficer, AdminTestimonial } from "@/lib/admin/types";
 import { AWARD_CATEGORIES, AWARD_TITLES, MILESTONE_BODY_MAX, MILESTONE_KINDS, OFFICER_NOTE_MAX, QUOTE_MAX, ROLE_LABEL_MAX, BYLINE_MAX } from "@/lib/admin/validate";
+import { RESOURCE_CATEGORIES, type AdminResource } from "@/lib/resources/resources";
 import { OFFICER_ROLES } from "@/lib/content/officer-roles";
 import { buttonClasses } from "@/components/ui/Button";
 import { CountedTextArea } from "./CountedTextArea";
@@ -191,6 +192,40 @@ export function FaqForm({ faq, action }: { faq: AdminFaq | null; action: Action 
             <Input id="faq-question" name="question" label="Question" defaultValue={faq?.question} error={e.question} hint="As a guest would ask it." />
             <TextArea id="faq-answer" name="answer" label="Answer" defaultValue={faq?.answer} error={e.answer} rows={5} hint="Short and plain. Only facts the club has agreed." />
             <Switch id="faq-published" name="published" label="Show on the website" explanation={PUBLISHED_EXPLAIN} defaultChecked={faq?.published ?? true} />
+          </div>
+        </>
+      )}
+    </FormFrame>
+  );
+}
+
+export function ResourceForm({ resource, action }: { resource: AdminResource | null; action: Action }) {
+  return (
+    <FormFrame label={resource ? "Edit resource" : "Add a resource"} action={action} submit={resource ? "Save changes" : "Add this resource"}>
+      {(e) => (
+        <>
+          {resource && <input type="hidden" name="id" value={resource.id} />}
+          <div className={`${cardClass} space-y-5`}>
+            <Input id="resource-title" name="title" label="Title" defaultValue={resource?.title} error={e.title} hint="What it helps with, in a few words." />
+            <Input
+              id="resource-url"
+              name="url"
+              type="url"
+              inputMode="url"
+              label="Link"
+              defaultValue={resource?.url}
+              error={e.url}
+              hint="For Toastmasters material, link to toastmasters.org. Do not upload copies."
+            />
+            <Select id="resource-category" name="category" label="Group" options={RESOURCE_CATEGORIES} defaultValue={resource?.category} placeholder="Choose a group" error={e.category} />
+            <TextArea id="resource-note" name="note" label="Note" optional defaultValue={resource?.note} error={e.note} rows={2} hint="One line under the title, if it needs one." />
+            <Switch
+              id="resource-published"
+              name="published"
+              label="Show to members"
+              explanation="When this is on, signed-in members see it. Turn it off to keep it as a draft only admins see."
+              defaultChecked={resource?.published ?? true}
+            />
           </div>
         </>
       )}

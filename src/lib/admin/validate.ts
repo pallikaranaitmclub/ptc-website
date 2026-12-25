@@ -6,6 +6,7 @@
 import { SETTING_KEYS, TEXT_SETTING_MAX, cleanUrl, normalizeMultiline, phoneDigitsOf } from "@/lib/content/settings";
 import { indiaToUtc } from "./times";
 import { OFFICER_ROLES } from "@/lib/content/officer-roles";
+import { cleanResourceUrl, isResourceCategory, RESOURCE_NOTE_MAX, RESOURCE_TITLE_MAX, type ResourceInput } from "@/lib/resources/resources";
 import type { AgendaRow, AwardCategory, FaqInput, MeetingGuest, MeetingInput, MeetingKind, PersonInput, PersonKind, Setting, TestimonialInput } from "./types";
 
 export type FieldErrors = Record<string, string>;
@@ -347,6 +348,21 @@ export function parseFaqForm(fd: FormData): Parsed<FaqInput> {
   else if (chars(answer) > 2000) errors.answer = "Keep the answer to 2,000 characters or fewer.";
   if (Object.keys(errors).length > 0) return { ok: false, fieldErrors: errors };
   return { ok: true, value: { question, answer, published: on(fd, "published") } };
+}
+
+export function parseResourceForm(fd: FormData): Parsed<ResourceInput> {
+  const errors: FieldErrors = {};
+  const title = str(fd, "title");
+  if (title === "") errors.title = "Write a title.";
+  else if (chars(title) > RESOURCE_TITLE_MAX) errors.title = `Keep the title to ${RESOURCE_TITLE_MAX} characters or fewer.`;
+  const url = cleanResourceUrl(str(fd, "url"));
+  if (!url) errors.url = "Paste the full link, starting with https://";
+  const category = str(fd, "category");
+  if (!isResourceCategory(category)) errors.category = "Choose the group from the list.";
+  const note = str(fd, "note");
+  if (chars(note) > RESOURCE_NOTE_MAX) errors.note = `Keep the note to ${RESOURCE_NOTE_MAX} characters or fewer.`;
+  if (Object.keys(errors).length > 0 || !url || !isResourceCategory(category)) return { ok: false, fieldErrors: errors };
+  return { ok: true, value: { category, title, url, note: note || null, published: on(fd, "published") } };
 }
 
 export const QUOTE_MAX = 400;

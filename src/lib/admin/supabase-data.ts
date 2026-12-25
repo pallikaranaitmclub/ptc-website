@@ -55,6 +55,7 @@ import {
   type WeeklyStatus,
 } from "./types";
 import { specialDaysFromColumns, specialDaysToColumns, type SpecialDays, type SpecialDaysColumns } from "@/lib/special-days/dates";
+import type { AdminResource, ResourceInput } from "@/lib/resources/resources";
 import { countLog, type WeeklyRunOutcome } from "@/lib/weekly/store";
 import type { WeeklyMessage } from "@/lib/weekly/planner";
 import { GUEST_MESSAGES, type GuestMessage, type GuestStage } from "@/lib/guests/planner";
@@ -371,6 +372,10 @@ type OfficerRow = {
 
 const AWARD_COLUMNS = "id, person_id, meeting_id, category, title, awarded_on, published, people(full_name), meetings(number)";
 const MILESTONE_COLUMNS = "id, happened_on, title, body, kind, meeting_id, published, meetings(number)";
+type ResourceRow = Omit<AdminResource, "sortOrder"> & { sort_order: number };
+
+const RESOURCE_COLUMNS = "id, category, title, url, note, sort_order, published";
+
 const FAQ_COLUMNS = "id, question, answer, sort_order, published";
 const TESTIMONIAL_COLUMNS = "id, person_id, quote, byline, consent, published, sort_order, people(full_name)";
 const OFFICER_COLUMNS = "id, person_id, role, term_label, sort_order, note, people(full_name)";
@@ -400,6 +405,8 @@ const toMilestone = (m: MilestoneRow): AdminMilestone => ({
 
 const toFaq = (f: FaqRow): AdminFaq => ({ id: f.id, question: f.question, answer: f.answer, sortOrder: f.sort_order, published: f.published });
 
+const toResource = ({ sort_order, ...r }: ResourceRow): AdminResource => ({ ...r, sortOrder: sort_order });
+
 const toTestimonial = (t: TestimonialRow): AdminTestimonial => ({
   id: t.id,
   personId: t.person_id,
@@ -421,7 +428,7 @@ const toOfficer = (o: OfficerRow): AdminOfficer => ({
   note: o.note,
 });
 
-type ClubTable = "awards" | "milestones" | "faqs" | "testimonials" | "officer_terms";
+type ClubTable = "awards" | "milestones" | "faqs" | "testimonials" | "officer_terms" | "club_resources";
 
 type PhotoRow = {
   id: string;
@@ -968,12 +975,12 @@ export class SupabaseAdminData implements AdminData {
   }
 
   /** The next sort_order for a new row: one more than the largest. */
-  private async nextOrder(table: "faqs" | "testimonials"): Promise<number> {
+  private async nextOrder(table: "faqs" | "testimonials" | "club_resources"): Promise<number> {
     const rows = check(await this.db.from(table).select("sort_order").order("sort_order", { ascending: false }).limit(1)) as { sort_order: number }[];
     return rows.length > 0 ? rows[0].sort_order + 1 : 0;
   }
 
-  private async reorder(table: "faqs" | "testimonials", ids: string[]): Promise<void> {
+  private async reorder(table: "faqs" | "testimonials" | "club_resources", ids: string[]): Promise<void> {
     // One small update per row, in order; the lists are short.
     for (const [i, id] of ids.entries()) {
       const rows = check(await this.db.from(table).update({ sort_order: i }).eq("id", id).select("id")) as { id: string }[];
@@ -1057,6 +1064,30 @@ export class SupabaseAdminData implements AdminData {
 
   setFaqOrder(ids: string[]): Promise<void> {
     return this.reorder("faqs", ids);
+  }
+
+  async listResources(): Promise<AdminResource[]> {
+    const rows = check(await this.db.from("club_resources").select(RESOURCE_COLUMNS).order("sort_order").order("created_at").limit(LIST_LIMIT)) as ResourceRow[];
+    return rows.map(toResource);
+  }
+
+  async getResource(id: string): Promise<AdminResource | null> {
+    const row = await this.one<ResourceRow>("club_resources", RESOURCE_COLUMNS, id);
+    return row ? toResource(row) : null;
+  }
+
+  async saveResource(id: string | null, r: ResourceInput): Promise<string> {
+    const values: Record<string, unknown> = { ...r };
+    if (id === null) values.sort_order = await this.nextOrder("club_resources");
+    return this.write("club_resources", id, values);
+  }
+
+  deleteResource(id: string): Promise<void> {
+    return this.remove("club_resources", id);
+  }
+
+  setResourceOrder(ids: string[]): Promise<void> {
+    return this.reorder("club_resources", ids);
   }
 
   async listTestimonials(): Promise<AdminTestimonial[]> {

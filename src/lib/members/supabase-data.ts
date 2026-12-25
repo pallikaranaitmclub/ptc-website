@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { RoleDetails } from "@/lib/roles/site-booking";
+import type { ClubResource } from "@/lib/resources/resources";
 import { specialDaysFromColumns, specialDaysToColumns, type SpecialDays, type SpecialDaysColumns } from "@/lib/special-days/dates";
 import { MemberError, type MemberData, type MemberProfile, type MemberProfileInput, type MyRole } from "./types";
 
@@ -136,6 +137,12 @@ export class SupabaseMemberData implements MemberData {
     const { data, error } = await this.db.rpc("member_invite_code");
     if (error) throw toMemberError(error);
     return typeof data === "string" ? data : null;
+  }
+
+  async clubResources(): Promise<ClubResource[]> {
+    const { data, error } = await this.db.rpc("member_club_resources");
+    if (error) throw toMemberError(error);
+    return (data as ClubResource[] | null) ?? [];
   }
 
   async mySpecialDays(): Promise<SpecialDays | null> {

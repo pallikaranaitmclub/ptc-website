@@ -6,6 +6,7 @@
  */
 
 import type { SpecialDays } from "@/lib/special-days/dates";
+import type { AdminResource, ResourceInput } from "@/lib/resources/resources";
 import type { AgendaPlan } from "@/lib/roles/agenda";
 import type { RoleDetails } from "@/lib/roles/site-booking";
 
@@ -479,6 +480,14 @@ export interface AdminData {
   deleteFaq(id: string): Promise<void>;
   /** sort_order = position in this list. */
   setFaqOrder(ids: string[]): Promise<void>;
+
+  /** public.club_resources (links for members), in their order. A new one goes last. */
+  listResources(): Promise<AdminResource[]>;
+  getResource(id: string): Promise<AdminResource | null>;
+  saveResource(id: string | null, input: ResourceInput): Promise<string>;
+  deleteResource(id: string): Promise<void>;
+  /** sort_order = position in this list (one group's ids). */
+  setResourceOrder(ids: string[]): Promise<void>;
 
   /** In their order on the website. A new one goes last. */
   listTestimonials(): Promise<AdminTestimonial[]>;

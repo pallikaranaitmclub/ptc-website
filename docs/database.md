@@ -18,6 +18,7 @@ Supabase Postgres. Migrations live in `supabase/migrations` (forward only, appli
 | testimonials | quotes with consent | admins; `public_testimonials()` |
 | newsletters | issues with PDF and cover | admins; `public_newsletters()` |
 | faqs | questions and answers | admins; `public_faqs()` |
+| club_resources | links for members: category, title, https link, note, order, shown or draft (`20261226100000_club_resources.sql`) | admins; linked members read the shown ones with `member_club_resources()`; never public |
 | guestbook_entries | wishes; pending, approved or rejected | admins; approved via `public_guestbook()` |
 | guest_registrations | guest visit sign-ups, with `invited_by` (person, from an invite link), `email_opt_in_at`, `stage` and its dates, `emails_stopped_at` | admins only; written by a door; stage changed by admins (audited) |
 | invite_codes | one invite code per person (16 hex characters), made by a trigger | admins read only; a member reads their own with `member_invite_code()`; no audit trigger |
