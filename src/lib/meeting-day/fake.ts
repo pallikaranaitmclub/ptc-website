@@ -2,8 +2,9 @@ import { randomBytes } from "node:crypto";
 import type { FakeGuestRow, FakeMeetingRow, FakeState, FakeStore } from "@/lib/forms/backend/fake";
 import { indiaDate } from "@/lib/forms/visit-dates";
 import { RoomError } from "@/lib/feedback/types";
-import { fakeMeetingRecap, fakePersonHistory } from "@/lib/recap/fake";
+import { fakeMeetingRecap, fakePersonHistory, fakeRoleReport } from "@/lib/recap/fake";
 import { historyFromJson, recapFromJson } from "@/lib/recap/parse";
+import { roleReportFromJson, type RoleReport } from "@/lib/recap/role-report";
 import type { MeetingRecap, PersonHistory } from "@/lib/recap/types";
 import type { FakeAhEntryRow, FakeGrammarEntryRow, FakeTimerEntryRow } from "./fake-tables";
 import { TIMER_DEFAULTS, timerResult } from "./logic";
@@ -767,6 +768,11 @@ export class FakeDaySession extends FakeDay implements DaySessionDoors {
     if (!this.isAdmin()) throw new RoomError("signed_out");
     if (!this.s.people.some((p) => p.id === personId)) throw new RoomError("unavailable");
     return historyFromJson(fakePersonHistory(this.s, personId, this.now()))!;
+  }
+
+  async roleReport(): Promise<RoleReport> {
+    if (!this.isAdmin()) throw new RoomError("signed_out");
+    return roleReportFromJson(fakeRoleReport(this.s, this.now()))!;
   }
 
   async myTools(): Promise<MyMeetingTool[]> {
