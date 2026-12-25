@@ -5,7 +5,8 @@ import { meetingDayKind } from "@/lib/meeting-day/fake";
 
 /**
  * The recap and history functions on the fake store, for tests and local
- * runs only. They copy 20261224090000_recap_history.sql and return the same
+ * runs only. They copy 20261224090000_recap_history.sql (and
+ * 20261226100000_t360_speech_details.sql) and return the same
  * jsonb shape, which src/lib/recap/parse.ts then reads like the real one.
  */
 
@@ -67,10 +68,10 @@ function heldRoles(s: FakeState, m: FakeMeetingRow): Held[] {
             person_id: x.person_id,
             holder_name: person(x.person_id)?.full_name ?? x.t360_name,
             is_guest: false,
-            speech_title: null,
-            pathways_path: null,
-            pathways_level: null,
-            project: null,
+            speech_title: x.speech_title ?? null,
+            pathways_path: x.pathways_path ?? null,
+            pathways_level: x.pathways_level ?? null,
+            project: x.project ?? null,
             word: null,
           }));
   return rows.sort((a, b) => kindOrder(a.kind) - kindOrder(b.kind) || byText(a.role_name.toLowerCase(), b.role_name.toLowerCase()) || byText(a.holder_name ?? "", b.holder_name ?? ""));
@@ -150,10 +151,10 @@ export function fakePersonHistory(s: FakeState, personId: string, now: Date): Re
       title: onDate[0]?.title ?? null,
       role_name: r.role_name,
       kind: meetingDayKind(r.role_name),
-      speech_title: null,
-      pathways_path: null,
-      pathways_level: null,
-      project: null,
+      speech_title: r.speech_title ?? null,
+      pathways_path: r.pathways_path ?? null,
+      pathways_level: r.pathways_level ?? null,
+      project: r.project ?? null,
     });
   }
   roles.sort(
