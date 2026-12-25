@@ -183,3 +183,54 @@ export function fakePersonHistory(s: FakeState, personId: string, now: Date): Re
       .map((a) => ({ title: a.title, category: a.category, awarded_on: a.awarded_on, meeting_number: a.meeting_id ? (meetingOf(a.meeting_id)?.number ?? null) : null })),
   };
 }
+
+/** `today` minus whole months, as Postgres does it: a day the month lacks becomes its last day. */
+function monthsBefore(ymd: string, months: number): string {
+  const [y, m, d] = ymd.split("-").map(Number);
+  const last = new Date(Date.UTC(y, m - months, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m - 1 - months, Math.min(d, last))).toISOString().slice(0, 10);
+}
+
+/** As public.admin_role_report (20261226090000_role_report.sql), without its admin check. */
+export function fakeRoleReport(s: FakeState, now: Date): Record<string, unknown> {
+  const today = indiaDate(now);
+  const three = monthsBefore(today, 3);
+  const six = monthsBefore(today, 6);
+  const inSix = (date: string) => date >= six && date <= today;
+  const dateOf = (m: FakeMeetingRow) => indiaDate(new Date(m.starts_at));
+  const published = s.meetings.filter((m) => m.status === "published");
+  const siteDates = new Set(published.filter((m) => m.role_booking === "site").map(dateOf));
+  const booked = s.meeting_roles.filter((r) => r.status === "booked").flatMap((r) => {
+    const t = s.t360_meetings.find((x) => x.t360_meeting_id === r.t360_meeting_id);
+    return t ? [{ ...r, date: t.meeting_date }] : [];
+  });
+  return {
+    today,
+    three_from: three,
+    six_from: six,
+    members: s.people
+      .filter((p) => (p.kind ?? "member") === "member")
+      .map((p) => {
+        const roles = fakePersonHistory(s, p.id, now).roles as { meeting_date: string; kind: string | null }[];
+        return {
+          id: p.id,
+          name: p.full_name,
+          last_role_on: roles[0]?.meeting_date ?? null,
+          roles: roles.filter((r) => r.meeting_date >= six).map((r) => ({ meeting_date: r.meeting_date, kind: r.kind })),
+        };
+      }),
+    meetings: published
+      .filter((m) => inSix(dateOf(m)))
+      .map((m) => ({
+        number: m.number,
+        meeting_date: dateOf(m),
+        has_roles:
+          m.role_booking === "site"
+            ? s.meeting_role_slots.some((x) => x.meeting_id === m.id && (x.person_id !== null || x.guest_name !== null))
+            : booked.some((r) => r.date === dateOf(m)),
+      })),
+    unlinked: booked
+      .filter((r) => r.person_id === null && inSix(r.date) && !siteDates.has(r.date))
+      .map((r) => ({ t360_name: r.t360_name, meeting_date: r.date })),
+  };
+}

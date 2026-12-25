@@ -13,6 +13,7 @@ export const ADMIN_NAV = [
   { href: "/admin/messages", label: "Messages" },
   { href: "/admin/guestbook", label: "Guestbook" },
   { href: "/admin/meetings", label: "Meetings" },
+  { href: "/admin/role-report", label: "Role report" },
   { href: "/admin/awards", label: "Awards" },
   { href: "/admin/journey", label: "Journey" },
   { href: "/admin/faqs", label: "FAQs" },

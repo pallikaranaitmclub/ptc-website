@@ -329,6 +329,7 @@ Migration `20261224090000_recap_history.sql`, tests `supabase/tests/28_recap_his
 | member_meeting_recap(p_number) | the meeting's TMOD or an admin, any time | as above, each role also with `name` (full, guest or T360 name), `pathways_path`, `pathways_level`, `project`; each winner with `name` | `42501`, `PT404` `meeting_not_found`, `PT403` `not_room_host` |
 | member_my_history() | authenticated | jsonb `roles` (`meeting_number`, `meeting_date`, `title`, `role_name`, `kind`, `speech_title`, `pathways_path`, `pathways_level`, `project`), `attendance` (`meeting_number`, `meeting_date`, `checked_in_at`), `wins` (`meeting_number`, `meeting_date`, `category`), `awards` (`title`, `category`, `awarded_on`, `meeting_number`); null for a login without a person | `42501` |
 | admin_member_history(p_person_id) | admins | as above for any person | `42501` not an admin, `PT404` `person_not_found` |
+| admin_role_report() | admins | jsonb `today`, `three_from`, `six_from`, `members` (`id`, `name`, `last_role_on`, `roles` with `meeting_date` and `kind` since `six_from`; roles come from `private.person_history`), `meetings` (`number`, `meeting_date`, `has_roles`: past published meetings since `six_from`), `unlinked` (`t360_name`, `meeting_date`: booked T360 roles without a person; the name is null once retention cleared it). Migration `20261226090000_role_report.sql`, tests `30_role_report_test.sql`, app code `src/lib/recap/role-report.ts` | `42501` |
 
 ## Winners on the Wall of Fame
 
@@ -380,7 +381,7 @@ Migration `20261225130000_wall_of_fame_winners.sql`, tests `supabase/tests/30_wa
 | member_meeting_room, member_my_rooms, member_fill_candidates, member_add_candidate, member_rename_candidate, member_remove_candidate, member_set_voting, member_vote_results, member_save_winner | authenticated (the meeting's TMOD or an admin) | see "Meeting feedback and voting" |
 | admin_meeting_rating_summary() | admins (caller's rights, refuses others with 42501) | rating average and counts per meeting |
 | public_meeting_recap(p_number) | anon, authenticated | the recap of an ended published meeting, names masked; see "Recaps and history" |
-| member_meeting_recap, member_my_history, admin_member_history | authenticated (TMOD or admin; the caller; admins) | see "Recaps and history" |
+| member_meeting_recap, member_my_history, admin_member_history, admin_role_report | authenticated (TMOD or admin; the caller; admins) | see "Recaps and history" |
 
 `is_admin()` is callable by logged-in users only, like the two admin functions. Everything else (helpers, triggers, retention) lives in schema `private`, which the API cannot reach. The first migration revokes the API roles' default rights and turns RLS on for each table as it is created, so nothing is reachable before the access rules exist.
 
