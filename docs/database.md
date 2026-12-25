@@ -333,7 +333,7 @@ Migration `20261224090000_recap_history.sql`, tests `supabase/tests/28_recap_his
 
 ## Winners on the Wall of Fame
 
-Migration `20261225130000_wall_of_fame_winners.sql`, tests `supabase/tests/30_wall_of_fame_winners_test.sql`. `public_awards()` is replaced in place (same columns and grants): it also reads `vote_winners`, so nothing is copied into `awards` and a corrected or cleared winner is right at once.
+Migration `20261226130000_wall_of_fame_winners.sql`, tests `supabase/tests/31_wall_of_fame_winners_test.sql`. `public_awards()` is replaced in place (same columns and grants): it also reads `vote_winners`, so nothing is copied into `awards` and a corrected or cleared winner is right at once.
 
 - A winner shows only when the meeting is published and has ended (`private.meeting_ended`) and the winner is a person with `consent_profile`, as in the recap. A guest or a name typed on the ballot (no `person_id`) never shows.
 - Date: the meeting's India date. Title: `private.vote_award_title` (Best Speaker, Best Evaluator, Best Table Topics Speaker, Best Role Player).

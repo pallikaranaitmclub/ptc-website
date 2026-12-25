@@ -1,7 +1,7 @@
 import type { VoteCategory } from "@/lib/feedback/types";
 
 /**
- * Vote winners as awards, copied from 20261225130000_wall_of_fame_winners.sql
+ * Vote winners as awards, copied from 20261226130000_wall_of_fame_winners.sql
  * (private.vote_award_title and private.award_vote_category): the title a
  * winner gets on the Wall of Fame, and which vote category a title typed by
  * an admin stands for.
