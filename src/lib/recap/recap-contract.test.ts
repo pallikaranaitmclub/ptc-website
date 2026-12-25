@@ -16,8 +16,9 @@ import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { FakeStore, type FakeMeetingRoleRow, type FakeMeetingRow, type FakePersonRow, type FakeRoleSlotRow } from "@/lib/forms/backend/fake";
 import { indiaDate } from "@/lib/forms/visit-dates";
-import { fakeMeetingRecap, fakePersonHistory, fakePublicMeetingRecap } from "./fake";
+import { fakeMeetingRecap, fakePersonHistory, fakePublicMeetingRecap, fakeRoleReport } from "./fake";
 import { historyFromJson, recapFromJson } from "./parse";
+import { roleReportFromJson } from "./role-report";
 
 const LOGIN = { member: "c7000000-0000-4000-8000-0000000001a1", admin: "c7000000-0000-4000-8000-0000000001b1" } as const;
 const pid = (n: number) => `c7100000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -92,7 +93,7 @@ function fakeStore(): FakeStore {
   });
 }
 
-type Results = { public701: unknown; public702: unknown; public703: unknown; public704: unknown; full701: unknown; full702: unknown; history: unknown };
+type Results = { public701: unknown; public702: unknown; public703: unknown; public704: unknown; full701: unknown; full702: unknown; history: unknown; roleReport: unknown };
 
 function fakeResults(): Results {
   const s = fakeStore().state;
@@ -105,6 +106,7 @@ function fakeResults(): Results {
     full701: recapFromJson(fakeMeetingRecap(s, m(701), true, NOW)),
     full702: recapFromJson(fakeMeetingRecap(s, m(702), true, NOW)),
     history: historyFromJson(fakePersonHistory(s, pid(1), NOW)),
+    roleReport: roleReportFromJson(fakeRoleReport(s, NOW)),
   };
 }
 
@@ -134,6 +136,13 @@ describe("fake recaps and history", () => {
     expect(JSON.stringify(r.public702)).not.toContain("Vocal Variety");
     expect(JSON.stringify(r.full702)).toContain("Vocal Variety");
     expect(JSON.stringify(r.history)).toMatch(/An Older Talk/);
+  });
+  it("the role report counts the same roles and lists the unlinked T360 name", () => {
+    expect(r.roleReport).toMatchObject({
+      members: [{ name: "Asha Recaptest", three: 4, six: 4 }, { name: "Bala Recaptest", three: 3 }, { name: "Chitra Hiddentest", three: 1 }],
+      coverage: { three: { withRoles: 2, total: 2 }, six: { withRoles: 2, total: 2 } },
+      unlinked: [{ name: "Kavya Unlinkedtest", three: 1, six: 1 }],
+    });
   });
 });
 
@@ -205,6 +214,7 @@ describe.skipIf(!reachable)("fake matches the real recap and history functions i
         full701: recapFromJson(get(LOGIN.admin, "public.member_meeting_recap(701)")),
         full702: recapFromJson(get(LOGIN.admin, "public.member_meeting_recap(702)")),
         history: historyFromJson(get(LOGIN.member, "public.member_my_history()")),
+        roleReport: roleReportFromJson(get(LOGIN.admin, "public.admin_role_report()")),
       };
     } finally {
       psql("postgres", ["-c", `drop database if exists ${DB} with (force)`]);
@@ -212,7 +222,7 @@ describe.skipIf(!reachable)("fake matches the real recap and history functions i
   }, 120_000);
 
   const fake = fakeResults();
-  for (const key of ["public701", "public702", "public703", "public704", "full701", "full702", "history"] as const) {
+  for (const key of ["public701", "public702", "public703", "public704", "full701", "full702", "history", "roleReport"] as const) {
     it(key, () => {
       expect(fake[key]).toEqual(sql[key]);
     });

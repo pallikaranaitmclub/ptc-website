@@ -24,6 +24,7 @@ import { formatInIndia, parseIsoUtc } from "@/lib/datetime";
 import { jsonLdScript, meetingEventJsonLd } from "@/lib/jsonld";
 import { fullAddress, whatsappShareUrl } from "@/lib/links";
 import { pageMetadata } from "@/lib/page-metadata";
+import { awardsBeyondWinners } from "@/lib/recap/awards";
 import type { MeetingRecap as Recap } from "@/lib/recap/types";
 import { roleBoard, rolesShareUrl, syncedText, type RoleBoardView } from "@/lib/roles/board";
 import type { BoardGroup } from "@/lib/roles/roles";
@@ -105,7 +106,11 @@ async function loadRecap(number: number): Promise<RecapData | null> {
   return {
     meeting,
     settings,
-    awards: awards.filter((a) => a.meetingNumber === number),
+    // The recap already shows the vote's winners; here only what it does not (public_awards has both).
+    awards: awardsBeyondWinners(
+      awards.filter((a) => a.meetingNumber === number),
+      recap?.winners ?? [],
+    ),
     photos: recapPhotos(photoList),
     photoCount: photoList.length,
     previous,

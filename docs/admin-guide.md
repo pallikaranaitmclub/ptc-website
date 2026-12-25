@@ -14,7 +14,7 @@ A short guide to the club website's admin pages. Screenshots will be added later
 4. For the 100th Milestone Meeting, choose **100th Milestone Meeting** as the kind of meeting.
 5. Tap **Publish**: it shows on the website at once (**Save as draft** keeps it hidden). To change it later: **Meetings**, tap it, **Save changes**.
 6. Chief guests and leaders: choose each person, their role and **Their message** (up to 1000 characters). Not in People yet? Use **Add a new leader** at the bottom. Name, message and photo show only while **Show this person on the website** is on for them in People.
-7. Awards: on the meeting's page, under **Awards at this meeting**, choose the award, the winner and tap **Add this award**.
+7. Awards: on the meeting's page, under **Awards at this meeting**, choose the award, the winner and tap **Add this award**. Winners saved after a vote on the website go on the Wall of Fame by themselves; add only the others.
 8. Photos: on the meeting's page, under **Photos**, tap **Poster**, **Group photo**, **Winners** or **Moments**, then describe each photo, tick consent and turn on **Publish**. One poster per meeting: unpublish the old poster before publishing a new one.
 
 ## Approve guestbook wishes
@@ -29,6 +29,13 @@ A short guide to the club website's admin pages. Screenshots will be added later
 3. The buttons at the top show only the guests at one stage. The **Dashboard** shows how many guests have their visit date this month, by stage.
 4. The four WhatsApp buttons on each guest (**Welcome**, **Reminder**, **Thank you**, **Come again**) open WhatsApp on your phone with the text filled in. Nothing is sent until you press send in WhatsApp.
 5. **Club QR code for posters** opens a page with the club's QR code (the Visit page, with no member's name) and **Print this page**.
+
+## Role report
+**Role report** shows how many roles each member took in the last 3 and 6 months, most first, and who took none in the last 3 months. Every booked role up to today counts, Table Topics talks too.
+1. Look at **What is counted** first: it says for how many meetings the website knows the roles. A meeting without roles on the website is not in the counts.
+2. **T360 names not linked to a member** lists booked roles the website could not match to anyone. They are not in any member's count.
+
+Only admins see this page.
 
 ## Birthdays and anniversaries
 1. Members add their own on **My profile**, under **Birthday and anniversary** (day and month only). You can add or correct them: **People**, open the person, **Save dates**.
@@ -142,6 +149,7 @@ Nothing extra to type: the recap and the history are read from the roles, the sa
 3. **My history** in **My profile**: each member sees their own roles (newest first, with speech titles and Pathways details they typed), speeches by Pathways path, awards and wins, and how many meetings they checked in to. Only the member and admins see it.
 4. **People**: an admin opens a person to see the same **Club history** at the bottom.
 5. Meetings from #46 on have their roles from T360. Speech titles show for the ones printed on the T360 agenda; meetings booked on T360 after the import show roles and winners but no speech titles.
+6. **Wall of Fame**: each winner saved with **Save winner** goes on the Wall of Fame once the meeting is over (it can take a minute). Only members whose "Show my profile" switch is on appear; guests never do. A winner you already added in **Awards** shows once. To correct one, open **Run voting and feedback for this meeting** and save another winner, or clear it. To keep a winner off, add the same award in **Awards** as a draft.
 
 ## Feedback
 1. **Feedback slips** are short notes to a speaker of the meeting (Prepared Speaker, Ice Breaker, Educational or Keynote) who is a member with a login, taken from the booked roles (not from the voting names): what worked well and one thing to try next time. The writer may leave their name or stay anonymous. Each speaker reads their slips in **My profile**, under **Feedback on your speeches**.

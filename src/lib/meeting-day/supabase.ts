@@ -1,6 +1,7 @@
 import type { RpcClient } from "@/lib/feedback/supabase";
 import { RoomError, toRoomError } from "@/lib/feedback/types";
 import { historyFromJson, recapFromJson } from "@/lib/recap/parse";
+import { roleReportFromJson, type RoleReport } from "@/lib/recap/role-report";
 import type { MeetingRecap, PersonHistory } from "@/lib/recap/types";
 import {
   CHECK_IN_OUTCOMES,
@@ -206,6 +207,12 @@ export class SupabaseDaySession implements DaySessionDoors {
 
   async memberHistory(personId: string): Promise<PersonHistory> {
     return historyFromJson(await call<unknown>(this.db, "admin_member_history", { p_person_id: personId })) ?? { roles: [], attendance: [], wins: [], awards: [] };
+  }
+
+  async roleReport(): Promise<RoleReport> {
+    const r = roleReportFromJson(await call<unknown>(this.db, "admin_role_report"));
+    if (!r) throw new RoomError("unavailable");
+    return r;
   }
 
   async myTools(): Promise<MyMeetingTool[]> {

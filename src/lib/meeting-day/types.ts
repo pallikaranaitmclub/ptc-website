@@ -72,6 +72,7 @@ export type TimerRow = {
   added: boolean;
 };
 
+import type { RoleReport } from "@/lib/recap/role-report";
 import type { MeetingRecap, PersonHistory } from "@/lib/recap/types";
 
 export type SheetMeeting = { meetingNumber: number; title: string; startsAt: string; indiaDate: string };
@@ -155,4 +156,6 @@ export interface DaySessionDoors {
   myHistory(): Promise<PersonHistory | null>;
   /** admin_member_history: admins only. */
   memberHistory(personId: string): Promise<PersonHistory>;
+  /** admin_role_report: roles per member in the last 3 and 6 months; admins only. */
+  roleReport(): Promise<RoleReport>;
 }

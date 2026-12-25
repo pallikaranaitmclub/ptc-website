@@ -315,7 +315,7 @@ Migration `20261223090000_grammarian.sql`, tests `supabase/tests/27_grammarian_t
 
 ## Recaps and history
 
-Migration `20261224090000_recap_history.sql`, tests `supabase/tests/28_recap_history_test.sql`; `20261226100000_t360_speech_details.sql` replaces `private.recap_roles` and `private.person_history` in place so T360 roles carry their speech details (tests `31_t360_speech_details_test.sql`); app code `src/lib/recap/` (the fake copy in `fake.ts` is checked against the SQL by `recap-contract.test.ts`). New functions only: no table, no column, no replaced function. Nothing is typed in for a recap: it is read from the roles (website slots of a `site` meeting, or the booked T360 roles of the only T360 meeting on its India date), `vote_winners`, `meeting_attendance`, `meeting_guest_checkins` and `awards`.
+Migration `20261224090000_recap_history.sql`, tests `supabase/tests/28_recap_history_test.sql`; `20261226100000_t360_speech_details.sql` replaces `private.recap_roles` and `private.person_history` in place so T360 roles carry their speech details (tests `32_t360_speech_details_test.sql`); app code `src/lib/recap/` (the fake copy in `fake.ts` is checked against the SQL by `recap-contract.test.ts`). New functions only: no table, no column, no replaced function. Nothing is typed in for a recap: it is read from the roles (website slots of a `site` meeting, or the booked T360 roles of the only T360 meeting on its India date), `vote_winners`, `meeting_attendance`, `meeting_guest_checkins` and `awards`.
 
 - A meeting has ended at `ends_at`, or `starts_at` + 2 hours without one (`private.meeting_ended`).
 - Public names (`private.recap_public_name`): a person's `full_name` only with `consent_profile`; `Guest` for a guest holding a website slot; otherwise null (the page says "Name not shown"). A winner without a consenting person is null. Never a guest's or a T360 name, never timer or filler data.
@@ -329,6 +329,16 @@ Migration `20261224090000_recap_history.sql`, tests `supabase/tests/28_recap_his
 | member_meeting_recap(p_number) | the meeting's TMOD or an admin, any time | as above, each role also with `name` (full, guest or T360 name), `pathways_path`, `pathways_level`, `project`; each winner with `name` | `42501`, `PT404` `meeting_not_found`, `PT403` `not_room_host` |
 | member_my_history() | authenticated | jsonb `roles` (`meeting_number`, `meeting_date`, `title`, `role_name`, `kind`, `speech_title`, `pathways_path`, `pathways_level`, `project`), `attendance` (`meeting_number`, `meeting_date`, `checked_in_at`), `wins` (`meeting_number`, `meeting_date`, `category`), `awards` (`title`, `category`, `awarded_on`, `meeting_number`); null for a login without a person | `42501` |
 | admin_member_history(p_person_id) | admins | as above for any person | `42501` not an admin, `PT404` `person_not_found` |
+| admin_role_report() | admins | jsonb `today`, `three_from`, `six_from`, `members` (`id`, `name`, `last_role_on`, `roles` with `meeting_date` and `kind` since `six_from`; roles come from `private.person_history`), `meetings` (`number`, `meeting_date`, `has_roles`: past published meetings since `six_from`), `unlinked` (`t360_name`, `meeting_date`: booked T360 roles without a person; the name is null once retention cleared it). Migration `20261226090000_role_report.sql`, tests `30_role_report_test.sql`, app code `src/lib/recap/role-report.ts` | `42501` |
+
+## Winners on the Wall of Fame
+
+Migration `20261226130000_wall_of_fame_winners.sql`, tests `supabase/tests/31_wall_of_fame_winners_test.sql`. `public_awards()` is replaced in place (same columns and grants): it also reads `vote_winners`, so nothing is copied into `awards` and a corrected or cleared winner is right at once.
+
+- A winner shows only when the meeting is published and has ended (`private.meeting_ended`) and the winner is a person with `consent_profile`, as in the recap. A guest or a name typed on the ballot (no `person_id`) never shows.
+- Date: the meeting's India date. Title: `private.vote_award_title` (Best Speaker, Best Evaluator, Best Table Topics Speaker, Best Role Player).
+- No duplicates: a winner is left out when `awards` has a row for the same meeting and person whose title stands for the same category (`private.award_vote_category`, case and spaces ignored; "Best Prepared Speaker" and "Best Table Topics" count too). A draft row counts, so a draft keeps a winner off. "Best TAG Role Player" is an award of its own.
+- The meeting page shows the vote's winners in the recap and leaves them out of "Awards at this meeting" (`src/lib/recap/awards.ts`).
 
 ## Doors
 
@@ -339,7 +349,7 @@ Migration `20261224090000_recap_history.sql`, tests `supabase/tests/28_recap_his
 | public_excom() | anon, authenticated | officer terms of public people, all terms, newest first, with each officer's `note` |
 | public_meetings() | anon, authenticated | published meetings (no agenda), with `poster_path` and `poster_alt_text` |
 | public_meeting(p_number) | anon, authenticated | one published meeting with agenda, recap, `poster_path`, `poster_alt_text` and `chief_guests` (jsonb, as in `public_celebration()`) |
-| public_awards() | anon, authenticated | published awards of public people |
+| public_awards() | anon, authenticated | published awards of public people, and the saved vote winners of ended published meetings (`category` `meeting_award`, `id` of the `vote_winners` row) who are public people |
 | public_photos(p_meeting_number) | anon, authenticated | public photos with their `kind`, all or for one meeting (null = all) |
 | public_milestones() | anon, authenticated | published milestones |
 | public_testimonials() | anon, authenticated | consented, published quotes of public people |
@@ -371,7 +381,7 @@ Migration `20261224090000_recap_history.sql`, tests `supabase/tests/28_recap_his
 | member_meeting_room, member_my_rooms, member_fill_candidates, member_add_candidate, member_rename_candidate, member_remove_candidate, member_set_voting, member_vote_results, member_save_winner | authenticated (the meeting's TMOD or an admin) | see "Meeting feedback and voting" |
 | admin_meeting_rating_summary() | admins (caller's rights, refuses others with 42501) | rating average and counts per meeting |
 | public_meeting_recap(p_number) | anon, authenticated | the recap of an ended published meeting, names masked; see "Recaps and history" |
-| member_meeting_recap, member_my_history, admin_member_history | authenticated (TMOD or admin; the caller; admins) | see "Recaps and history" |
+| member_meeting_recap, member_my_history, admin_member_history, admin_role_report | authenticated (TMOD or admin; the caller; admins) | see "Recaps and history" |
 
 `is_admin()` is callable by logged-in users only, like the two admin functions. Everything else (helpers, triggers, retention) lives in schema `private`, which the API cannot reach. The first migration revokes the API roles' default rights and turns RLS on for each table as it is created, so nothing is reachable before the access rules exist.
 
