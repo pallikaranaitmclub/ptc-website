@@ -269,7 +269,7 @@ export const AWARD_CATEGORIES: readonly { value: AwardCategory; label: string }[
 ];
 
 /** Usual meeting award names, offered as suggestions. */
-export const AWARD_TITLES = ["Best Speaker", "Best Evaluator", "Best Table Topics Speaker", "Best Role Player"] as const;
+export const AWARD_TITLES = ["Best Speaker", "Best Evaluator", "Best Table Topics Speaker", "Best Role Player", "Best TAG Role Player"] as const;
 
 export type AwardForm = {
   category: AwardCategory;
