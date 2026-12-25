@@ -188,6 +188,7 @@ const SEED: Pick<
   | "guestbook_entries"
   | "photos"
   | "awards"
+  | "vote_winners"
   | "milestones"
   | "faqs"
   | "officer_terms"
@@ -251,6 +252,14 @@ const SEED: Pick<
     { id: uuid("c5", 3), person_id: P.a, meeting_id: M.past, category: "meeting_award", title: "Unpublished Award", awarded_on: "2026-11-03", published: false },
     { id: uuid("c5", 4), person_id: P.c, meeting_id: null, category: "contest", title: "Contest Winner", awarded_on: "2026-10-04", published: true },
     { id: uuid("c5", 5), person_id: P.a, meeting_id: M.draft, category: "pathways", title: "Level 1", awarded_on: "2026-09-05", published: true },
+  ],
+  // Winners of the past meeting: A is already an award above, B said no, a guest has no person, C is new. The open meeting is not over.
+  vote_winners: [
+    { id: uuid("d5", 1), meeting_id: M.past, category: "best_speaker", candidate_name: "Contract Guest A", person_id: P.a },
+    { id: uuid("d5", 2), meeting_id: M.past, category: "best_evaluator", candidate_name: "Contract Guest B", person_id: P.b },
+    { id: uuid("d5", 3), meeting_id: M.past, category: "best_role_player", candidate_name: "Contract Visitor", person_id: null },
+    { id: uuid("d5", 4), meeting_id: M.past, category: "best_table_topics", candidate_name: "Contract Guest C", person_id: P.c },
+    { id: uuid("d5", 5), meeting_id: M.open, category: "best_speaker", candidate_name: "Contract Guest C", person_id: P.c },
   ],
   milestones: [
     { id: uuid("c6", 1), happened_on: "2024-10-01", title: "Chartered", body: "The start", kind: "charter", meeting_id: null, photo_id: PH.pub, published: true },
@@ -473,7 +482,8 @@ const AWARDS = okJson([
   { id: uuid("c5", 1), person_id: P.a, full_name: "Contract Guest A", category: "meeting_award", title: "Best Speaker", awarded_on: "2026-11-01", meeting_number: 90 },
   { id: uuid("c5", 4), person_id: P.c, full_name: "Contract Guest C", category: "contest", title: "Contest Winner", awarded_on: "2026-10-04", meeting_number: null },
   { id: uuid("c5", 5), person_id: P.a, full_name: "Contract Guest A", category: "pathways", title: "Level 1", awarded_on: "2026-09-05", meeting_number: null },
-]);
+  { id: uuid("d5", 4), person_id: P.c, full_name: "Contract Guest C", category: "meeting_award", title: "Best Table Topics Speaker", awarded_on: indiaDate(new Date(at(-720))), meeting_number: 90 },
+].toSorted((a, b) => (a.awarded_on < b.awarded_on ? 1 : a.awarded_on > b.awarded_on ? -1 : a.title < b.title ? -1 : 1)));
 
 const MILESTONES = okJson([
   { id: uuid("c6", 1), happened_on: "2024-10-01", title: "Chartered", body: "The start", kind: "charter", meeting_number: null, photo_path: "public-media/photos/contract-1.jpg", photo_alt_text: "A speaker" },
@@ -635,7 +645,7 @@ const CASES: Case[] = [
   { name: "meeting: a draft is not found", calls: [read("public_meeting", 98)], expected: ["ok:[]"] },
   { name: "meeting: an unknown number is not found", calls: [read("public_meeting", 12345)], expected: ["ok:[]"] },
   {
-    name: "awards: published awards of public people only; no meeting number for a draft meeting",
+    name: "awards: published awards and vote winners of public people only, each once; no meeting number for a draft meeting",
     calls: [read("public_awards")],
     expected: [AWARDS],
   },
@@ -976,6 +986,7 @@ function seedSql(): string {
     rows("guestbook_entries", SEED.guestbook_entries),
     rows("photos", SEED.photos),
     rows("awards", SEED.awards),
+    rows("vote_winners", SEED.vote_winners),
     rows("milestones", SEED.milestones),
     rows("faqs", SEED.faqs),
     rows("officer_terms", SEED.officer_terms),

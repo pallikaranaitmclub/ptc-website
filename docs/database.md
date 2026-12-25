@@ -331,6 +331,15 @@ Migration `20261224090000_recap_history.sql`, tests `supabase/tests/28_recap_his
 | admin_member_history(p_person_id) | admins | as above for any person | `42501` not an admin, `PT404` `person_not_found` |
 | admin_role_report() | admins | jsonb `today`, `three_from`, `six_from`, `members` (`id`, `name`, `last_role_on`, `roles` with `meeting_date` and `kind` since `six_from`; roles come from `private.person_history`), `meetings` (`number`, `meeting_date`, `has_roles`: past published meetings since `six_from`), `unlinked` (`t360_name`, `meeting_date`: booked T360 roles without a person; the name is null once retention cleared it). Migration `20261226090000_role_report.sql`, tests `30_role_report_test.sql`, app code `src/lib/recap/role-report.ts` | `42501` |
 
+## Winners on the Wall of Fame
+
+Migration `20261226130000_wall_of_fame_winners.sql`, tests `supabase/tests/31_wall_of_fame_winners_test.sql`. `public_awards()` is replaced in place (same columns and grants): it also reads `vote_winners`, so nothing is copied into `awards` and a corrected or cleared winner is right at once.
+
+- A winner shows only when the meeting is published and has ended (`private.meeting_ended`) and the winner is a person with `consent_profile`, as in the recap. A guest or a name typed on the ballot (no `person_id`) never shows.
+- Date: the meeting's India date. Title: `private.vote_award_title` (Best Speaker, Best Evaluator, Best Table Topics Speaker, Best Role Player).
+- No duplicates: a winner is left out when `awards` has a row for the same meeting and person whose title stands for the same category (`private.award_vote_category`, case and spaces ignored; "Best Prepared Speaker" and "Best Table Topics" count too). A draft row counts, so a draft keeps a winner off. "Best TAG Role Player" is an award of its own.
+- The meeting page shows the vote's winners in the recap and leaves them out of "Awards at this meeting" (`src/lib/recap/awards.ts`).
+
 ## Doors
 
 | Door | Who may call | Returns |
@@ -340,7 +349,7 @@ Migration `20261224090000_recap_history.sql`, tests `supabase/tests/28_recap_his
 | public_excom() | anon, authenticated | officer terms of public people, all terms, newest first, with each officer's `note` |
 | public_meetings() | anon, authenticated | published meetings (no agenda), with `poster_path` and `poster_alt_text` |
 | public_meeting(p_number) | anon, authenticated | one published meeting with agenda, recap, `poster_path`, `poster_alt_text` and `chief_guests` (jsonb, as in `public_celebration()`) |
-| public_awards() | anon, authenticated | published awards of public people |
+| public_awards() | anon, authenticated | published awards of public people, and the saved vote winners of ended published meetings (`category` `meeting_award`, `id` of the `vote_winners` row) who are public people |
 | public_photos(p_meeting_number) | anon, authenticated | public photos with their `kind`, all or for one meeting (null = all) |
 | public_milestones() | anon, authenticated | published milestones |
 | public_testimonials() | anon, authenticated | consented, published quotes of public people |
