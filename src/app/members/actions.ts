@@ -12,6 +12,7 @@ import { getMemberContextForAction, requestMemberCode, setMemberPassword, signIn
 import { MEMBER_MESSAGES, memberErrorMessage } from "@/lib/members/messages";
 import { isMemberError, MEMBER_BIO_MAX, type MemberData } from "@/lib/members/types";
 import { parseSpecialDays } from "@/lib/special-days/dates";
+import { cleanQuestion } from "@/lib/table-topics/saved";
 import { slotKind, validateRoleDetails } from "@/lib/roles/site-booking";
 
 /** Member sign-in with email and password, setting that password after an emailed code, My profile save and sign out. There is no sign-up. */
@@ -163,6 +164,40 @@ export async function saveSpecialDaysAction(_prev: AdminActionState, fd: FormDat
   }
   revalidatePath("/members");
   return done(MEMBER_MESSAGES.datesSaved);
+}
+
+/** Table Topics questions: saves one question to the club's list (member_add_table_topics_question). Members only see it, so no public page is refreshed. */
+export async function addQuestionAction(_prev: AdminActionState, fd: FormData): Promise<AdminActionState> {
+  const ctx = await getMemberContextForAction();
+  if (ctx.state === "signed_out") return failed(MEMBER_MESSAGES.signedOut);
+  if (ctx.state === "not_linked") return failed(MEMBER_MESSAGES.notLinked);
+  if (ctx.state !== "member") return failed(MEMBER_MESSAGES.unavailable);
+  const question = cleanQuestion(text(fd, "question"));
+  if (!question) return failed(MEMBER_MESSAGES.checkForm, { question: MEMBER_MESSAGES.questionInvalid });
+  try {
+    await ctx.data.addTableTopicsQuestion(question);
+  } catch (e) {
+    return failed(memberErrorMessage(e));
+  }
+  revalidatePath("/members/table-topics");
+  return done(MEMBER_MESSAGES.questionSaved);
+}
+
+/** Table Topics questions: removes the member's own question, or any for an admin (member_remove_table_topics_question). */
+export async function removeQuestionAction(_prev: AdminActionState, fd: FormData): Promise<AdminActionState> {
+  const ctx = await getMemberContextForAction();
+  if (ctx.state === "signed_out") return failed(MEMBER_MESSAGES.signedOut);
+  if (ctx.state === "not_linked") return failed(MEMBER_MESSAGES.notLinked);
+  if (ctx.state !== "member") return failed(MEMBER_MESSAGES.unavailable);
+  const id = text(fd, "id");
+  if (!isUuid(id)) return failed(MEMBER_MESSAGES.invalid);
+  try {
+    await ctx.data.removeTableTopicsQuestion(id);
+  } catch (e) {
+    return failed(memberErrorMessage(e));
+  }
+  revalidatePath("/members/table-topics");
+  return done(MEMBER_MESSAGES.questionRemoved);
 }
 
 export async function signOutMemberAction(): Promise<void> {

@@ -74,6 +74,7 @@ Nobody gets the same email twice. Every email has a stop link; it stops all gues
 - **Journey**: milestones for Our journey (date, title, a short story, optional meeting number).
 - **FAQs**: questions for New to Toastmasters; **Move up** and **Move down** set the order.
 - **Resources**: links on the members' **Club resources** page (My profile, **Club resources**): videos, evaluation forms, guides. Only signed-in members see them. Paste a link, never upload a copy; for Toastmasters material link to toastmasters.org. Each July, change the contest rulebook link to the new season.
+- **Table Topics questions** (My profile, **Table Topics questions**): the questions asked at past meetings, for signed-in members only. Any member can save one and remove their own; an admin with a member profile can remove any.
 - **Testimonials**: a member's own words. Turn on **They said yes to this quote** only after they agree.
 - **ExCom**: officers for each term (like 2026-27). Phone, email and photo follow the People switches. **Note from this officer** (optional): 3 or 4 lines on what the role taught them.
 - **Gallery**: pick the meeting and the kind of photos, tap **Choose photos**. A photo stays private until you describe it, tick consent and turn on **Publish**.

@@ -185,3 +185,6 @@ insert into public.member_special_days (person_id, birthday_month, birthday_day,
 
 -- Club resources (20261226100000_club_resources.sql).
 insert into public.club_resources (category, title, url) values ('evaluation', 'Sample form', 'https://example.test/form.pdf');
+
+-- Saved Table Topics questions (20261226140000_table_topics_questions.sql).
+insert into public.table_topics_questions (question, asked_on) values ('What would you put in a time capsule?', '2026-03-01');

@@ -365,6 +365,12 @@ export default async function MyProfilePage({ searchParams }: PageProps<"/member
             </Link>
             <span className="block text-small text-ink-soft">Videos, evaluation forms and guides to help you prepare.</span>
           </p>
+          <p className="mt-2">
+            <Link href="/members/table-topics" className={`${linkClass} inline-flex min-h-11 items-center`}>
+              Table Topics questions
+            </Link>
+            <span className="block text-small text-ink-soft">What was asked at past meetings, and a place to save yours.</span>
+          </p>
           <MyUpcomingRoles data={ctx.data} />
           <MyMeetingFeedback />
           <MyMeetingDay />

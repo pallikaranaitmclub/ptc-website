@@ -1,8 +1,10 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { FakePersonRow, FakeRoleSlotRow, FakeStore } from "@/lib/forms/backend/fake";
 import { publicFileExists } from "@/lib/media/fake-storage";
 import { blockedByOneRole, slotKind, WITHDRAW_CLOSES_BEFORE_MS, type RoleDetails } from "@/lib/roles/site-booking";
 import type { ClubResource } from "@/lib/resources/resources";
+import { indiaDate } from "@/lib/forms/visit-dates";
+import { cleanQuestion, type SavedQuestion } from "@/lib/table-topics/saved";
 import { specialDaysFromColumns, type SpecialDays } from "@/lib/special-days/dates";
 import { fakeSaveSpecialDays } from "@/lib/special-days/fake-store";
 import { MEMBER_BIO_MAX, MemberError, type MemberData, type MemberProfile, type MemberProfileInput, type MyRole } from "./types";
@@ -115,6 +117,39 @@ export class FakeMemberData implements MemberData {
       .filter((r) => r.published)
       .sort((a, b) => a.sort_order - b.sort_order)
       .map(({ id, category, title, url, note }) => ({ id, category, title, url, note }));
+  }
+
+  // Saved Table Topics questions, as the member_*_table_topics_question(s) functions (20261226140000_table_topics_questions.sql).
+
+  private isAdmin(): boolean {
+    return this.store.state.admin_users.some((a) => a.user_id === this.userId);
+  }
+
+  async tableTopicsQuestions(): Promise<SavedQuestion[]> {
+    const me = this.own();
+    if (!me) return [];
+    return [...this.store.state.table_topics_questions]
+      .sort((a, b) => (a.asked_on < b.asked_on ? 1 : a.asked_on > b.asked_on ? -1 : 0))
+      .map((q) => ({ id: q.id, question: q.question, askedOn: q.asked_on, canRemove: q.added_by === me.id || this.isAdmin() }));
+  }
+
+  async addTableTopicsQuestion(raw: string): Promise<void> {
+    const me = this.own();
+    if (!me) throw new MemberError("not_linked");
+    const question = cleanQuestion(raw);
+    if (!question) throw new MemberError("invalid");
+    const list = this.store.state.table_topics_questions;
+    if (list.some((q) => q.question.toLowerCase() === question.toLowerCase())) throw new MemberError("already_saved");
+    list.push({ id: randomUUID(), question, asked_on: indiaDate(this.now()), added_by: me.id });
+    this.store.persist();
+  }
+
+  async removeTableTopicsQuestion(id: string): Promise<void> {
+    const me = this.own();
+    if (!me) throw new MemberError("not_linked");
+    const s = this.store.state;
+    s.table_topics_questions = s.table_topics_questions.filter((q) => q.id !== id || !(q.added_by === me.id || this.isAdmin()));
+    this.store.persist();
   }
 
   // Birthday and anniversary, as member_special_days() and member_set_special_days() (20261225090000_special_days.sql).
