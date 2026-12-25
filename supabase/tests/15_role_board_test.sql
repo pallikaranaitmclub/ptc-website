@@ -103,7 +103,7 @@ select tests.ok(
 select tests.ok(
   (select string_agg(a.attname || ' ' || format_type(a.atttypid, a.atttypmod) || case when a.attnotnull then ' not null' else '' end, ', ' order by a.attnum)
      from pg_attribute a where a.attrelid = 'public.meeting_roles'::regclass and a.attnum > 0 and not a.attisdropped)
-  = 'id uuid not null, t360_role_id uuid not null, t360_meeting_id uuid not null, role_name text not null, classification text, status text not null, t360_name text, person_id uuid, created_at timestamp with time zone not null, updated_at timestamp with time zone not null',
+  = 'id uuid not null, t360_role_id uuid not null, t360_meeting_id uuid not null, role_name text not null, classification text, status text not null, t360_name text, person_id uuid, created_at timestamp with time zone not null, updated_at timestamp with time zone not null, speech_title text, pathways_path text, pathways_level integer, project text',
   'DB18 meeting_roles has the contract columns');
 select tests.ok(
   (select string_agg(a.attname || ' ' || format_type(a.atttypid, a.atttypmod) || case when a.attnotnull then ' not null' else '' end, ', ' order by a.attnum)

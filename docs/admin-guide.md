@@ -141,7 +141,7 @@ Nothing extra to type: the recap and the history are read from the roles, the sa
 2. **Share the recap**: the TMOD's screen (**Run voting**) and the meeting's page in **Meetings** have two texts ready to copy. **WhatsApp** has full names, guests too, for the club's own group. **LinkedIn** has only the names members allowed on the website. Both fill in as winners are saved and people check in; copy them after the meeting.
 3. **My history** in **My profile**: each member sees their own roles (newest first, with speech titles and Pathways details they typed), speeches by Pathways path, awards and wins, and how many meetings they checked in to. Only the member and admins see it.
 4. **People**: an admin opens a person to see the same **Club history** at the bottom.
-5. Meetings booked on T360 show roles and winners but no speech titles. Meetings before the website took over show once the T360 history is imported at cutover.
+5. Meetings from #46 on have their roles from T360. Speech titles show for the ones printed on the T360 agenda; meetings booked on T360 after the import show roles and winners but no speech titles.
 
 ## Feedback
 1. **Feedback slips** are short notes to a speaker of the meeting (Prepared Speaker, Ice Breaker, Educational or Keynote) who is a member with a login, taken from the booked roles (not from the voting names): what worked well and one thing to try next time. The writer may leave their name or stay anonymous. Each speaker reads their slips in **My profile**, under **Feedback on your speeches**.

@@ -14,7 +14,7 @@ import { spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { FakeStore, type FakeMeetingRow, type FakePersonRow, type FakeRoleSlotRow } from "@/lib/forms/backend/fake";
+import { FakeStore, type FakeMeetingRoleRow, type FakeMeetingRow, type FakePersonRow, type FakeRoleSlotRow } from "@/lib/forms/backend/fake";
 import { indiaDate } from "@/lib/forms/visit-dates";
 import { fakeMeetingRecap, fakePersonHistory, fakePublicMeetingRecap } from "./fake";
 import { historyFromJson, recapFromJson } from "./parse";
@@ -63,11 +63,13 @@ const role = (n: number, t: string, role_name: string, status: "open" | "booked"
   id: `c7500000-0000-4000-8000-${String(n).padStart(12, "0")}`, t360_role_id: `c7510000-0000-4000-8000-${String(n).padStart(12, "0")}`,
   t360_meeting_id: t, role_name, classification: null, status, t360_name, person_id,
 });
-const ROLES = [
+const ROLES: FakeMeetingRoleRow[] = [
   role(1, T360[0].t360_meeting_id, "Timer", "booked", "Asha Recaptest", pid(1)),
   role(2, T360[0].t360_meeting_id, "Evaluator 1", "booked", "Kavya Unlinkedtest", null),
   role(3, T360[0].t360_meeting_id, "Ah-Counter", "open", null, null),
   role(4, T360[1].t360_meeting_id, "Toastmaster of the Day", "booked", "Asha Recaptest", pid(1)),
+  { ...role(5, T360[0].t360_meeting_id, "Prepared Speaker 1", "booked", "Bala Recaptest", pid(2)), speech_title: "An Old Talk", pathways_path: "Dynamic Leadership", pathways_level: 2, project: "Vocal Variety" },
+  { ...role(6, T360[1].t360_meeting_id, "Prepared Speaker 2", "booked", "Asha Recaptest", pid(1)), speech_title: "An Older Talk", pathways_path: "Dynamic Leadership", pathways_level: 1, project: null },
 ];
 const WINNERS = [
   { id: "c7600000-0000-4000-8000-000000000001", meeting_id: mid(701), category: "best_speaker" as const, candidate_name: "Asha Recaptest", person_id: pid(1) },
@@ -125,7 +127,13 @@ describe("fake recaps and history", () => {
   it("history leaves out upcoming and draft meetings", () => {
     const text = JSON.stringify(r.history);
     expect(text).not.toMatch(/Future Talk|Draft Talk/);
-    expect((r.history as { roles: unknown[] }).roles).toHaveLength(3);
+    expect((r.history as { roles: unknown[] }).roles).toHaveLength(4);
+  });
+  it("an imported T360 speech shows its title in the recap and its details in history", () => {
+    expect(JSON.stringify(r.public702)).toContain("An Old Talk");
+    expect(JSON.stringify(r.public702)).not.toContain("Vocal Variety");
+    expect(JSON.stringify(r.full702)).toContain("Vocal Variety");
+    expect(JSON.stringify(r.history)).toMatch(/An Older Talk/);
   });
 });
 
@@ -164,8 +172,8 @@ function seedSql(): string {
     insert into public.meeting_role_slots (id, meeting_id, role_name, person_id, guest_name, speech_title, pathways_path, pathways_level, project, word) values
       ${values(SLOTS, (s) => [s.id, s.meeting_id, s.role_name, s.person_id, s.guest_name, s.speech_title, s.pathways_path, s.pathways_level, s.project, s.word])};
     insert into public.t360_meetings (t360_meeting_id, meeting_date, t360_number) values ${values(T360, (t) => [t.t360_meeting_id, t.meeting_date, t.t360_number])};
-    insert into public.meeting_roles (id, t360_role_id, t360_meeting_id, role_name, status, t360_name, person_id) values
-      ${values(ROLES, (r) => [r.id, r.t360_role_id, r.t360_meeting_id, r.role_name, r.status, r.t360_name, r.person_id])};
+    insert into public.meeting_roles (id, t360_role_id, t360_meeting_id, role_name, status, t360_name, person_id, speech_title, pathways_path, pathways_level, project) values
+      ${values(ROLES, (r) => [r.id, r.t360_role_id, r.t360_meeting_id, r.role_name, r.status, r.t360_name, r.person_id, r.speech_title, r.pathways_path, r.pathways_level, r.project])};
     insert into public.vote_winners (id, meeting_id, category, candidate_name, person_id) values ${values(WINNERS, (w) => [w.id, w.meeting_id, w.category, w.candidate_name, w.person_id])};
     insert into public.meeting_attendance (id, meeting_id, person_id, checked_in_at, how) values ${values(ATTENDANCE, (a) => [a.id, a.meeting_id, a.person_id, a.checked_in_at, a.how])};
     insert into public.awards (id, person_id, meeting_id, category, title, awarded_on, published) values ${values(AWARDS, (a) => [a.id, a.person_id, a.meeting_id, a.category, a.title, a.awarded_on, a.published])};`;

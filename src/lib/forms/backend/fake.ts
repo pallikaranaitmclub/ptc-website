@@ -287,6 +287,11 @@ export type FakeMeetingRoleRow = {
   /** The name as T360 has it; null when open. */
   t360_name: string | null;
   person_id: string | null;
+  /** From the T360 history import only (20261226100000_t360_speech_details.sql); missing means null. */
+  speech_title?: string | null;
+  pathways_path?: string | null;
+  pathways_level?: number | null;
+  project?: string | null;
 };
 
 /** public.meeting_role_slots: a role slot of a website-booked meeting (20261216090000_site_role_booking.sql). */
