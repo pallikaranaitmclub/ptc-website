@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { FakePersonRow, FakeRoleSlotRow, FakeStore } from "@/lib/forms/backend/fake";
 import { publicFileExists } from "@/lib/media/fake-storage";
 import { blockedByOneRole, slotKind, WITHDRAW_CLOSES_BEFORE_MS, type RoleDetails } from "@/lib/roles/site-booking";
+import type { ClubResource } from "@/lib/resources/resources";
 import { specialDaysFromColumns, type SpecialDays } from "@/lib/special-days/dates";
 import { fakeSaveSpecialDays } from "@/lib/special-days/fake-store";
 import { MEMBER_BIO_MAX, MemberError, type MemberData, type MemberProfile, type MemberProfileInput, type MyRole } from "./types";
@@ -105,6 +106,15 @@ export class FakeMemberData implements MemberData {
     p.weekly_emails = on;
     this.store.state.audit_log.push({ actor: this.userId, table_name: "people", row_id: p.id, action: "update", changed_columns: ["weekly_emails"], at: this.now().toISOString() });
     this.store.persist();
+  }
+
+  /** As member_club_resources() (20261226100000_club_resources.sql). */
+  async clubResources(): Promise<ClubResource[]> {
+    if (!this.own()) return [];
+    return this.store.state.club_resources
+      .filter((r) => r.published)
+      .sort((a, b) => a.sort_order - b.sort_order)
+      .map(({ id, category, title, url, note }) => ({ id, category, title, url, note }));
   }
 
   // Birthday and anniversary, as member_special_days() and member_set_special_days() (20261225090000_special_days.sql).

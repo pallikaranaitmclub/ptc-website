@@ -1,4 +1,5 @@
 import type { RoleDetails } from "@/lib/roles/site-booking";
+import type { ClubResource } from "@/lib/resources/resources";
 import type { SpecialDays } from "@/lib/special-days/dates";
 
 /**
@@ -65,6 +66,8 @@ export interface MemberData {
   setMySpecialDays(days: SpecialDays): Promise<void>;
   /** member_invite_code: the member's own invite code for /visit?by=...; null when not linked. */
   myInviteCode(): Promise<string | null>;
+  /** member_club_resources: the shown club resources, in their order; none when not linked. */
+  clubResources(): Promise<ClubResource[]>;
 }
 
 /**

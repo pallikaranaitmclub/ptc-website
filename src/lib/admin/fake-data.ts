@@ -59,6 +59,7 @@ import {
 } from "./types";
 import { specialDaysFromColumns, type SpecialDays } from "@/lib/special-days/dates";
 import { fakeSaveSpecialDays } from "@/lib/special-days/fake-store";
+import type { AdminResource, ResourceInput } from "@/lib/resources/resources";
 import { countLog } from "@/lib/weekly/store";
 import { GUEST_MESSAGES, type GuestStage } from "@/lib/guests/planner";
 
@@ -682,7 +683,7 @@ export class FakeAdminData implements AdminData {
   }
 
   /** Insert or replace a row in one of the club tables, with an audit row. */
-  private upsert<T extends { id: string }>(table: "awards" | "milestones" | "faqs" | "testimonials" | "officer_terms", id: string | null, row: Omit<T, "id">): string {
+  private upsert<T extends { id: string }>(table: "awards" | "milestones" | "faqs" | "testimonials" | "officer_terms" | "club_resources", id: string | null, row: Omit<T, "id">): string {
     const list = this.s[table] as unknown as T[];
     const full = { ...row, id: id ?? this.newId() } as T;
     if (id === null) {
@@ -698,7 +699,7 @@ export class FakeAdminData implements AdminData {
     return full.id;
   }
 
-  private remove(table: "awards" | "milestones" | "faqs" | "testimonials" | "officer_terms", id: string): void {
+  private remove(table: "awards" | "milestones" | "faqs" | "testimonials" | "officer_terms" | "club_resources", id: string): void {
     this.mustBeAdmin();
     const list = this.s[table] as unknown as { id: string }[];
     const i = list.findIndex((r) => r.id === id);
@@ -708,7 +709,7 @@ export class FakeAdminData implements AdminData {
     this.save();
   }
 
-  private reorder(table: "faqs" | "testimonials", ids: string[]): void {
+  private reorder(table: "faqs" | "testimonials" | "club_resources", ids: string[]): void {
     this.mustBeAdmin();
     const list = this.s[table] as { id: string; sort_order: number }[];
     ids.forEach((id, i) => {
@@ -836,6 +837,30 @@ export class FakeAdminData implements AdminData {
 
   async setFaqOrder(ids: string[]): Promise<void> {
     this.reorder("faqs", ids);
+  }
+
+  async listResources(): Promise<AdminResource[]> {
+    return this.rows(this.s.club_resources)
+      .map(({ sort_order, ...r }) => ({ ...r, sortOrder: sort_order }))
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+  }
+
+  async getResource(id: string): Promise<AdminResource | null> {
+    return (await this.listResources()).find((r) => r.id === id) ?? null;
+  }
+
+  async saveResource(id: string | null, input: ResourceInput): Promise<string> {
+    this.mustBeAdmin();
+    const existing = id === null ? null : this.s.club_resources.find((r) => r.id === id);
+    return this.upsert("club_resources", id, { ...input, sort_order: existing?.sort_order ?? this.nextOrder(this.s.club_resources) });
+  }
+
+  async deleteResource(id: string): Promise<void> {
+    this.remove("club_resources", id);
+  }
+
+  async setResourceOrder(ids: string[]): Promise<void> {
+    this.reorder("club_resources", ids);
   }
 
   private toTestimonial(t: FakeStore["state"]["testimonials"][number]): AdminTestimonial {

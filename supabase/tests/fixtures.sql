@@ -182,3 +182,6 @@ insert into public.grammarian_entries (meeting_id, person_id, name, added_by_gra
 -- Birthdays and anniversaries (20261225090000_special_days.sql).
 insert into public.member_special_days (person_id, birthday_month, birthday_day, anniversary_month, anniversary_day) values
   ('10000000-0000-4000-8000-000000000001', 3, 14, 6, 2);
+
+-- Club resources (20261226100000_club_resources.sql).
+insert into public.club_resources (category, title, url) values ('evaluation', 'Sample form', 'https://example.test/form.pdf');

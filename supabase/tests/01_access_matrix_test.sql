@@ -98,7 +98,8 @@ declare
     'meeting_role_slots',  $q$insert into public.meeting_role_slots (meeting_id, role_name) values ('12000000-0000-4000-8000-000000000150', 'Admin Slot') returning id::text$q$,
     'vote_candidates',     $q$insert into public.vote_candidates (meeting_id, category, name) values ('12000000-0000-4000-8000-000000000150', 'best_role_player', 'Admin Candidate') returning id::text$q$,
     'vote_winners',        $q$insert into public.vote_winners (meeting_id, category, candidate_name) values ('12000000-0000-4000-8000-000000000150', 'best_evaluator', 'Admin Winner') returning id::text$q$,
-    'member_special_days', $q$insert into public.member_special_days (person_id, birthday_month, birthday_day) values ('10000000-0000-4000-8000-000000000005', 2, 29) returning id::text$q$
+    'member_special_days', $q$insert into public.member_special_days (person_id, birthday_month, birthday_day) values ('10000000-0000-4000-8000-000000000005', 2, 29) returning id::text$q$,
+    'club_resources',      $q$insert into public.club_resources (category, title, url) values ('other', 'Admin resource', 'https://example.test/') returning id::text$q$
   );
 begin
   for r in select c2.relname
@@ -266,7 +267,7 @@ declare
     'member_grammarian_sheet', 'member_grammarian_word_save', 'member_grammarian_save', 'member_grammarian_bump', 'member_grammarian_add',
     'member_grammarian_remove', 'member_my_grammar_notes',
     'member_meeting_recap', 'member_my_history', 'admin_member_history', 'admin_role_report',
-    'member_special_days', 'member_set_special_days'];
+    'member_special_days', 'member_set_special_days', 'member_club_resources'];
   -- Admin-only readers that run with the caller's rights, so RLS applies as well
   -- as their own is_admin() check (never SECURITY DEFINER).
   invoker_admin constant text[] := array['admin_visitor_stats', 'admin_meeting_rating_summary'];

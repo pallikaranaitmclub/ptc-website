@@ -1,3 +1,4 @@
+import type { AdminResource } from "@/lib/resources/resources";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -346,6 +347,9 @@ export type FakeSpecialDaysRow = {
   anniversary_day: number | null;
 };
 
+/** public.club_resources: links for members (20261226100000_club_resources.sql). */
+export type FakeClubResourceRow = Omit<AdminResource, "sortOrder"> & { sort_order: number };
+
 /** private.special_day_alerts: one row per India date an alert was due. */
 export type FakeSpecialDayAlertRow = { alert_date: string; status: "sending" | "sent" | "failed"; error_code: string | null; updated_at: string };
 
@@ -436,6 +440,7 @@ export type FakeState = FeedbackFakeTables & MeetingDayFakeTables & {
   guest_email_tokens: FakeGuestTokenRow[];
   guest_email_log: FakeGuestLogRow[];
   guest_email_runs: FakeGuestRunRow[];
+  club_resources: FakeClubResourceRow[];
   member_special_days: FakeSpecialDaysRow[];
   special_day_alerts: FakeSpecialDayAlertRow[];
 };
@@ -477,6 +482,7 @@ export function emptyFakeState(): FakeState {
     guest_email_tokens: [],
     guest_email_log: [],
     guest_email_runs: [],
+    club_resources: [],
     member_special_days: [],
     special_day_alerts: [],
   };

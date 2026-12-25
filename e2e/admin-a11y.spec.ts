@@ -30,6 +30,8 @@ const SIGNED_IN = [
   "/admin/faqs",
   "/admin/faqs/new",
   "/admin/faqs/ad5eed00-0000-4000-8000-000000000053",
+  "/admin/resources",
+  "/admin/resources/new",
   "/admin/testimonials",
   "/admin/testimonials/new",
   "/admin/testimonials/ad5eed00-0000-4000-8000-000000000054",

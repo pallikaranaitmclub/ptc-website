@@ -359,6 +359,12 @@ export default async function MyProfilePage({ searchParams }: PageProps<"/member
       {ctx.state === "member" ? (
         <>
           <p className="mt-4 text-ink-soft">Choose what the club website shows about you. Saved changes are on the website at once.</p>
+          <p className="mt-4">
+            <Link href="/members/resources" className={`${linkClass} inline-flex min-h-11 items-center`}>
+              Club resources
+            </Link>
+            <span className="block text-small text-ink-soft">Videos, evaluation forms and guides to help you prepare.</span>
+          </p>
           <MyUpcomingRoles data={ctx.data} />
           <MyMeetingFeedback />
           <MyMeetingDay />
