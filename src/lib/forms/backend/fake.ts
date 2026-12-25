@@ -6,7 +6,8 @@ import type { MailMessage, MailTransport } from "../mail";
 import { indiaDate } from "../visit-dates";
 import { emptyFeedbackTables, type FeedbackFakeTables } from "../../feedback/fake-tables";
 import { emptyMeetingDayTables, type MeetingDayFakeTables } from "../../meeting-day/fake-tables";
-import { fakePublicMeetingRecap } from "../../recap/fake";
+import { fakePublicMeetingRecap, meetingEnded } from "../../recap/fake";
+import { awardVoteCategory, WALL_TITLES } from "../../recap/awards";
 import {
   DoorError,
   type AwardCategory,
@@ -836,15 +837,18 @@ export class FakeFormsBackend implements DoorsBackend {
     return this.store.state.meetings.find((m) => m.id === id && m.status === "published")?.number ?? null;
   }
 
-  /** As public_awards(): published awards of public people, newest first; the meeting number only for a published meeting. */
+  /**
+   * As public_awards(): published awards of public people, newest first; the meeting number only for a published
+   * meeting. Then the vote winners of ended published meetings, unless the same award was added by hand.
+   */
   async publicAwards(): Promise<AwardDoorRow[]> {
-    return this.store.state.awards
+    const { awards, vote_winners, meetings } = this.store.state;
+    const byHand = awards
       .filter((a) => a.published)
       .flatMap((a) => {
         const p = this.publicPerson(a.person_id);
         return p ? [{ a, p }] : [];
       })
-      .sort((x, y) => (x.a.awarded_on < y.a.awarded_on ? 1 : x.a.awarded_on > y.a.awarded_on ? -1 : byText(x.a.title, y.a.title)))
       .map(({ a, p }) => ({
         id: a.id,
         person_id: p.id,
@@ -854,6 +858,14 @@ export class FakeFormsBackend implements DoorsBackend {
         awarded_on: a.awarded_on,
         meeting_number: this.publishedMeetingNumber(a.meeting_id),
       }));
+    const won = vote_winners.flatMap((w): AwardDoorRow[] => {
+      const p = w.person_id === null ? undefined : this.publicPerson(w.person_id);
+      const m = meetings.find((x) => x.id === w.meeting_id && x.status === "published");
+      if (!p || !m || !meetingEnded(m, this.now())) return [];
+      if (awards.some((a) => a.meeting_id === w.meeting_id && a.person_id === w.person_id && awardVoteCategory(a.title) === w.category)) return [];
+      return [{ id: w.id, person_id: p.id, full_name: p.full_name, category: "meeting_award", title: WALL_TITLES[w.category], awarded_on: indiaDate(new Date(m.starts_at)), meeting_number: m.number }];
+    });
+    return [...byHand, ...won].sort((x, y) => (x.awarded_on < y.awarded_on ? 1 : x.awarded_on > y.awarded_on ? -1 : byText(x.title, y.title)));
   }
 
   private publicPhoto(id: string | null): FakePhotoRow | undefined {
