@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { RoleDetails } from "@/lib/roles/site-booking";
 import type { ClubResource } from "@/lib/resources/resources";
+import type { SavedQuestion } from "@/lib/table-topics/saved";
 import { specialDaysFromColumns, specialDaysToColumns, type SpecialDays, type SpecialDaysColumns } from "@/lib/special-days/dates";
 import { MemberError, type MemberData, type MemberProfile, type MemberProfileInput, type MyRole } from "./types";
 
@@ -22,7 +23,7 @@ export function toMemberError(error: PgError): MemberError {
   if (code === "PT404") return new MemberError("not_linked");
   if (code === "PT403" && message === "not_your_role") return new MemberError("not_your_role");
   if (code === "PT409") {
-    for (const c of ["just_taken", "already_has_role", "meeting_started", "withdraw_closed"] as const) if (message === c) return new MemberError(c);
+    for (const c of ["just_taken", "already_has_role", "meeting_started", "withdraw_closed", "already_saved"] as const) if (message === c) return new MemberError(c);
     return new MemberError("public_photo");
   }
   if (code === "23514" && /people_public_photo_needs_consent/.test(message)) return new MemberError("public_photo");
@@ -143,6 +144,23 @@ export class SupabaseMemberData implements MemberData {
     const { data, error } = await this.db.rpc("member_club_resources");
     if (error) throw toMemberError(error);
     return (data as ClubResource[] | null) ?? [];
+  }
+
+  async tableTopicsQuestions(): Promise<SavedQuestion[]> {
+    const { data, error } = await this.db.rpc("member_table_topics_questions");
+    if (error) throw toMemberError(error);
+    const rows = (data as { id: string; question: string; asked_on: string; can_remove: boolean }[] | null) ?? [];
+    return rows.map((r) => ({ id: r.id, question: r.question, askedOn: r.asked_on, canRemove: r.can_remove }));
+  }
+
+  async addTableTopicsQuestion(question: string): Promise<void> {
+    const { error } = await this.db.rpc("member_add_table_topics_question", { p_question: question });
+    if (error) throw toMemberError(error);
+  }
+
+  async removeTableTopicsQuestion(id: string): Promise<void> {
+    const { error } = await this.db.rpc("member_remove_table_topics_question", { p_id: id });
+    if (error) throw toMemberError(error);
   }
 
   async mySpecialDays(): Promise<SpecialDays | null> {

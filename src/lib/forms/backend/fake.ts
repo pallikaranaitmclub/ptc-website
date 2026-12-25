@@ -355,6 +355,9 @@ export type FakeSpecialDaysRow = {
 /** public.club_resources: links for members (20261226100000_club_resources.sql). */
 export type FakeClubResourceRow = Omit<AdminResource, "sortOrder"> & { sort_order: number };
 
+/** public.table_topics_questions: the club's saved questions (20261226140000_table_topics_questions.sql). */
+export type FakeTopicQuestionRow = { id: string; question: string; asked_on: string; added_by: string | null };
+
 /** private.special_day_alerts: one row per India date an alert was due. */
 export type FakeSpecialDayAlertRow = { alert_date: string; status: "sending" | "sent" | "failed"; error_code: string | null; updated_at: string };
 
@@ -446,6 +449,7 @@ export type FakeState = FeedbackFakeTables & MeetingDayFakeTables & {
   guest_email_log: FakeGuestLogRow[];
   guest_email_runs: FakeGuestRunRow[];
   club_resources: FakeClubResourceRow[];
+  table_topics_questions: FakeTopicQuestionRow[];
   member_special_days: FakeSpecialDaysRow[];
   special_day_alerts: FakeSpecialDayAlertRow[];
 };
@@ -488,6 +492,7 @@ export function emptyFakeState(): FakeState {
     guest_email_log: [],
     guest_email_runs: [],
     club_resources: [],
+    table_topics_questions: [],
     member_special_days: [],
     special_day_alerts: [],
   };

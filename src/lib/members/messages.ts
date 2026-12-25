@@ -40,6 +40,11 @@ export const MEMBER_MESSAGES = {
   notYourRole: "That role isn't yours, so you can't change it.",
   // Birthday and anniversary
   datesSaved: "Saved. Only you and the club admins can see these dates.",
+  // Table Topics questions
+  questionSaved: "Saved. Your question is in the list.",
+  questionRemoved: "Removed.",
+  questionInvalid: "Write one question, up to 300 characters.",
+  alreadySaved: "That question is already in the list.",
   // Weekly meeting emails
   remindersOn: "Saved. You will get the meeting reminder emails.",
   remindersOff: "Saved. You will not get the meeting reminder emails.",
@@ -57,6 +62,7 @@ const BY_CODE: Record<MemberErrorCode, string> = {
   meeting_started: MEMBER_MESSAGES.meetingStarted,
   withdraw_closed: MEMBER_MESSAGES.withdrawClosed,
   not_your_role: MEMBER_MESSAGES.notYourRole,
+  already_saved: MEMBER_MESSAGES.alreadySaved,
 };
 
 export function memberErrorMessage(error: unknown): string {

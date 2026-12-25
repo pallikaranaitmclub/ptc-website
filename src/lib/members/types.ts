@@ -1,5 +1,6 @@
 import type { RoleDetails } from "@/lib/roles/site-booking";
 import type { ClubResource } from "@/lib/resources/resources";
+import type { SavedQuestion } from "@/lib/table-topics/saved";
 import type { SpecialDays } from "@/lib/special-days/dates";
 
 /**
@@ -68,12 +69,19 @@ export interface MemberData {
   myInviteCode(): Promise<string | null>;
   /** member_club_resources: the shown club resources, in their order; none when not linked. */
   clubResources(): Promise<ClubResource[]>;
+  /** member_table_topics_questions: the club's saved questions, newest date first; none when not linked. */
+  tableTopicsQuestions(): Promise<SavedQuestion[]>;
+  /** member_add_table_topics_question: saves one with today's date. */
+  addTableTopicsQuestion(question: string): Promise<void>;
+  /** member_remove_table_topics_question: the member's own, or any for an admin; else nothing happens. */
+  removeTableTopicsQuestion(id: string): Promise<void>;
 }
 
 /**
  * Role booking (20261216090000_site_role_booking.sql): slot_not_found (PT404,
  * also a meeting not booked on the website), just_taken, already_has_role,
  * meeting_started, withdraw_closed (PT409), not_your_role (PT403).
+ * already_saved: PT409, the same Table Topics question is there.
  * not_linked: PT404 no_linked_person. public_photo: photo or profile consent
  * cannot go off while the photo file is in public-media (PT409, or the check
  * people_public_photo_needs_consent). invalid: a check failed (PT400, 23514).
@@ -90,7 +98,8 @@ export type MemberErrorCode =
   | "already_has_role"
   | "meeting_started"
   | "withdraw_closed"
-  | "not_your_role";
+  | "not_your_role"
+  | "already_saved";
 
 export class MemberError extends Error {
   constructor(public readonly code: MemberErrorCode) {
