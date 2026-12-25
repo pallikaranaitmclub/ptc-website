@@ -30,6 +30,13 @@ A short guide to the club website's admin pages. Screenshots will be added later
 4. The four WhatsApp buttons on each guest (**Welcome**, **Reminder**, **Thank you**, **Come again**) open WhatsApp on your phone with the text filled in. Nothing is sent until you press send in WhatsApp.
 5. **Club QR code for posters** opens a page with the club's QR code (the Visit page, with no member's name) and **Print this page**.
 
+## Role report
+**Role report** shows how many roles each member took in the last 3 and 6 months, most first, and who took none in the last 3 months. Every booked role up to today counts, Table Topics talks too.
+1. Look at **What is counted** first: it says for how many meetings the website knows the roles. A meeting without roles on the website is not in the counts.
+2. **T360 names not linked to a member** lists booked roles the website could not match to anyone. They are not in any member's count.
+
+Only admins see this page.
+
 ## Birthdays and anniversaries
 1. Members add their own on **My profile**, under **Birthday and anniversary** (day and month only). You can add or correct them: **People**, open the person, **Save dates**.
 2. **Birthdays** shows the next 30 days with a **Wish on WhatsApp** link, who has given no date yet, and a ready message to ask them in the club group.
