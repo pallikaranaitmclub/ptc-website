@@ -14,7 +14,7 @@ A short guide to the club website's admin pages. Screenshots will be added later
 4. For the 100th Milestone Meeting, choose **100th Milestone Meeting** as the kind of meeting.
 5. Tap **Publish**: it shows on the website at once (**Save as draft** keeps it hidden). To change it later: **Meetings**, tap it, **Save changes**.
 6. Chief guests and leaders: choose each person, their role and **Their message** (up to 1000 characters). Not in People yet? Use **Add a new leader** at the bottom. Name, message and photo show only while **Show this person on the website** is on for them in People.
-7. Awards: on the meeting's page, under **Awards at this meeting**, choose the award, the winner and tap **Add this award**.
+7. Awards: on the meeting's page, under **Awards at this meeting**, choose the award, the winner and tap **Add this award**. Winners saved after a vote on the website go on the Wall of Fame by themselves; add only the others.
 8. Photos: on the meeting's page, under **Photos**, tap **Poster**, **Group photo**, **Winners** or **Moments**, then describe each photo, tick consent and turn on **Publish**. One poster per meeting: unpublish the old poster before publishing a new one.
 
 ## Approve guestbook wishes
@@ -142,6 +142,7 @@ Nothing extra to type: the recap and the history are read from the roles, the sa
 3. **My history** in **My profile**: each member sees their own roles (newest first, with speech titles and Pathways details they typed), speeches by Pathways path, awards and wins, and how many meetings they checked in to. Only the member and admins see it.
 4. **People**: an admin opens a person to see the same **Club history** at the bottom.
 5. Meetings booked on T360 show roles and winners but no speech titles. Meetings before the website took over show once the T360 history is imported at cutover.
+6. **Wall of Fame**: each winner saved with **Save winner** goes on the Wall of Fame once the meeting is over (it can take a minute). Only members whose "Show my profile" switch is on appear; guests never do. A winner you already added in **Awards** shows once. To correct one, open **Run voting and feedback for this meeting** and save another winner, or clear it. To keep a winner off, add the same award in **Awards** as a draft.
 
 ## Feedback
 1. **Feedback slips** are short notes to a speaker of the meeting (Prepared Speaker, Ice Breaker, Educational or Keynote) who is a member with a login, taken from the booked roles (not from the voting names): what worked well and one thing to try next time. The writer may leave their name or stay anonymous. Each speaker reads their slips in **My profile**, under **Feedback on your speeches**.

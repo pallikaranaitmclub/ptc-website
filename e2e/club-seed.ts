@@ -120,7 +120,7 @@ export function gallerySeedState(): Pick<FakeState, "photos" | "newsletters" | "
   };
 }
 
-export function clubSeedState(): Pick<FakeState, "meetings" | "people" | "awards" | "testimonials" | "officer_terms" | "photos" | "newsletters" | "storage_objects"> {
+export function clubSeedState(): Pick<FakeState, "meetings" | "people" | "awards" | "vote_winners" | "testimonials" | "officer_terms" | "photos" | "newsletters" | "storage_objects"> {
   const past = Array.from({ length: PAST_LAST - PAST_FIRST + 1 }, (_, i) => {
     const n = PAST_FIRST + i;
     const start = sunday(n);
@@ -191,6 +191,11 @@ export function clubSeedState(): Pick<FakeState, "meetings" | "people" | "awards
       { id: id(22), person_id: SHOWN.id, meeting_id: null, category: "contest", title: "Test Contest Winner", awarded_on: "2025-10-05", published: true },
       { id: id(23), person_id: SHOWN.id, meeting_id: null, category: "pathways", title: "Test Pathways Level 1", awarded_on: "2025-09-07", published: true },
       { id: id(24), person_id: SHOWN.id, meeting_id: meetingId(RECAP_NUMBER), category: "meeting_award", title: "Unpublished Award Test", awarded_on: "2025-11-16", published: false },
+    ],
+    // Saved after the vote at the meeting before the recap one: shown on the wall by themselves, with consent only.
+    vote_winners: [
+      { id: id(25), meeting_id: meetingId(RECAP_NUMBER - 1), category: "best_table_topics", candidate_name: SHOWN.name, person_id: SHOWN.id },
+      { id: id(26), meeting_id: meetingId(RECAP_NUMBER - 1), category: "best_evaluator", candidate_name: HIDDEN.name, person_id: HIDDEN.id },
     ],
     testimonials: [
       { id: id(30), person_id: SHOWN.id, quote: "Test quote from a member who said yes.", consent: true, published: true, sort_order: 0 },

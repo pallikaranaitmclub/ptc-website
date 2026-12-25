@@ -208,6 +208,7 @@ export default async function EditMeetingPage({ params, searchParams }: PageProp
         </h2>
         <p className="text-small text-ink-soft">
           Awards that are on the website show on the Wall of Fame, and on this meeting&rsquo;s page once the meeting is published. They take the meeting&rsquo;s date.
+          Winners saved after the vote go on the Wall of Fame by themselves once the meeting is over; no need to add them here.
         </p>
         {awardSaved && (
           <Notice tone="ok">

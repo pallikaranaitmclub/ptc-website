@@ -166,6 +166,20 @@ test("P5 and W4 the wall of fame groups awards and its filter works without Java
   await context.close();
 });
 
+test("winners saved after the vote are on the wall of fame by themselves, and once on the meeting page", async ({ page }) => {
+  const number = RECAP_NUMBER - 1;
+  await page.goto("/wall-of-fame");
+  const card = page.getByRole("region", { name: "Meeting awards" }).getByRole("listitem").filter({ hasText: "Best Table Topics Speaker" });
+  await expect(card).toHaveCount(1);
+  await expect(card).toContainText(SHOWN.name);
+  await expect(card.getByRole("link", { name: `Meeting #${number}` })).toHaveAttribute("href", `/meetings/${number}`);
+  // a fresh load: after a click the router keeps the wall in the page, hidden
+  await page.goto(`/meetings/${number}`);
+  await expect(page.getByTestId("meeting-recap")).toContainText(SHOWN.name);
+  await expect(page.getByRole("main").getByText("Best Table Topics Speaker")).toHaveCount(1);
+  await expect(page.getByRole("main")).not.toContainText(HIDDEN.name);
+});
+
 test("P7 ExCom: newest term first, officers in the standard order", async ({ page }) => {
   await page.goto("/excom");
   await expect(page.getByRole("heading", { level: 2 }).first()).toHaveText("ExCom 2026-27");

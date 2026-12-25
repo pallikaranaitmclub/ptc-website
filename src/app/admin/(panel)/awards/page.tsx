@@ -24,7 +24,7 @@ export default async function AwardsPage({ searchParams }: PageProps<"/admin/awa
     <div className="space-y-8">
       <PageHeading
         title="Awards"
-        intro="Meeting awards, contest results and Pathways achievements for the Wall of Fame. You can also add a meeting's awards on that meeting's page."
+        intro="Meeting awards, contest results and Pathways achievements for the Wall of Fame. Winners saved after a meeting's vote show there by themselves once the meeting is over, so they are not in this list."
         action={<ButtonLinkTo href="/admin/awards/new">Add an award</ButtonLinkTo>}
       />
       {one(params.deleted) && <Notice tone="ok">Deleted. It is no longer on the website.</Notice>}
