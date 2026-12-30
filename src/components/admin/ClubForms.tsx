@@ -281,7 +281,7 @@ export function OfficerForm({ officer, people, action, defaultTerm }: { officer:
         <>
           {officer && <input type="hidden" name="id" value={officer.id} />}
           <div className={`${cardClass} space-y-5`}>
-            <Input id="o-term" name="term_label" label="Term" defaultValue={officer?.termLabel ?? defaultTerm} error={e.term_label} hint="Like 2026-27." autoComplete="off" />
+            <Input id="o-term" name="term_label" label="Term" defaultValue={officer?.termLabel ?? defaultTerm} error={e.term_label} hint="Like 2026-27. For a half-year term, the year and the month it starts: 2027-01 or 2026-07." autoComplete="off" />
             <Select
               id="o-role"
               name="role"

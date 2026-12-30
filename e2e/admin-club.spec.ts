@@ -123,7 +123,7 @@ test("a wrong form is explained in plain words and saves nothing", async ({ page
   await page.goto("/admin/excom/new");
   await page.getByLabel("Term", { exact: true }).fill("2026");
   await submit(page, page.getByRole("button", { name: "Add this officer" }));
-  await expect(page.getByText("Write the term like 2026-27.")).toBeVisible();
+  await expect(page.getByText("Write the term like 2026-27, or 2027-01 for a term that starts in January 2027.")).toBeVisible();
   await expect(page.getByText("Choose the role from the list.")).toBeVisible();
   expect(store().officer_terms.filter((o) => o.term_label === "2026")).toEqual([]);
 });

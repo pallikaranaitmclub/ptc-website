@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ButtonLinkTo, EmptyState, Notice, PageHeading, cardClass, linkClass } from "@/components/admin/ui";
 import { roleRank } from "@/lib/content/club";
+import { termName } from "@/lib/content/officer-terms";
 import { adminPageData, one } from "../../_lib";
 
 export const metadata: Metadata = { title: "ExCom" };
@@ -34,7 +35,7 @@ export default async function ExcomAdminPage({ searchParams }: PageProps<"/admin
         terms.map((term) => (
           <section key={term} aria-labelledby={`term-${term}`} className="space-y-3">
             <h2 id={`term-${term}`} className="text-h3 font-semibold text-loyal-blue md:text-h3-lg">
-              Term {term}
+              Term {termName(term)}
             </h2>
             <ul className="space-y-3" aria-label={`Officers ${term}`}>
               {officers
