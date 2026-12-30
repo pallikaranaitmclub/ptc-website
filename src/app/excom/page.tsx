@@ -11,6 +11,7 @@ import { getSiteSettings } from "@/lib/content";
 import { CONTENT_TAGS, PUBLIC_CACHE_LIFE } from "@/lib/content/cache";
 import { getExcom, presidentPortrait } from "@/lib/content/club";
 import { mediaUrl } from "@/lib/content/media";
+import { termName } from "@/lib/content/officer-terms";
 import type { Officer, OfficerTerm, SiteSettings } from "@/lib/content/types";
 import { telFromDisplay, telUrl, whatsappUrl } from "@/lib/links";
 import { pageMetadata } from "@/lib/page-metadata";
@@ -31,7 +32,7 @@ export default async function ExcomPage() {
   const [terms, settings] = await Promise.all([loadExcom(), getSiteSettings()]);
   return (
     <>
-      <PageHero id="excom-title" eyebrow={terms[0] ? `Term ${terms[0].termLabel}` : "Club leadership"} title="Our ExCom">
+      <PageHero id="excom-title" eyebrow={terms[0] ? `Term ${termName(terms[0].termLabel)}` : "Club leadership"} title="Our ExCom">
         <p>The Executive Committee are members who give their time to run the club, welcome guests and help every member grow.</p>
       </PageHero>
 
@@ -50,7 +51,7 @@ export default async function ExcomPage() {
         terms.map((term, i) => (
           <Section key={term.termLabel} labelledBy={`term-${term.termLabel}`} tone={i % 2 === 0 ? "white" : "fair"}>
             <h2 id={`term-${term.termLabel}`} className={h2Class}>
-              {i === 0 ? `ExCom ${term.termLabel}` : `Earlier term: ${term.termLabel}`}
+              {i === 0 ? `ExCom ${termName(term.termLabel)}` : `Earlier term: ${termName(term.termLabel)}`}
             </h2>
             <ul className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {term.officers.map((o) => (

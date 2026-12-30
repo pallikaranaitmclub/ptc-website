@@ -6,6 +6,7 @@
 import { SETTING_KEYS, TEXT_SETTING_MAX, cleanUrl, normalizeMultiline, phoneDigitsOf } from "@/lib/content/settings";
 import { indiaToUtc } from "./times";
 import { OFFICER_ROLES } from "@/lib/content/officer-roles";
+import { isTermLabel } from "@/lib/content/officer-terms";
 import { cleanResourceUrl, isResourceCategory, RESOURCE_NOTE_MAX, RESOURCE_TITLE_MAX, type ResourceInput } from "@/lib/resources/resources";
 import type { AgendaRow, AwardCategory, FaqInput, MeetingGuest, MeetingInput, MeetingKind, PersonInput, PersonKind, Setting, TestimonialInput } from "./types";
 
@@ -383,16 +384,10 @@ export function parseTestimonialForm(fd: FormData): Parsed<TestimonialInput> {
 
 export type OfficerForm = { personId: string; role: string; termLabel: string; sortOrder: number; note: string | null };
 
-/** "2026-27": a year and the next year's last two digits. */
-export function isTermLabel(value: string): boolean {
-  const m = /^(\d{4})-(\d{2})$/.exec(value);
-  return !!m && (Number(m[1]) + 1) % 100 === Number(m[2]);
-}
-
 export function parseOfficerForm(fd: FormData): Parsed<OfficerForm> {
   const errors: FieldErrors = {};
   const termLabel = str(fd, "term_label");
-  if (!isTermLabel(termLabel)) errors.term_label = "Write the term like 2026-27.";
+  if (!isTermLabel(termLabel)) errors.term_label = "Write the term like 2026-27, or 2027-01 for a term that starts in January 2027.";
   const role = OFFICER_ROLES.find((r) => r === str(fd, "role"));
   if (!role) errors.role = "Choose the role from the list.";
   const personId = str(fd, "person_id");

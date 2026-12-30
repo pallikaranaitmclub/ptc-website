@@ -256,6 +256,18 @@ describe("leaders' messages and officer notes (L3)", () => {
     expect(OFFICER_NOTE_MAX).toBe(400);
   });
 
+  it("takes a program year or a half-year term, and explains anything else", () => {
+    const officer = { role: "President", person_id: A, sort_order: "" };
+    for (const term of ["2026-27", "2026-07", "2027-01"]) {
+      const r = parseOfficerForm(form({ ...officer, term_label: term }));
+      expect(r.ok && r.value.termLabel, term).toBe(term);
+    }
+    for (const term of ["2026-28", "2027-02", "Jan 2027", ""]) {
+      const bad = parseOfficerForm(form({ ...officer, term_label: term }));
+      expect(!bad.ok && bad.fieldErrors.term_label, term).toBe("Write the term like 2026-27, or 2027-01 for a term that starts in January 2027.");
+    }
+  });
+
   it("reads a new leader added from the meeting screen: a name and a role", () => {
     const r = parseLeaderForm(form({ meeting_id: A, full_name: "  New Leader Test ", role_label: " District Director " }));
     expect(r).toEqual({ ok: true, value: { meetingId: A, fullName: "New Leader Test", roleLabel: "District Director" } });

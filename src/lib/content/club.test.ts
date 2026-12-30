@@ -31,6 +31,7 @@ import {
   testimonialRoles,
 } from "./club";
 import { getHomeTestimonials } from "./index";
+import { isTermLabel, termName } from "./officer-terms";
 
 const id = (n: number) => `ab000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const sunday = (weeksAgo: number) => new Date(Date.UTC(2026, 10, 29, 10, 30) - weeksAgo * 7 * 86_400_000).toISOString();
@@ -195,6 +196,62 @@ describe("ExCom order (P7)", () => {
     ]);
     expect(terms[0].officers.find((o) => o.role === "Secretary")?.note).toBe("Taught me to keep notes.\nAnd to listen.");
     expect(terms[0].officers.find((o) => o.role === "Treasurer")?.note).toBeNull();
+  });
+});
+
+describe("half-year terms", () => {
+  const row = (term: string, role: string, name: string) => ({
+    term_label: term,
+    role,
+    sort_order: 0,
+    starts_on: null,
+    ends_on: null,
+    person_id: name,
+    full_name: name,
+    photo_path: null,
+    phone: null,
+    email: null,
+    note: null,
+  });
+
+  it("knows a program year from a half-year term, and refuses anything else", () => {
+    for (const ok of ["2026-27", "2099-00", "2026-07", "2027-01"]) expect(isTermLabel(ok), ok).toBe(true);
+    for (const bad of ["2026-28", "2026-02", "2026-12", "2026", "Jan 2027", "2027-1", "2027-01 ", ""]) expect(isTermLabel(bad), bad).toBe(false);
+  });
+
+  it("names a half-year term in words and leaves a program year as it is", () => {
+    expect(termName("2026-27")).toBe("2026-27");
+    expect(termName("2026-07")).toBe("July to December 2026");
+    expect(termName("2027-01")).toBe("January to July 2027");
+    expect(termName("something else")).toBe("something else");
+  });
+
+  it("puts the newest term first when half-year terms and program years are mixed", () => {
+    const labels = ["2026-07", "2027-01", "2025-26", "2027-07", "2026-27", "2027-28", "2028-01"];
+    expect(excomTerms(labels.map((l) => row(l, "President", `President ${l} Test`))).map((t) => t.termLabel)).toEqual([
+      "2028-01",
+      "2027-28",
+      "2027-07",
+      "2027-01",
+      "2026-27",
+      "2026-07",
+      "2025-26",
+    ]);
+  });
+
+  it("lists one person under each role they hold in the same term, and keeps the outgoing team as the earlier term", () => {
+    const terms = excomTerms([
+      row("2027-01", "Immediate Past President", "Two Roles Test"),
+      row("2027-01", "President", "New President Test"),
+      row("2027-01", "Vice President Education", "Two Roles Test"),
+      row("2026-07", "President", "Two Roles Test"),
+    ]);
+    expect(terms[0].officers.map((o) => `${o.role}: ${o.name}`)).toEqual([
+      "President: New President Test",
+      "Vice President Education: Two Roles Test",
+      "Immediate Past President: Two Roles Test",
+    ]);
+    expect(terms[1]).toMatchObject({ termLabel: "2026-07", officers: [{ role: "President", name: "Two Roles Test" }] });
   });
 });
 

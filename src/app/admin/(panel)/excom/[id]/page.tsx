@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { DeleteButton, OfficerForm } from "@/components/admin/ClubForms";
 import { Notice, PageHeading, linkClass } from "@/components/admin/ui";
 import { isUuid } from "@/lib/admin/validate";
+import { termName } from "@/lib/content/officer-terms";
 import { deleteOfficer, saveOfficer } from "../../../_actions/club";
 import { adminPageData, one } from "../../../_lib";
 
@@ -24,7 +25,7 @@ export default async function EditOfficerPage({ params, searchParams }: PageProp
           Back to ExCom
         </Link>
       </p>
-      <PageHeading title={`${officer.role}, ${officer.termLabel}`} intro="Phone, email and photo follow the person's switches on the People page." />
+      <PageHeading title={`${officer.role}, ${termName(officer.termLabel)}`} intro="Phone, email and photo follow the person's switches on the People page." />
       {saved && (
         <Notice tone="ok">
           Saved.{" "}
