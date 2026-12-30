@@ -51,6 +51,23 @@ test("mobile menu opens, closes and is keyboard reachable", async ({ page }) => 
   await expect(button).toBeFocused();
 });
 
+test("on a small phone the open menu scrolls by itself to the last page under More", async ({ page }) => {
+  const height = 568;
+  await page.setViewportSize({ width: 375, height });
+  await page.goto("/");
+  const button = page.getByRole("button", { name: /menu/i });
+  await button.click();
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await nav.getByText("More", { exact: true }).click();
+  const panel = page.locator(`[id="${await button.getAttribute("aria-controls")}"]`);
+  const box = (await panel.boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual(height + 1);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, 5000);
+  await expect(nav.getByRole("link", { name: "Contact", exact: true })).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});
+
 test("desktop nav shows the primary links and every other page under More", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");

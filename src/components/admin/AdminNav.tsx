@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
+import { foldedMenuScrollClass } from "@/components/ui/menu-panel";
 import { viewWebsiteClass } from "./header-classes";
 
 export const ADMIN_NAV = [
@@ -77,7 +78,7 @@ export function AdminNav({ signOut }: { signOut: (formData: FormData) => void | 
         id={listId}
         className={`${
           open ? "flex" : "hidden"
-        } absolute inset-x-0 top-full flex-col border-b border-cool-gray bg-white px-4 py-2 md:px-6 lg:static lg:flex lg:w-full lg:flex-row lg:items-center lg:justify-between lg:border-0 lg:p-0`}
+        } absolute inset-x-0 top-full flex-col border-b border-cool-gray bg-white px-4 py-2 md:px-6 lg:static lg:flex lg:w-full lg:flex-row lg:items-center lg:justify-between lg:border-0 lg:p-0 ${foldedMenuScrollClass}`}
       >
         <ul className="flex flex-col lg:flex-row lg:flex-wrap lg:gap-1">
           {ADMIN_NAV.map((item) => (
