@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
+import { foldedMenuScrollClass } from "@/components/ui/menu-panel";
 import { MORE_ITEMS, NAV_ITEMS } from "./nav-items";
 
 /**
@@ -102,7 +103,7 @@ export function MainNav() {
         id={listId}
         className={`${
           open ? "flex" : "hidden"
-        } absolute inset-x-0 top-full flex-col border-b border-cool-gray bg-white px-4 py-2 md:px-6 lg:static lg:flex lg:flex-row lg:items-center lg:gap-1 lg:border-0 lg:p-0`}
+        } absolute inset-x-0 top-full flex-col border-b border-cool-gray bg-white px-4 py-2 md:px-6 lg:static lg:flex lg:flex-row lg:items-center lg:gap-1 lg:border-0 lg:p-0 ${foldedMenuScrollClass}`}
       >
         {NAV_ITEMS.map((item) => {
           const current = item.href === pathname;

@@ -101,4 +101,29 @@ test.describe("A12 admin screens at 375px", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Meetings" })).toBeVisible();
     expect(await seriousAxe(page)).toEqual([]);
   });
+
+  for (const size of [
+    { width: 360, height: 780 },
+    { width: 375, height: 667 },
+    { width: 780, height: 360 },
+  ]) {
+    test(`the open admin menu scrolls by itself to its last item at ${size.width}x${size.height}`, async ({ page }) => {
+      await signIn(page, FAKE_ADMIN);
+      await page.setViewportSize(size);
+      const nav = page.getByRole("navigation", { name: "Admin" });
+      const button = nav.getByRole("button", { name: "Admin menu" });
+      await button.tap();
+      const panel = page.locator(`[id="${await button.getAttribute("aria-controls")}"]`);
+      const box = (await panel.boundingBox())!;
+      expect(box.y + box.height).toBeLessThanOrEqual(size.height + 1);
+      expect(await panel.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+      // A swipe over the menu moves the menu and leaves the page behind it alone.
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.wheel(0, 5000);
+      await expect(nav.getByRole("button", { name: "Sign out" })).toBeInViewport({ ratio: 1 });
+      expect(await page.evaluate(() => window.scrollY)).toBe(0);
+      await nav.getByRole("link", { name: "People", exact: true }).tap();
+      await expect(page.getByRole("heading", { level: 1, name: "People" })).toBeVisible();
+    });
+  }
 });
