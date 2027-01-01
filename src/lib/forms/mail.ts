@@ -8,7 +8,9 @@ import type { ContactInput, GuestInput } from "./fields";
  * small interface, so tests use a fake transport and no SDK is needed.
  */
 
-export type MailMessage = { from: string; to: string; subject: string; text: string };
+/** content: the file in base64 (https://resend.com/docs/dashboard/emails/attachments). */
+export type MailAttachment = { filename: string; content: string };
+export type MailMessage = { from: string; to: string; subject: string; text: string; attachments?: MailAttachment[] };
 
 export interface MailTransport {
   send(message: MailMessage): Promise<void>;
@@ -22,7 +24,7 @@ export function resendTransport(apiKey: string, fetchImpl: typeof fetch = fetch)
       const res = await fetchImpl(RESEND_URL, {
         method: "POST",
         headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ from: message.from, to: [message.to], subject: message.subject, text: message.text }),
+        body: JSON.stringify({ from: message.from, to: [message.to], subject: message.subject, text: message.text, ...(message.attachments ? { attachments: message.attachments } : {}) }),
         signal: AbortSignal.timeout(10_000),
       });
       if (!res.ok) throw new Error(`Resend answered ${res.status}`);

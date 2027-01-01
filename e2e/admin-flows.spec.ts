@@ -148,7 +148,7 @@ test("A6 a phone reaches /100 only after Show their phone number is switched on"
 
   // make them a chief guest of Meeting #105 (the milestone meeting now)
   await page.goto("/admin/meetings");
-  await page.getByRole("link", { name: /Meeting #105/ }).click();
+  await page.getByRole("link", { name: /^Meeting #105/ }).click();
   await page.getByRole("button", { name: "Add a chief guest" }).click();
   const guest = page.getByRole("group", { name: "Chief guest 1" });
   await guest.getByLabel("Person").selectOption({ label: SEED_PERSON.name });
@@ -199,7 +199,7 @@ const leaders = (page: Page) => page.getByRole("region", { name: "Messages from 
 test("L3 a leader's message on the milestone meeting shows on /100 (before and in the recap) and the meeting's page; switching the person off removes it", async ({ page, browser }) => {
   await signIn(page, FAKE_ADMIN);
   await page.goto("/admin/meetings");
-  await page.getByRole("link", { name: /Meeting #105/ }).click();
+  await page.getByRole("link", { name: /^Meeting #105/ }).click();
   await expect(page.getByTestId("guests-consent-note")).toContainText('"Show this person on the website" is on for them in People');
   // A6 made the seeded person (switched on) a chief guest of Meeting #105, now the milestone meeting
   const guest = page.getByRole("group", { name: "Chief guest 1" });

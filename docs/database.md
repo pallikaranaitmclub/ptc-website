@@ -157,6 +157,7 @@ The job uses the anon key and its own secret (`CRON_SECRET`; its sha256 hash is 
 | weekly_emails_stop(p_token) | anon and authenticated: true and the emails off for a known token, false otherwise | |
 | member_weekly_emails(), member_set_weekly_emails(p_on) | authenticated: the caller's own switch (null when the login is not linked) | `42501` signed out, `PT404` `no_linked_person`, `PT400` `invalid_input` (null) |
 | special_days_job_claim, special_days_job_mark | anon only (the birthday alert; needs the weekly job secret) | see "Birthdays and anniversaries" |
+| flyer_job_claim, flyer_job_mark | anon only (the Thursday flyer email; needs the weekly job secret) | see "Meeting flyer" |
 | member_special_days, member_set_special_days | authenticated (a linked member) | see "Birthdays and anniversaries" |
 | admin_weekly_test_slot() | admins: true (and counted in `private.form_rate_limits`, form `weekly_test`, keyed by the admin's user id) when they sent fewer than 5 test emails in 10 minutes, else false | `42501` not an admin |
 
@@ -224,6 +225,15 @@ Migration `20261225090000_special_days.sql`, tests `supabase/tests/29_special_da
 - `site_settings` `special_days.alert_email` (string, not public): where the alert goes. Blank or missing means off.
 - `private.special_day_alerts`: one row per India date, so the alert goes at most once; no names; 90 days.
 - `special_days_job_claim(secret)` answers `off`, `nothing_today`, `already_sent` or `send` (with the address, today's people and the next 7 days). `special_days_job_mark` records the result; a failed alert can be claimed again that day. Members only; 29 February falls on 28 February in other years.
+
+## Meeting flyer
+
+Migration `20270101090000_flyer_email.sql`, tests `supabase/tests/35_flyer_email_test.sql`; app code in `src/lib/flyer/`, admin page `/admin/meetings/<id>/flyer`, cron route `src/app/api/cron/flyer/route.ts` (Thursdays 04:30 and 08:30 UTC, about 10 AM and 2 PM India time).
+
+- The flyer is made only from the public read doors, so a name shows only with that person's consent.
+- `site_settings` `flyer.alert_email` (string, not public): where the Thursday email goes. Blank or missing means off.
+- `private.flyer_emails`: one row per meeting, so its flyer is emailed at most once; no names.
+- `flyer_job_claim(secret)` answers `off`, `no_meeting`, `already_sent` or `send` (with the address, `meeting_id` and `number` of the next published meeting within 7 days). `flyer_job_mark` records the result; a failed email can be claimed again.
 
 ## Meeting feedback and voting
 

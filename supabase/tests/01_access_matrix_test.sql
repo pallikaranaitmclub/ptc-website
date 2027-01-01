@@ -243,13 +243,13 @@ declare
     'guest_job_state', 'guest_job_claim', 'guest_job_mark', 'guest_job_record_run', 'guest_emails_stop',
     'public_meeting_room', 'room_cast_vote', 'room_my_votes', 'room_submit_slip', 'room_rate_meeting',
     'room_guest_check_in', 'public_meeting_word', 'public_meeting_recap',
-    'special_days_job_claim', 'special_days_job_mark'];
+    'special_days_job_claim', 'special_days_job_mark', 'flyer_job_claim', 'flyer_job_mark'];
   -- anon only: the T360 sync and the weekly email job call these with the
   -- anon key and their own secret.
   anon_only constant text[] := array['t360_apply_snapshot',
     'weekly_job_state', 'weekly_job_claim', 'weekly_job_mark', 'weekly_job_record_run',
     'guest_job_state', 'guest_job_claim', 'guest_job_mark', 'guest_job_record_run',
-    'special_days_job_claim', 'special_days_job_mark'];
+    'special_days_job_claim', 'special_days_job_mark', 'flyer_job_claim', 'flyer_job_mark'];
   -- Callable by any logged-in user; each admin one checks is_admin() itself,
   -- each member one acts only on the caller's own people row.
   allow_admin constant text[] := array['is_admin', 'admin_add_by_email', 'admin_list_admins',
