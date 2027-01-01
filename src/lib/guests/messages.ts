@@ -42,7 +42,7 @@ export const GUEST_MESSAGE_LABELS: Record<GuestMessage, string> = {
 
 /** What a first visit is like (as the Visit page says). */
 export const VISIT_EXPECTATIONS = [
-  "Your first two visits are free.",
+  "Guest visits are free.",
   "You can just watch and see how a meeting works.",
   "You will hear prepared speeches, friendly feedback and short impromptu talks (Table Topics). Joining in is your choice.",
 ] as const;
@@ -147,7 +147,7 @@ export function guestEmail(message: GuestMessage, ctx: GuestContext, guest: Gues
         hello(guest),
         "",
         `It was good to have you at ${club}.`,
-        `Come again ${thisSunday}: your second visit is free too.`,
+        `Come again ${thisSunday}. Guest visits are free.`,
         "",
         whenLine(ctx, next),
         whereLine(ctx),
@@ -174,7 +174,7 @@ export function guestWhatsappText(message: GuestMessage, ctx: GuestContext, gues
         `Thank you for registering to visit ${club} on ${date}, ${time}. Please arrive by ${ctx.club.arriveBy}.`,
         `Venue: ${where}`,
         `Map: ${ctx.club.mapUrl}`,
-        "Your first two visits are free. You can just watch and see how a meeting works.",
+        "Guest visits are free. You can just watch and see how a meeting works.",
       ].join("\n");
     case "reminder":
       return [hi(guest), `See you tomorrow at ${club}, ${time}. Please arrive by ${ctx.club.arriveBy}.`, `Venue: ${where}`, `Map: ${ctx.club.mapUrl}`].join("\n");
@@ -187,7 +187,7 @@ export function guestWhatsappText(message: GuestMessage, ctx: GuestContext, gues
       ].join("\n");
     case "come_again": {
       const next = formatCalendarDate(nextSunday(ctx, guest.visitDate), "dayMonthYear");
-      return [hi(guest), `It was good to have you at ${club}. Come again this Sunday, ${next}, ${time}. Your second visit is free too.`, `Map: ${ctx.club.mapUrl}`].join("\n");
+      return [hi(guest), `It was good to have you at ${club}. Come again this Sunday, ${next}, ${time}. Guest visits are free.`, `Map: ${ctx.club.mapUrl}`].join("\n");
     }
   }
 }

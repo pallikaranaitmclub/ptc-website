@@ -3,7 +3,7 @@ import { siteSettings } from "@/content/seed";
 import { llmsText } from "./llms";
 
 const faqs = [
-  { id: "1", question: "Can I come as a guest?", answer: "Yes. Your first two visits are free.", isPlaceholder: false },
+  { id: "1", question: "Can I come as a guest?", answer: "Yes. Guest visits are free.", isPlaceholder: false },
   { id: "2", question: "Placeholder question?", answer: null, isPlaceholder: true },
 ];
 
@@ -22,7 +22,7 @@ describe("llmsText: the plain summary answer engines read at /llms.txt", () => {
   });
 
   it("lists only answered questions, and links the key pages with full addresses", () => {
-    expect(text).toContain("### Can I come as a guest?\nYes. Your first two visits are free.");
+    expect(text).toContain("### Can I come as a guest?\nYes. Guest visits are free.");
     expect(text).not.toContain("Placeholder question?");
     expect(text).toContain("- [Visit as a guest](https://example.test/visit)");
     expect(text).toContain("- [New to Toastmasters?](https://example.test/new-to-toastmasters)");
