@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: "Meetings" };
 
 const KIND: Record<Meeting["kind"], string> = { regular: "", milestone: "100th Milestone Meeting", contest: "Contest" };
 
-function MeetingList({ list, label, rolesLines }: { list: Meeting[]; label: string; rolesLines?: Map<string, string> }) {
+function MeetingList({ list, label, rolesLines, flyers }: { list: Meeting[]; label: string; rolesLines?: Map<string, string>; flyers?: boolean }) {
   return (
     <ul className="space-y-3" aria-label={label}>
       {list.map((m) => (
@@ -33,9 +33,16 @@ function MeetingList({ list, label, rolesLines }: { list: Meeting[]; label: stri
               </p>
             )}
           </div>
-          <p className={`font-semibold ${m.status === "published" ? "text-loyal-blue" : "text-true-maroon"}`}>
-            {m.status === "published" ? "Published" : "Draft, not on the website"}
-          </p>
+          <div className="flex flex-wrap items-center gap-4">
+            {flyers && m.status === "published" && (
+              <ButtonLinkTo href={`/admin/meetings/${m.id}/flyer`} variant="secondary">
+                Flyer<span className="sr-only"> for Meeting #{m.number}</span>
+              </ButtonLinkTo>
+            )}
+            <p className={`font-semibold ${m.status === "published" ? "text-loyal-blue" : "text-true-maroon"}`}>
+              {m.status === "published" ? "Published" : "Draft, not on the website"}
+            </p>
+          </div>
         </li>
       ))}
     </ul>
@@ -87,7 +94,7 @@ export default async function MeetingsPage() {
         {upcoming.length === 0 ? (
           <EmptyState action={<ButtonLinkTo href="/admin/meetings/new">Add a meeting</ButtonLinkTo>}>No upcoming meetings.</EmptyState>
         ) : (
-          <MeetingList list={upcoming} label="Upcoming meetings" rolesLines={rolesLines} />
+          <MeetingList list={upcoming} label="Upcoming meetings" rolesLines={rolesLines} flyers />
         )}
       </section>
       <section aria-labelledby="past-title" className="space-y-3">

@@ -361,6 +361,9 @@ export type FakeTopicQuestionRow = { id: string; question: string; asked_on: str
 /** private.special_day_alerts: one row per India date an alert was due. */
 export type FakeSpecialDayAlertRow = { alert_date: string; status: "sending" | "sent" | "failed"; error_code: string | null; updated_at: string };
 
+/** private.flyer_emails: one row per meeting whose flyer email was due (20270101090000_flyer_email.sql). */
+export type FakeFlyerEmailRow = { meeting_number: number; status: "sending" | "sent" | "failed"; error_code: string | null; updated_at: string };
+
 /** public.invite_codes: one invite code per person (20261220090000_guest_invites.sql). */
 export type FakeInviteCodeRow = { person_id: string; code: string };
 
@@ -452,6 +455,7 @@ export type FakeState = FeedbackFakeTables & MeetingDayFakeTables & {
   table_topics_questions: FakeTopicQuestionRow[];
   member_special_days: FakeSpecialDaysRow[];
   special_day_alerts: FakeSpecialDayAlertRow[];
+  flyer_emails: FakeFlyerEmailRow[];
 };
 
 export function emptyFakeState(): FakeState {
@@ -495,6 +499,7 @@ export function emptyFakeState(): FakeState {
     table_topics_questions: [],
     member_special_days: [],
     special_day_alerts: [],
+    flyer_emails: [],
   };
 }
 
