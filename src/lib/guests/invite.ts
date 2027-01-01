@@ -47,7 +47,7 @@ export function inviteWhatsappText(input: {
     : `any Sunday, ${input.startTime} to ${input.endTime}`;
   return [
     `Hi! I would like to invite you to ${input.clubName}, a friendly public speaking club.`,
-    `Come as my guest: ${when} at ${input.venueName}. Your first two visits are free.`,
+    `Come as my guest: ${when} at ${input.venueName}. Guest visits are free.`,
     `Please register here: ${input.url}`,
   ].join("\n");
 }

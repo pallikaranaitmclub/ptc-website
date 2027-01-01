@@ -30,7 +30,7 @@ describe("guestEmail", () => {
     expect(e.text).toContain("When: Sunday, 3 January 2027, 4:00 PM to 6:00 PM (India time). Please arrive by 3:45 PM.");
     expect(e.text).toContain("Where: Little Test Hall, 1 Test Street, Pallikaranai, Chennai 600100");
     expect(e.text).toContain(`Map: ${ctx.club.mapUrl}`);
-    expect(e.text).toContain("Your first two visits are free.");
+    expect(e.text).toContain("Guest visits are free.");
     expect(e.text).toContain(`Stop these emails: https://club.example.com/emails/guest-stop/${"a".repeat(64)}`);
   });
 
@@ -62,7 +62,7 @@ describe("guestEmail", () => {
     for (const day of ["2027-01-07", "2027-01-08", "2027-01-09"]) {
       const e = guestEmail("come_again", { ...ctx, now: new Date(`${day}T13:00:00Z`) }, priya);
       expect(e.subject).toBe("Come again this Sunday, 10 January 2027");
-      expect(e.text).toContain("Come again this Sunday, 10 January 2027: your second visit is free too.");
+      expect(e.text).toContain("Come again this Sunday, 10 January 2027. Guest visits are free.");
       expect(e.text).toContain("When: Sunday, 10 January 2027, 4:00 PM to 6:00 PM");
     }
   });

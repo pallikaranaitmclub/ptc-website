@@ -31,7 +31,7 @@ export default async function GuestPosterPage() {
       </p>
       <h1 className="text-h2 font-bold text-loyal-blue md:text-h1">Be our guest at {club.name}</h1>
       <p className="text-body">
-        Every Sunday, {club.startTime} to {club.endTime}, at {club.venueName}. Your first two visits are free.
+        Every Sunday, {club.startTime} to {club.endTime}, at {club.venueName}. Guest visits are free.
       </p>
       <div className="mx-auto w-full max-w-72 border border-cool-gray bg-white p-2" data-testid="poster-qr" dangerouslySetInnerHTML={{ __html: svg }} />
       <p className="text-body">
