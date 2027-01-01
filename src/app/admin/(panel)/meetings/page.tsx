@@ -5,6 +5,7 @@ import { ButtonLinkTo, EmptyState, Notice, PageHeading, cardClass, linkClass } f
 import { upcomingThenPast } from "@/lib/admin/dashboard";
 import { matchT360, openRolesLine, t360WithoutSiteMeeting, t360WithoutSiteMeetingLine } from "@/lib/admin/role-board";
 import type { Meeting } from "@/lib/admin/types";
+import { getAwards } from "@/lib/content/club";
 import { formatInIndia } from "@/lib/datetime";
 import { serverNow } from "@/lib/test-clock";
 import { adminPageData, readT360, readT360Roles } from "../../_lib";
@@ -13,7 +14,7 @@ export const metadata: Metadata = { title: "Meetings" };
 
 const KIND: Record<Meeting["kind"], string> = { regular: "", milestone: "100th Milestone Meeting", contest: "Contest" };
 
-function MeetingList({ list, label, rolesLines, flyers }: { list: Meeting[]; label: string; rolesLines?: Map<string, string>; flyers?: boolean }) {
+function MeetingList({ list, label, rolesLines, flyers, winners }: { list: Meeting[]; label: string; rolesLines?: Map<string, string>; flyers?: boolean; winners?: Set<number> }) {
   return (
     <ul className="space-y-3" aria-label={label}>
       {list.map((m) => (
@@ -39,6 +40,11 @@ function MeetingList({ list, label, rolesLines, flyers }: { list: Meeting[]; lab
                 Flyer<span className="sr-only"> for Meeting #{m.number}</span>
               </ButtonLinkTo>
             )}
+            {winners?.has(m.number) && (
+              <ButtonLinkTo href={`/admin/meetings/${m.id}/winners`} variant="secondary">
+                Winners flyer<span className="sr-only"> for Meeting #{m.number}</span>
+              </ButtonLinkTo>
+            )}
             <p className={`font-semibold ${m.status === "published" ? "text-loyal-blue" : "text-true-maroon"}`}>
               {m.status === "published" ? "Published" : "Draft, not on the website"}
             </p>
@@ -53,7 +59,9 @@ export default async function MeetingsPage() {
   const admin = await adminPageData();
   if (!admin) return null;
   const now = serverNow();
-  const [meetings, t360] = await Promise.all([admin.data.listMeetings(), readT360(admin.data)]);
+  const [meetings, t360, awards] = await Promise.all([admin.data.listMeetings(), readT360(admin.data), getAwards()]);
+  // The past meetings with a winner the website shows get a Winners flyer button.
+  const winners = new Set(awards.flatMap((a) => a.meetingNumber ?? []));
   const { upcoming, past } = upcomingThenPast(meetings, now.getTime());
   // "Open roles: X of Y" for each upcoming meeting with a T360 meeting on its India date (AC8)
   const matches = upcoming.map((m) => ({ id: m.id, match: t360.meetings ? matchT360(m.startsAt, t360.meetings) : null }));
@@ -101,7 +109,7 @@ export default async function MeetingsPage() {
         <h2 id="past-title" className="text-h3 font-semibold text-loyal-blue md:text-h3-lg">
           Past
         </h2>
-        {past.length === 0 ? <EmptyState>No past meetings yet.</EmptyState> : <MeetingList list={past} label="Past meetings" />}
+        {past.length === 0 ? <EmptyState>No past meetings yet.</EmptyState> : <MeetingList list={past} label="Past meetings" winners={winners} />}
       </section>
     </div>
   );

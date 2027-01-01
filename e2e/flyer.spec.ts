@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { FAKE_ADMIN } from "../src/lib/admin/fake-users";
-import { ADMIN_URL } from "./admin-seed";
+import { ADMIN_URL, SEED_PAST_MEETING } from "./admin-seed";
 import { hasSidewaysScroll, seriousAxe, signIn, submit } from "./admin-helpers";
 import { readStore } from "./forms-helpers";
 
@@ -45,4 +45,14 @@ test("an admin opens the flyer, downloads it, shares it and emails it", async ({
 test("the picture is for admins only", async ({ request }) => {
   const res = await request.get("/admin/meetings/00000000-0000-4000-8000-000000000104/flyer/image", { maxRedirects: 0 });
   expect(res.status()).toBe(307);
+});
+
+test("the winners flyer waits for the end of the meeting, and its picture is for admins only", async ({ page, request }) => {
+  const upcoming = "/admin/meetings/00000000-0000-4000-8000-000000000104/winners";
+  const res = await request.get(`/admin/meetings/${SEED_PAST_MEETING.id}/winners/image`, { maxRedirects: 0 });
+  expect(res.status()).toBe(307);
+  await signIn(page, FAKE_ADMIN);
+  await page.goto(upcoming);
+  await expect(page.getByText("The winners flyer is ready once the meeting is over.")).toBeVisible();
+  await expect(page.getByTestId("flyer-picture")).toHaveCount(0);
 });

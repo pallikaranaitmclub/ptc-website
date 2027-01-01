@@ -96,6 +96,12 @@ Nobody gets the same email twice. Every email has a stop link; it stops all gues
 4. A name shows only while **Show this person on the website** is on for that person. Guests in a role are left out.
 5. **Thursday email**: every Thursday around 10 AM India time the next meeting's flyer and caption go to the address saved there. Leave it blank to turn it off.
 
+## Winners flyer
+1. After the meeting, save the winners on the voting page (or add them under **Awards at this meeting**).
+2. Open **Meetings** and tap **Winners flyer** beside the past meeting, or open the meeting and tap **Winners flyer for this meeting**. It is ready once the meeting is over.
+3. Share or download it like the meeting flyer.
+4. A winner shows only while **Show this person on the website** is on for them. Guests are left out. A box at the top says which award has someone left out.
+
 ## Roles from T360
 Members book roles in T360. The website copies them five times a day (8 AM, 11 AM, 2 PM, 5 PM, 8 PM).
 1. **Meetings** shows "Open roles: X of Y" for each upcoming meeting that has a T360 meeting on the same date, and the time of the last T360 update.

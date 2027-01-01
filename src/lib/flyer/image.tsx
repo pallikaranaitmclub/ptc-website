@@ -8,23 +8,40 @@ import { flyerHeadline, headlineSize, type Flyer, type FlyerPerson } from "./fly
 /** Portrait, the size WhatsApp and Instagram show whole. */
 export const FLYER_SIZE = { width: 1080, height: 1350 };
 
-const BLUE = "#004165";
-const MAROON = "#772432";
-const YELLOW = "#F2DF74";
-const INK = "#1F2933";
-const SOFT = "#52606D";
+export const BLUE = "#004165";
+export const MAROON = "#772432";
+export const YELLOW = "#F2DF74";
+export const INK = "#1F2933";
+export const SOFT = "#52606D";
 
 const font = (file: string) => readFile(join(process.cwd(), "src/assets/fonts", file));
 
-/** The flyer as a PNG: brand colours and fonts from DESIGN.md, the official white logo on blue, unaltered. */
-export async function renderFlyer(f: Flyer): Promise<ImageResponse> {
+/** What every flyer picture needs: the official white logo, the QR code and the fonts from DESIGN.md. */
+export async function flyerAssets(qrUrl: string) {
   const [logo, heading, body, bodyBold, qr] = await Promise.all([
     readFile(join(process.cwd(), "public/brand/ToastmastersLogoWhite.png")),
     font("montserrat-latin-700-normal.woff"),
     font("source-sans-3-latin-400-normal.woff"),
     font("source-sans-3-latin-600-normal.woff"),
-    QRCode.toDataURL(f.visitUrl, { errorCorrectionLevel: "M", margin: 2, width: 440, color: { dark: "#000000", light: "#ffffff" } }),
+    QRCode.toDataURL(qrUrl, { errorCorrectionLevel: "M", margin: 2, width: 440, color: { dark: "#000000", light: "#ffffff" } }),
   ]);
+  return {
+    logo: `data:image/png;base64,${logo.toString("base64")}`,
+    qr,
+    options: {
+      ...FLYER_SIZE,
+      fonts: [
+        { name: "Heading", data: heading, weight: 700 as const, style: "normal" as const },
+        { name: "Body", data: body, weight: 400 as const, style: "normal" as const },
+        { name: "Body", data: bodyBold, weight: 600 as const, style: "normal" as const },
+      ],
+    },
+  };
+}
+
+/** The flyer as a PNG: brand colours and fonts from DESIGN.md, the official white logo on blue, unaltered. */
+export async function renderFlyer(f: Flyer): Promise<ImageResponse> {
+  const { logo, qr, options } = await flyerAssets(f.visitUrl);
   const headline = flyerHeadline(f);
   // Six names in two columns, then the speakers across the page; the blue part takes the room that is left.
   const speakers = f.people.find((p) => p.role === "Speakers" || p.role === "Speaker");
@@ -44,7 +61,7 @@ export async function renderFlyer(f: Flyer): Promise<ImageResponse> {
         <div style={{ flex: 1, display: "flex", flexDirection: "column", background: BLUE, color: "#FFFFFF", padding: "56px 72px 40px" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 40 }}>
             {/* eslint-disable-next-line @next/next/no-img-element -- ImageResponse needs a plain img */}
-            <img src={`data:image/png;base64,${logo.toString("base64")}`} width={164} height={136} alt="" />
+            <img src={logo} width={164} height={136} alt="" />
             <div style={{ display: "flex", flexDirection: "column", flex: 1, fontFamily: "Heading", fontSize: 38, lineHeight: 1.2 }}>{f.clubName}</div>
           </div>
           <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "center" }}>
@@ -78,14 +95,7 @@ export async function renderFlyer(f: Flyer): Promise<ImageResponse> {
         <div style={{ height: 20, display: "flex", background: YELLOW }} />
       </div>
     ),
-    {
-      ...FLYER_SIZE,
-      fonts: [
-        { name: "Heading", data: heading, weight: 700, style: "normal" },
-        { name: "Body", data: body, weight: 400, style: "normal" },
-        { name: "Body", data: bodyBold, weight: 600, style: "normal" },
-      ],
-    },
+    options,
   );
 }
 
