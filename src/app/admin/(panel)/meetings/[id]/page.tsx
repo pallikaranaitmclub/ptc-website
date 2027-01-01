@@ -108,6 +108,14 @@ export default async function EditMeetingPage({ params, searchParams }: PageProp
           <span className="block text-small text-ink-soft">The picture and the caption, ready to share on WhatsApp.</span>
         </p>
       )}
+      {meeting.status === "published" && Date.parse(meeting.endsAt ?? meeting.startsAt) <= serverNow().getTime() && (
+        <p>
+          <Link href={`/admin/meetings/${meeting.id}/winners`} className={`${linkClass} inline-flex min-h-11 items-center`} data-testid="meeting-winners">
+            Winners flyer for this meeting
+          </Link>
+          <span className="block text-small text-ink-soft">The winners&rsquo; picture and the caption, ready to share on WhatsApp.</span>
+        </p>
+      )}
       {meeting.status === "published" && (
         <p>
           <Link href={`/members/host/${meeting.number}`} className={`${linkClass} inline-flex min-h-11 items-center`} data-testid="run-voting">

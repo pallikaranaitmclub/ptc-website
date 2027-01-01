@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FAKE_ADMIN } from "../src/lib/admin/fake-users";
 import { ADMIN_URL, SEED_PAST_MEETING, SEED_SHOWN } from "./admin-seed";
-import { expectNotice, signIn, submit } from "./admin-helpers";
+import { expectNotice, hasSidewaysScroll, seriousAxe, signIn, submit } from "./admin-helpers";
 import { readStore } from "./forms-helpers";
 
 /**
@@ -36,6 +36,22 @@ test("A1 an award added on a meeting's screen shows on the Wall of Fame and the 
   const recap = await publicText(page, `/meetings/${SEED_PAST_MEETING.number}`);
   expect(recap).toContain("Best Table Topics Speaker");
   expect(recap).toContain(SEED_SHOWN.name);
+});
+
+test("the meeting's award makes its winners flyer", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await signIn(page, FAKE_ADMIN);
+  await page.goto(`/admin/meetings/${SEED_PAST_MEETING.id}`);
+  await page.getByTestId("meeting-winners").click();
+  await expect(page.getByTestId("flyer-picture")).toBeVisible();
+  await expect(page.getByTestId("flyer-caption")).toContainText(`Best Table Topics Speaker: *${SEED_SHOWN.name}*`);
+  const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download flyer" }).click()]);
+  expect(file.suggestedFilename()).toBe(`meeting-${SEED_PAST_MEETING.number}-winners.png`);
+  expect(await hasSidewaysScroll(page)).toBe(false);
+  expect(await seriousAxe(page)).toEqual([]);
+  await page.screenshot({ path: "test-results/winners-admin.png", fullPage: true });
+  await page.goto("/admin/meetings");
+  await expect(page.getByRole("link", { name: `Winners flyer for Meeting #${SEED_PAST_MEETING.number}` })).toBeVisible();
 });
 
 test("A6 the awards list filters by kind and an award can be edited", async ({ page }) => {
