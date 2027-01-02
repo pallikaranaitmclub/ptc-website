@@ -4,11 +4,13 @@ import { formLog } from "@/lib/forms/log";
 import type { FakeStore } from "@/lib/forms/backend/fake";
 import { getFormsRuntime } from "@/lib/forms/runtime";
 import { serverNow } from "@/lib/test-clock";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { getAdminAccessForAction, passedSecondStep, supabaseForRequest, type AdminAccess } from "./auth";
 import { readAdminAuthConfig, type AdminAuthConfig } from "./auth-config";
 import { FAKE_SESSION_COOKIE, fakeEnrollFactor, fakeFactors, fakeOtpauthUri, fakeSession, fakeUnenrollFactor, fakeVerifyFactor, type FakeMfaError } from "./fake-auth";
-import { fakeConfirmOwnSecondStep } from "./fake-second-step";
-import { confirmOwnSecondStep } from "./supabase-data";
+import { fakeBeginSecondStepTry, fakeConfirmOwnSecondStep, fakeSecondStepPassed } from "./fake-second-step";
+import { hasPasswordSignIn } from "./recovery";
+import { beginSecondStepTry, confirmOwnSecondStep, secondStepPassed } from "./supabase-data";
 import { isAdminError } from "./types";
 
 /**
@@ -19,7 +21,23 @@ import { isAdminError } from "./types";
  * fake store (fake-auth.ts). Nothing here logs a key, a code or what the QR
  * picture holds, and the key leaves the server only in the answer to the
  * admin who is setting up their own login.
+ *
+ * Every code check goes through two database functions, called with the
+ * server-only gate secret the public forms use (FORMS_GATE_SECRET; never
+ * sent to the browser, never logged): admin_second_step_begin_try before
+ * Auth is asked (a login has 5 checks in 15 minutes), and
+ * admin_second_step_passed after Auth accepted the code, which for the admin
+ * sign-in and for setting up also records the session as one the website
+ * checked. Without the secret nothing is checked.
  */
+
+/** The name an admin sees for the entry in their authenticator app. */
+export const SECOND_STEP_ISSUER = "PTC website admin";
+
+/** The gate secret of the code-step functions, or null when this deploy has none. */
+function gateSecret(): string | null {
+  return process.env.FORMS_GATE_SECRET?.trim() || null;
+}
 
 function config(): AdminAuthConfig | null {
   try {
@@ -47,14 +65,14 @@ export type CodeResult = "ok" | "wrong" | "try_again" | "too_many" | "signed_out
 /**
  * What Supabase Auth answers to a code (error codes:
  * node_modules/@supabase/auth-js/dist/main/lib/error-codes.d.ts). A wrong
- * code is mfa_verification_failed. A challenge that ran out, a request from
- * another network address than the challenge, and a try the Auth hook turned
- * down all get the plain try-again message.
+ * code is mfa_verification_failed. A challenge that ran out and a request
+ * from another network address than the challenge get the plain try-again
+ * message; a try the Auth hook turned down reads as too many tries.
  */
 function codeFailure(error: AuthErr): Exclude<CodeResult, "ok" | "signed_out"> {
   if (error.code === "mfa_verification_failed") return "wrong";
-  if (error.code === "mfa_challenge_expired" || error.code === "mfa_ip_address_mismatch" || error.code === "mfa_verification_rejected") return "try_again";
-  if (error.status === 429 || error.code === "over_request_rate_limit") return "too_many";
+  if (error.code === "mfa_challenge_expired" || error.code === "mfa_ip_address_mismatch") return "try_again";
+  if (error.status === 429 || error.code === "over_request_rate_limit" || error.code === "mfa_verification_rejected") return "too_many";
   return "unavailable";
 }
 
@@ -66,36 +84,71 @@ async function setFakeSession(value: string): Promise<void> {
   (await cookies()).set(FAKE_SESSION_COOKIE, value, { httpOnly: true, sameSite: "lax", path: "/", secure: false });
 }
 
+/** After Auth accepted a code on the fake: the new session takes back the counted try and, when asked, is recorded as checked. */
+function fakePassed(store: FakeStore, key: string, cookie: string, markSession: boolean): boolean {
+  const fresh = fakeSession(key, cookie);
+  if (!fresh) return false;
+  try {
+    fakeSecondStepPassed(store, true, { userId: fresh.user.id, passed: passedSecondStep(fresh), sessionId: fresh.sessionId }, markSession, serverNow());
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The same on the database, with the session's new token. False: it could not be done, and the session is not treated as checked. */
+async function supabasePassed(supabase: SupabaseClient, gate: string, markSession: boolean): Promise<boolean> {
+  try {
+    await secondStepPassed(supabase, gate, markSession);
+    return true;
+  } catch (e) {
+    formLog("warn", "admin_code_pass_failed", { code: isAdminError(e) ? e.code : null });
+    return false;
+  }
+}
+
 /**
- * The code step after the password, and before a new password: checks the 6
- * digit code against the login's authenticator app. The challenge and the
- * check run in this one call. A right code makes this session one that
- * passed the code (the session cookies are replaced).
+ * The code step: checks the 6 digit code against the login's authenticator
+ * app. The try is counted first; a login that has used its 5 checks in 15
+ * minutes gets "too_many" and Auth is not asked. The challenge and the check
+ * run in one Auth call. A right code makes this session one that passed the
+ * code (the session cookies are replaced).
+ *
+ * markSession: true for the admin sign-in, where the session is then
+ * recorded as checked by the website (only a session signed in with the
+ * password is); false before a new password, where it never is.
  */
-export async function verifySecondStepCode(code: string): Promise<CodeResult> {
+export async function verifySecondStepCode(code: string, { markSession }: { markSession: boolean }): Promise<CodeResult> {
   const cfg = config();
-  if (!cfg) return "unavailable";
+  const gate = gateSecret();
+  if (!cfg || !gate) return "unavailable";
   const given = cleanCode(code);
   if (cfg.kind === "fake") {
     const store = fakeStore();
     if (!store) return "unavailable";
     const session = fakeSession(cfg.signingKey, (await cookies()).get(FAKE_SESSION_COOKIE)?.value);
     if (!session) return "signed_out";
+    if (!fakeBeginSecondStepTry(store, true, session.user.id, serverNow())) return "too_many";
     const app = fakeFactors(store.state, session.user.id).find((f) => f.status === "verified");
     if (!app) return "unavailable";
     const result = fakeVerifyFactor(store, cfg.signingKey, session, app.id, given, serverNow());
     if ("error" in result) return fakeFailure(result.error);
     await setFakeSession(result.cookie);
-    return "ok";
+    return fakePassed(store, cfg.signingKey, result.cookie, markSession && hasPasswordSignIn(session)) ? "ok" : "unavailable";
   }
   try {
     const supabase = await supabaseForRequest(cfg);
+    const { data: claims, error: claimsError } = await supabase.auth.getClaims();
+    if (claimsError || typeof claims?.claims?.sub !== "string") return "signed_out";
+    if (!(await beginSecondStepTry(supabase, gate))) return "too_many";
     const { data: factors, error: listError } = await supabase.auth.mfa.listFactors();
     if (listError || !factors) return listError?.status === 401 || listError?.status === 403 ? "signed_out" : "unavailable";
     const app = factors.totp[0];
     if (!app) return "unavailable";
     const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId: app.id, code: given });
-    return error ? codeFailure(error) : "ok";
+    if (error) return codeFailure(error);
+    const mark = markSession && hasPasswordSignIn(claims.claims as { amr?: unknown });
+    return (await supabasePassed(supabase, gate, mark)) ? "ok" : "unavailable";
   } catch {
     formLog("warn", "admin_code_check_failed", {});
     return "unavailable";
@@ -134,7 +187,7 @@ export async function startSecondStepSetup(): Promise<SetupStart> {
     for (const f of fakeFactors(store.state, session.user.id).filter((f) => f.status === "unverified")) fakeUnenrollFactor(store, session, f.id);
     const made = fakeEnrollFactor(store, session, serverNow());
     if ("error" in made) return { ok: false, reason: "unavailable" };
-    return { ok: true, key: made.factor.secret, uri: fakeOtpauthUri(session.user.email, made.factor.secret) };
+    return { ok: true, key: made.factor.secret, uri: fakeOtpauthUri(session.user.email, made.factor.secret, SECOND_STEP_ISSUER) };
   }
   try {
     const supabase = await supabaseForRequest(cfg);
@@ -144,7 +197,7 @@ export async function startSecondStepSetup(): Promise<SetupStart> {
       const { error } = await supabase.auth.mfa.unenroll({ factorId: f.id });
       if (error) return { ok: false, reason: "unavailable" };
     }
-    const { data, error } = await supabase.auth.mfa.enroll({ factorType: "totp" });
+    const { data, error } = await supabase.auth.mfa.enroll({ factorType: "totp", issuer: SECOND_STEP_ISSUER });
     if (error || !data || data.type !== "totp" || !data.totp?.secret || !data.totp?.uri) return { ok: false, reason: "unavailable" };
     return { ok: true, key: data.totp.secret, uri: data.totp.uri };
   } catch {
@@ -157,14 +210,16 @@ export async function startSecondStepSetup(): Promise<SetupStart> {
 export type SetupFinish = "on" | "awaiting" | "wrong" | "try_again" | "too_many" | "start_again" | "not_allowed" | "signed_out" | "unavailable";
 
 /**
- * Finishes setting up: checks the first code from the new app. A right code
- * sets the app up, and this session has then passed the code. The admin's
- * own app is recorded at once when that is allowed (recordOwnSecondStep);
+ * Finishes setting up: checks the first code from the new app, counted like
+ * every code check. A right code sets the app up; this session has then
+ * passed the code and is recorded as checked by the website. The admin's own
+ * app is recorded at once when that is allowed (recordOwnSecondStep);
  * otherwise another admin confirms it on the Team page.
  */
 export async function finishSecondStepSetup(code: string): Promise<SetupFinish> {
   const cfg = config();
-  if (!cfg) return "unavailable";
+  const gate = gateSecret();
+  if (!cfg || !gate) return "unavailable";
   const access = await getAdminAccessForAction();
   if (access.ctx.state === "signed_out") return "signed_out";
   if (access.ctx.state === "unavailable" || access.ctx.state === "not_configured") return "unavailable";
@@ -177,9 +232,11 @@ export async function finishSecondStepSetup(code: string): Promise<SetupFinish> 
     if (!store || !session) return "unavailable";
     const app = fakeFactors(store.state, session.user.id).find((f) => f.status === "unverified");
     if (!app) return "start_again";
+    if (!fakeBeginSecondStepTry(store, true, session.user.id, serverNow())) return "too_many";
     const result = fakeVerifyFactor(store, cfg.signingKey, session, app.id, given, serverNow());
     if ("error" in result) return fakeFailure(result.error);
     await setFakeSession(result.cookie);
+    if (!fakePassed(store, cfg.signingKey, result.cookie, true)) return "unavailable";
     return recordFake(store, session.user.id);
   }
   try {
@@ -188,8 +245,10 @@ export async function finishSecondStepSetup(code: string): Promise<SetupFinish> 
     if (listError || !factors) return "unavailable";
     const app = factors.all.find((f) => f.status === "unverified" && f.factor_type === "totp");
     if (!app) return "start_again";
+    if (!(await beginSecondStepTry(supabase, gate))) return "too_many";
     const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId: app.id, code: given });
     if (error) return codeFailure(error);
+    if (!(await supabasePassed(supabase, gate, true))) return "unavailable";
     return await recordSupabase(supabase);
   } catch {
     formLog("warn", "admin_two_step_finish_failed", {});

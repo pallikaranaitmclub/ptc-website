@@ -35,11 +35,17 @@ vi.mock("@/lib/forms/log", () => ({ formLog: (...args: unknown[]) => void logged
 
 import { requestMemberCode, memberPasswordStep, setMemberPassword, verifyMemberCode } from "@/lib/members/auth";
 import { confirmRecovery, getAdminAccessForAction, getAdminContextForAction, recoverySessionState, requestPasswordReset, signIn, signOut, updatePassword, type AdminContext } from "./auth";
-import { FAKE_SESSION_COOKIE, fakeSetPassword } from "./fake-auth";
+import { FAKE_SESSION_COOKIE, fakeSessionValue, fakeSetPassword } from "./fake-auth";
 import { FakeAdminData } from "./fake-data";
 import { adminGate } from "./guard";
 import { ADMIN_MESSAGES } from "./messages";
 import { finishSecondStepSetup, recordOwnSecondStep, startSecondStepSetup, verifySecondStepCode } from "./second-step";
+
+/** The code step of the admin sign-in, and the one before a new password. */
+const SIGN_IN = { markSession: true };
+const NEW_PASSWORD = { markSession: false };
+const GATE_SECRET = "test-gate-secret-not-real";
+const FAKE_KEY = `ptc-fake-admin-session:${GATE_SECRET}`;
 import { totpCode } from "./totp";
 
 const NOW = new Date("2026-12-02T05:30:00.000Z");
@@ -72,8 +78,16 @@ async function state(): Promise<AdminContext["state"]> {
   return ctx.state;
 }
 
-const codeFor = (key: string) => totpCode(key, NOW);
-const wrongCodeFor = (key: string) => (codeFor(key) === "000000" ? "111111" : "000000");
+const codeFor = (key: string, at = NOW) => totpCode(key, at);
+const wrongCodeFor = (key: string, at = NOW) => (codeFor(key, at) === "000000" ? "111111" : "000000");
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+/** Moves the fixed test clock on. */
+function later(ms: number): Date {
+  const at = new Date(NOW.getTime() + ms);
+  vi.stubEnv("PTC_TEST_NOW", at.toISOString());
+  return at;
+}
 const lastCode = (store: FakeStore) => /\b(\d{6})\b/.exec(store.state.outbox.at(-1)!.text)![1];
 
 beforeEach(() => {
@@ -91,7 +105,7 @@ afterEach(() => {
 });
 
 describe("an admin with two-step sign-in (the fake sign-in)", () => {
-  it("a session signed in by email code, that then sets a password and signs in with it, is not an admin without the app code", async () => {
+  it("an admin with two-step sign-in is asked for the app code on every way in: email code, new password, password sign-in", async () => {
     const store = useFake(confirmedRows(FAKE_STEP_ADMIN, FAKE_STEP_ADMIN_KEY));
     const { email } = FAKE_STEP_ADMIN;
 
@@ -105,8 +119,10 @@ describe("an admin with two-step sign-in (the fake sign-in)", () => {
     expect(await setMemberPassword("a-new-password-123")).toBe("needs_code");
     expect(await signIn(email, "a-new-password-123", "token")).toBe("invalid");
 
-    // with the app code the password may be set; the email-code session still does not open the admin pages
-    expect(await verifySecondStepCode(codeFor(FAKE_STEP_ADMIN_KEY))).toBe("ok");
+    // with the app code the password may be set; the email-code session still does not open the admin pages,
+    // and it is not recorded as a session the website checked
+    expect(await verifySecondStepCode(codeFor(FAKE_STEP_ADMIN_KEY), NEW_PASSWORD)).toBe("ok");
+    expect(store.state.second_step_sessions).toEqual([]);
     expect(await memberPasswordStep()).toEqual({ step: "password", email });
     expect(await setMemberPassword("a-new-password-123")).toBe("ok");
     expect(await state()).toBe("needs_password");
@@ -116,20 +132,22 @@ describe("an admin with two-step sign-in (the fake sign-in)", () => {
     expect(await signIn(email, "a-new-password-123", "token")).toBe("ok");
     expect(await state()).toBe("needs_second_step");
     expect(await adminGate()).toEqual({ ok: false, message: ADMIN_MESSAGES.needsSecondStep });
-    expect(await verifySecondStepCode(wrongCodeFor(FAKE_STEP_ADMIN_KEY))).toBe("wrong");
+    expect(await verifySecondStepCode(wrongCodeFor(FAKE_STEP_ADMIN_KEY), SIGN_IN)).toBe("wrong");
     expect(await state()).toBe("needs_second_step");
     expect(seen).not.toContain("admin");
 
-    // the right code opens the admin pages
-    expect(await verifySecondStepCode(codeFor(FAKE_STEP_ADMIN_KEY))).toBe("ok");
+    // the right code opens the admin pages, and takes back its counted try
+    expect(await verifySecondStepCode(codeFor(FAKE_STEP_ADMIN_KEY), SIGN_IN)).toBe("ok");
     expect(await state()).toBe("admin");
+    expect(store.state.second_step_sessions.map((c) => c.user_id)).toEqual([FAKE_STEP_ADMIN.id]);
+    expect(store.state.second_step_site_tries).toHaveLength(1); // the wrong code's
     expect((await adminGate()).ok).toBe(true);
   });
 
-  it("a password alone does not open the admin pages once two-step sign-in is set up, however the password was set", async () => {
+  it("an admin with two-step sign-in is asked for the app code after the password", async () => {
     useFake(confirmedRows(FAKE_STEP_ADMIN, FAKE_STEP_ADMIN_KEY));
-    fakeSetPassword(FAKE_STEP_ADMIN.id, "set-some-other-way-123");
-    expect(await signIn(FAKE_STEP_ADMIN.email, "set-some-other-way-123", "token")).toBe("ok");
+    fakeSetPassword(FAKE_STEP_ADMIN.id, "another-password-123");
+    expect(await signIn(FAKE_STEP_ADMIN.email, "another-password-123", "token")).toBe("ok");
     expect(await state()).toBe("needs_second_step");
     const gate = await adminGate();
     expect(gate).toEqual({ ok: false, message: ADMIN_MESSAGES.needsSecondStep });
@@ -167,7 +185,7 @@ describe("an admin with two-step sign-in (the fake sign-in)", () => {
     expect(await signIn(FAKE_ADMIN.email, FAKE_ADMIN.password, "token")).toBe("ok");
     expect(await state()).toBe("admin");
     const access = await getAdminAccessForAction();
-    expect(access.step).toEqual({ listed: true, required: false, hasVerifiedFactor: false, confirmed: false, aal2: false, recorded: false });
+    expect(access.step).toEqual({ listed: true, required: false, hasVerifiedFactor: false, confirmed: false, aal2: false, recorded: false, checked: false });
   });
 
   it("setting up: the key works in an authenticator app, the admin stays signed in, and the change is in the audit log", async () => {
@@ -187,6 +205,10 @@ describe("an admin with two-step sign-in (the fake sign-in)", () => {
     const row = store.state.admin_users[0];
     expect(row.second_step_factor_id).toBe(store.state.mfa_factors[0].id);
     expect(row.second_step_confirmed_by).toBe(FAKE_ADMIN.id);
+    // the first code counts as the website's check of this session; the entry carries the website's name
+    expect(store.state.second_step_sessions.map((c) => c.user_id)).toEqual([FAKE_ADMIN.id]);
+    expect(store.state.second_step_site_tries).toEqual([]);
+    expect(decodeURIComponent(start.uri)).toContain("PTC website admin");
     expect(store.state.audit_log.at(-1)).toMatchObject({ actor: FAKE_ADMIN.id, table_name: "admin_users", row_id: FAKE_ADMIN.id, action: "update" });
 
     // the same login on another device, which has not entered the code, is signed out
@@ -233,7 +255,7 @@ describe("an admin with two-step sign-in (the fake sign-in)", () => {
     const store = useFake(confirmedRows(FAKE_STEP_ADMIN, FAKE_STEP_ADMIN_KEY));
     await signIn(FAKE_STEP_ADMIN.email, FAKE_STEP_ADMIN.password, "token");
     expect(await startSecondStepSetup()).toEqual({ ok: false, reason: "not_allowed" });
-    await verifySecondStepCode(codeFor(FAKE_STEP_ADMIN_KEY));
+    await verifySecondStepCode(codeFor(FAKE_STEP_ADMIN_KEY), SIGN_IN);
     expect(await state()).toBe("admin");
     expect(await startSecondStepSetup()).toEqual({ ok: false, reason: "not_allowed" });
     expect(store.state.mfa_factors).toHaveLength(1);
@@ -265,7 +287,7 @@ describe("an admin with two-step sign-in (the fake sign-in)", () => {
     expect(await state()).toBe("needs_second_step");
     // without the code nothing is recorded
     expect(await recordOwnSecondStep()).toBe("unavailable");
-    expect(await verifySecondStepCode(codeFor(FAKE_STEP_ADMIN_KEY))).toBe("ok");
+    expect(await verifySecondStepCode(codeFor(FAKE_STEP_ADMIN_KEY), SIGN_IN)).toBe("ok");
     expect(await state()).toBe("needs_setup");
     expect(await recordOwnSecondStep()).toBe("on");
     expect(await state()).toBe("admin");
@@ -286,10 +308,12 @@ describe("an admin with two-step sign-in (the fake sign-in)", () => {
     // again, this time with the app code
     await requestPasswordReset(FAKE_STEP_ADMIN.email, "http://localhost/admin/auth/confirm", "token");
     await confirmRecovery({ tokenHash: link.searchParams.get("token_hash"), type: "recovery", code: null });
-    expect(await verifySecondStepCode(wrongCodeFor(FAKE_STEP_ADMIN_KEY))).toBe("wrong");
+    expect(await verifySecondStepCode(wrongCodeFor(FAKE_STEP_ADMIN_KEY), NEW_PASSWORD)).toBe("wrong");
     expect(await recoverySessionState()).toBe("needs_code");
-    expect(await verifySecondStepCode(codeFor(FAKE_STEP_ADMIN_KEY))).toBe("ok");
+    expect(await verifySecondStepCode(codeFor(FAKE_STEP_ADMIN_KEY), NEW_PASSWORD)).toBe("ok");
     expect(await recoverySessionState()).toBe("ok");
+    // a reset session is never recorded as one the website checked
+    expect(store.state.second_step_sessions).toEqual([]);
     expect(await updatePassword("a-new-password-123")).toBe("ok");
     // the reset session never opens the admin pages
     expect(await state()).toBe("needs_password");
@@ -301,6 +325,96 @@ describe("an admin with two-step sign-in (the fake sign-in)", () => {
     await verifyMemberCode(FAKE_MEMBER.email, lastCode(store));
     expect(await memberPasswordStep()).toEqual({ step: "password", email: FAKE_MEMBER.email });
     expect(await setMemberPassword("a-new-password-123")).toBe("ok");
+  });
+
+  describe("a login has 5 code checks in 15 minutes", () => {
+    async function fiveWrong(check: (code: string) => Promise<string>, key: string) {
+      for (let i = 0; i < 5; i++) expect(await check(wrongCodeFor(key))).toBe("wrong");
+    }
+
+    it("the admin sign-in: the 6th is refused, even with the right code, until 15 minutes have passed", async () => {
+      const store = useFake(confirmedRows(FAKE_STEP_ADMIN, FAKE_STEP_ADMIN_KEY));
+      await signIn(FAKE_STEP_ADMIN.email, FAKE_STEP_ADMIN.password, "token");
+      await fiveWrong((c) => verifySecondStepCode(c, SIGN_IN), FAKE_STEP_ADMIN_KEY);
+      expect(await verifySecondStepCode(codeFor(FAKE_STEP_ADMIN_KEY), SIGN_IN)).toBe("too_many");
+      expect(await state()).toBe("needs_second_step");
+      expect(store.state.second_step_site_tries).toHaveLength(5);
+      const at = later(14 * MINUTE);
+      expect(await verifySecondStepCode(codeFor(FAKE_STEP_ADMIN_KEY, at), SIGN_IN)).toBe("too_many");
+      const after = later(16 * MINUTE);
+      expect(await verifySecondStepCode(codeFor(FAKE_STEP_ADMIN_KEY, after), SIGN_IN)).toBe("ok");
+      expect(await state()).toBe("admin");
+    });
+
+    it("the code before a new password, from a reset link", async () => {
+      const store = useFake(confirmedRows(FAKE_STEP_ADMIN, FAKE_STEP_ADMIN_KEY));
+      await requestPasswordReset(FAKE_STEP_ADMIN.email, "http://localhost/admin/auth/confirm", "token");
+      const link = new URL(store.state.outbox.at(-1)!.text, "http://localhost");
+      await confirmRecovery({ tokenHash: link.searchParams.get("token_hash"), type: "recovery", code: null });
+      await fiveWrong((c) => verifySecondStepCode(c, NEW_PASSWORD), FAKE_STEP_ADMIN_KEY);
+      expect(await verifySecondStepCode(codeFor(FAKE_STEP_ADMIN_KEY), NEW_PASSWORD)).toBe("too_many");
+      expect(await recoverySessionState()).toBe("needs_code");
+    });
+
+    it("the code before a new password, after a member email code", async () => {
+      const store = useFake(confirmedRows(FAKE_STEP_ADMIN, FAKE_STEP_ADMIN_KEY));
+      await requestMemberCode(FAKE_STEP_ADMIN.email, "token");
+      await verifyMemberCode(FAKE_STEP_ADMIN.email, lastCode(store));
+      await fiveWrong((c) => verifySecondStepCode(c, NEW_PASSWORD), FAKE_STEP_ADMIN_KEY);
+      expect(await verifySecondStepCode(codeFor(FAKE_STEP_ADMIN_KEY), NEW_PASSWORD)).toBe("too_many");
+      expect(await memberPasswordStep()).toEqual({ step: "app_code", email: FAKE_STEP_ADMIN.email });
+      expect(await setMemberPassword("a-new-password-123")).toBe("needs_code");
+    });
+
+    it("the first code when setting up", async () => {
+      const store = useFake({ admin_users: [adminRow(FAKE_ADMIN)] });
+      await signIn(FAKE_ADMIN.email, FAKE_ADMIN.password, "token");
+      const start = await startSecondStepSetup();
+      if (!start.ok) throw new Error(start.reason);
+      await fiveWrong(finishSecondStepSetup, start.key);
+      expect(await finishSecondStepSetup(codeFor(start.key))).toBe("too_many");
+      expect(store.state.mfa_factors[0].status).toBe("unverified");
+      expect(store.state.admin_users[0].second_step_factor_id).toBeUndefined();
+    });
+
+    it("the checks are per login", async () => {
+      const store = useFake({ ...confirmedRows(FAKE_STEP_ADMIN, FAKE_STEP_ADMIN_KEY) });
+      await signIn(FAKE_STEP_ADMIN.email, FAKE_STEP_ADMIN.password, "token");
+      await fiveWrong((c) => verifySecondStepCode(c, SIGN_IN), FAKE_STEP_ADMIN_KEY);
+      expect(new Set(store.state.second_step_site_tries.map((t) => t.user_id))).toEqual(new Set([FAKE_STEP_ADMIN.id]));
+    });
+  });
+
+  it("a session that passed the app code without the website's check is asked for the code again", async () => {
+    useFake(confirmedRows(FAKE_STEP_ADMIN, FAKE_STEP_ADMIN_KEY));
+    jar.set(FAKE_SESSION_COOKIE, { value: fakeSessionValue(FAKE_KEY, FAKE_STEP_ADMIN.id, "password", NOW, NOW) });
+    const access = await getAdminAccessForAction();
+    expect(access.step).toMatchObject({ aal2: true, confirmed: true, checked: false });
+    expect(await state()).toBe("needs_second_step");
+    expect((await adminGate()).ok).toBe(false);
+    expect(await verifySecondStepCode(codeFor(FAKE_STEP_ADMIN_KEY), SIGN_IN)).toBe("ok");
+    expect(await state()).toBe("admin");
+  });
+
+  it("the admin sign-in code step records only a session signed in with the password", async () => {
+    const store = useFake(confirmedRows(FAKE_STEP_ADMIN, FAKE_STEP_ADMIN_KEY));
+    await requestMemberCode(FAKE_STEP_ADMIN.email, "token");
+    await verifyMemberCode(FAKE_STEP_ADMIN.email, lastCode(store));
+    expect(await verifySecondStepCode(codeFor(FAKE_STEP_ADMIN_KEY), SIGN_IN)).toBe("ok");
+    expect(store.state.second_step_sessions).toEqual([]);
+    expect(await state()).toBe("needs_password");
+  });
+
+  it("30 days after the code, the same device is asked for it again", async () => {
+    useFake(confirmedRows(FAKE_STEP_ADMIN, FAKE_STEP_ADMIN_KEY));
+    await signIn(FAKE_STEP_ADMIN.email, FAKE_STEP_ADMIN.password, "token");
+    await verifySecondStepCode(codeFor(FAKE_STEP_ADMIN_KEY), SIGN_IN);
+    later(29 * DAY);
+    expect(await state()).toBe("admin");
+    const at = later(31 * DAY);
+    expect(await state()).toBe("needs_second_step");
+    expect(await verifySecondStepCode(codeFor(FAKE_STEP_ADMIN_KEY, at), SIGN_IN)).toBe("ok");
+    expect(await state()).toBe("admin");
   });
 
   it("no key and no code is ever logged", async () => {
@@ -321,8 +435,8 @@ describe("an admin with two-step sign-in (the fake sign-in)", () => {
 
 // Supabase Auth and the database, replaced by a stand-in ------------------------------------------------
 
-type StateRow = { listed: boolean; required: boolean | null; has_verified_factor: boolean | null; confirmed: boolean | null; aal2: boolean | null; recorded: boolean | null };
-const row = (over: Partial<StateRow> = {}): StateRow => ({ listed: true, required: false, has_verified_factor: false, confirmed: false, aal2: false, recorded: false, ...over });
+type StateRow = { listed: boolean; required: boolean | null; has_verified_factor: boolean | null; confirmed: boolean | null; aal2: boolean | null; recorded: boolean | null; checked?: boolean | null };
+const row = (over: Partial<StateRow> = {}): StateRow => ({ listed: true, required: false, has_verified_factor: false, confirmed: false, aal2: false, recorded: false, checked: false, ...over });
 const MISSING_FUNCTION = { code: "PGRST202", message: "Could not find the function public.admin_second_step_state without parameters in the schema cache" };
 const USER = "ad000000-0000-4000-8000-0000000000f1";
 const nowSec = () => Math.floor(Date.now() / 1000);
@@ -341,6 +455,8 @@ function client(
     update: Reply;
     confirmOwn: Reply;
     listAdmins: Reply;
+    beginTry: Reply;
+    passed: Reply;
   }> = {},
 ) {
   const factors = over.factors ?? [];
@@ -358,11 +474,13 @@ function client(
         unenroll: vi.fn(async () => over.unenroll ?? { data: {}, error: null }),
       },
     },
-    rpc: vi.fn(async (name: string) => {
+    rpc: vi.fn<(name: string, args?: unknown) => Promise<Reply>>(async (name) => {
       if (name === "admin_second_step_state") return over.state ?? { data: [row()], error: null };
       if (name === "is_admin") return over.isAdmin ?? { data: true, error: null };
       if (name === "admin_confirm_own_second_step") return over.confirmOwn ?? { data: null, error: null };
       if (name === "admin_list_admins") return over.listAdmins ?? { data: [], error: null };
+      if (name === "admin_second_step_begin_try") return over.beginTry ?? { data: true, error: null };
+      if (name === "admin_second_step_passed") return over.passed ?? { data: null, error: null };
       return { data: null, error: { code: "PGRST202", message: `no ${name}` } };
     }),
   };
@@ -388,18 +506,22 @@ describe("the admin check with Supabase Auth", () => {
     { name: "no app, switch off: an admin as before", state: {}, expected: "admin", asksIsAdmin: true },
     { name: "an app set up, session without the code: the code step", state: { has_verified_factor: true, confirmed: true, recorded: true }, expected: "needs_second_step", asksIsAdmin: false },
     { name: "an app set up but not recorded, session without the code: the code step", state: { has_verified_factor: true }, expected: "needs_second_step", asksIsAdmin: false },
-    { name: "an app recorded, session with the code: an admin", state: { has_verified_factor: true, confirmed: true, recorded: true, aal2: true }, expected: "admin", asksIsAdmin: true },
+    { name: "an app recorded, session with the code, checked by the website: an admin", state: { has_verified_factor: true, confirmed: true, recorded: true, aal2: true, checked: true }, expected: "admin", asksIsAdmin: true },
+    { name: "an app recorded, session with the code, not checked by the website: the code step", state: { has_verified_factor: true, confirmed: true, recorded: true, aal2: true, checked: false }, expected: "needs_second_step", asksIsAdmin: false },
+    { name: "an app recorded, session with the code, on a database that does not say 'checked' yet: as before, is_admin() decides", state: { has_verified_factor: true, confirmed: true, recorded: true, aal2: true, checked: undefined }, expected: "admin", asksIsAdmin: true },
     { name: "switch on, no app: set up first", state: { required: true }, expected: "needs_setup", asksIsAdmin: false },
-    { name: "switch on, app set up, not confirmed: waits for another admin", state: { required: true, has_verified_factor: true, aal2: true }, expected: "awaiting_confirmation", asksIsAdmin: false },
+    { name: "switch on, app set up, not confirmed: waits for another admin", state: { required: true, has_verified_factor: true, aal2: true, checked: true }, expected: "awaiting_confirmation", asksIsAdmin: false },
     { name: "an app was recorded and is gone: set up again", state: { recorded: true }, expected: "needs_setup", asksIsAdmin: false },
-    { name: "an app was recorded, a new one is set up: waits for another admin, switch off", state: { recorded: true, has_verified_factor: true, aal2: true }, expected: "awaiting_confirmation", asksIsAdmin: false },
-    { name: "an app set up with the code passed, nothing recorded, switch off: finishes on the setup page", state: { has_verified_factor: true, aal2: true }, expected: "needs_setup", asksIsAdmin: false },
+    { name: "an app was recorded, a new one is set up: waits for another admin, switch off", state: { recorded: true, has_verified_factor: true, aal2: true, checked: true }, expected: "awaiting_confirmation", asksIsAdmin: false },
+    { name: "an app set up with the code passed, nothing recorded, switch off: finishes on the setup page", state: { has_verified_factor: true, aal2: true, checked: true }, expected: "needs_setup", asksIsAdmin: false },
     { name: "not in admin_users: not an admin", state: { listed: false, required: null, has_verified_factor: null, confirmed: null, aal2: null, recorded: null }, expected: "not_admin", asksIsAdmin: false },
     { name: "the database says no in the end: not an admin", state: {}, isAdmin: false, expected: "not_admin", asksIsAdmin: true },
   ];
   for (const c of cases) {
     it(c.name, async () => {
-      const sbClient = client({ state: { data: [row(c.state)], error: null }, isAdmin: { data: c.isAdmin ?? true, error: null } });
+      const stateRow: Record<string, unknown> = row(c.state);
+      if ("checked" in c.state && c.state.checked === undefined) delete stateRow.checked;
+      const sbClient = client({ state: { data: [stateRow], error: null }, isAdmin: { data: c.isAdmin ?? true, error: null } });
       const ctx = await getAdminContextForAction();
       expect(ctx.state).toBe(c.expected);
       expect("data" in ctx).toBe(c.expected === "admin");
@@ -466,34 +588,99 @@ describe("the code step with Supabase Auth", () => {
   beforeEach(useSupabase);
   const app = { id: "factor-1", status: "verified", factor_type: "totp" };
 
-  it("asks for a challenge and checks the code in one call, for the login's app, ignoring spaces", async () => {
+  const GATE = { p_gate: GATE_SECRET };
+  /** Every call to the database and to Auth's code check, in order. */
+  const order = (c: ReturnType<typeof client>) =>
+    [...c.rpc.mock.calls.map((call, i) => ({ at: c.rpc.mock.invocationCallOrder[i], what: call[0] as string })), ...c.auth.mfa.challengeAndVerify.mock.invocationCallOrder.map((at) => ({ at, what: "auth: check the code" }))]
+      .sort((x, y) => x.at - y.at)
+      .map((x) => x.what);
+
+  it("counts the try, checks the code in one Auth call for the login's app (spaces ignored), then records the session", async () => {
     const sbClient = client({ factors: [{ id: "factor-0", status: "unverified", factor_type: "totp" }, app] });
-    expect(await verifySecondStepCode(" 123 456 ")).toBe("ok");
+    expect(await verifySecondStepCode(" 123 456 ", SIGN_IN)).toBe("ok");
     expect(sbClient.auth.mfa.challengeAndVerify).toHaveBeenCalledExactlyOnceWith({ factorId: "factor-1", code: "123456" });
     expect(sbClient.auth.mfa.challenge).not.toHaveBeenCalled();
     expect(sbClient.auth.mfa.verify).not.toHaveBeenCalled();
+    expect(order(sbClient)).toEqual(["admin_second_step_begin_try", "auth: check the code", "admin_second_step_passed"]);
+    expect(sbClient.rpc).toHaveBeenNthCalledWith(1, "admin_second_step_begin_try", GATE);
+    expect(sbClient.rpc).toHaveBeenNthCalledWith(2, "admin_second_step_passed", { ...GATE, p_mark_session: true });
+  });
+
+  it("before a new password the session is never recorded as checked", async () => {
+    const sbClient = client({ amr: [{ method: "recovery", timestamp: nowSec() }], factors: [app] });
+    expect(await verifySecondStepCode("123456", NEW_PASSWORD)).toBe("ok");
+    expect(sbClient.rpc).toHaveBeenLastCalledWith("admin_second_step_passed", { ...GATE, p_mark_session: false });
+  });
+
+  it("the admin sign-in code step records only a session signed in with the password", async () => {
+    for (const method of ["recovery", "otp"]) {
+      const sbClient = client({ amr: [{ method, timestamp: nowSec() }], factors: [app] });
+      expect(await verifySecondStepCode("123456", SIGN_IN)).toBe("ok");
+      expect(sbClient.rpc).toHaveBeenLastCalledWith("admin_second_step_passed", { ...GATE, p_mark_session: false });
+    }
+  });
+
+  it("a 6th code within 15 minutes is refused without asking Auth, on the sign-in and before a new password", async () => {
+    for (const purpose of [SIGN_IN, NEW_PASSWORD]) {
+      const sbClient = client({ factors: [app], beginTry: { data: false, error: null } });
+      expect(await verifySecondStepCode("123456", purpose)).toBe("too_many");
+      expect(sbClient.auth.mfa.listFactors).not.toHaveBeenCalled();
+      expect(sbClient.auth.mfa.challengeAndVerify).not.toHaveBeenCalled();
+      expect(rpcNames(sbClient)).toEqual(["admin_second_step_begin_try"]);
+    }
+  });
+
+  it("a wrong code keeps its counted try", async () => {
+    const sbClient = client({ factors: [app], verify: { data: null, error: { code: "mfa_verification_failed", status: 422 } } });
+    expect(await verifySecondStepCode("000000", SIGN_IN)).toBe("wrong");
+    expect(rpcNames(sbClient)).toEqual(["admin_second_step_begin_try"]);
+  });
+
+  it("when the database cannot count the try, or cannot record the pass, it is 'try again' and Auth's answer opens nothing", async () => {
+    let sbClient = client({ factors: [app], beginTry: { data: null, error: { code: "42501", message: "not_allowed" } } });
+    expect(await verifySecondStepCode("123456", SIGN_IN)).toBe("unavailable");
+    expect(sbClient.auth.mfa.challengeAndVerify).not.toHaveBeenCalled();
+    sbClient = client({ factors: [app], beginTry: { data: null, error: MISSING_FUNCTION } });
+    expect(await verifySecondStepCode("123456", NEW_PASSWORD)).toBe("unavailable");
+    expect(sbClient.auth.mfa.challengeAndVerify).not.toHaveBeenCalled();
+    sbClient = client({ factors: [app], passed: { data: null, error: { code: "42501", message: "not_allowed" } } });
+    expect(await verifySecondStepCode("123456", SIGN_IN)).toBe("unavailable");
+  });
+
+  it("without the gate secret nothing is checked, and the secret is never logged", async () => {
+    const spies = (["log", "info", "warn", "error"] as const).map((m) => vi.spyOn(console, m).mockImplementation(() => {}));
+    let sbClient = client({ factors: [app], passed: { data: null, error: { code: "42501", message: "not_allowed" } } });
+    await verifySecondStepCode("123456", SIGN_IN);
+    expect(JSON.stringify([logged, spies.flatMap((sp) => sp.mock.calls)])).not.toContain(GATE_SECRET);
+    for (const sp of spies) sp.mockRestore();
+    vi.stubEnv("FORMS_GATE_SECRET", "");
+    sbClient = client({ factors: [app] });
+    expect(await verifySecondStepCode("123456", SIGN_IN)).toBe("unavailable");
+    expect(await finishSecondStepSetup("123456")).toBe("unavailable");
+    expect(sbClient.rpc).not.toHaveBeenCalled();
+    expect(sbClient.auth.mfa.challengeAndVerify).not.toHaveBeenCalled();
   });
 
   const answers: [string, { code?: string; status?: number }, string][] = [
     ["a wrong code", { code: "mfa_verification_failed", status: 422 }, "wrong"],
     ["a challenge that ran out", { code: "mfa_challenge_expired", status: 422 }, "try_again"],
     ["a request from another network address", { code: "mfa_ip_address_mismatch", status: 422 }, "try_again"],
-    ["a try the Auth hook turned down", { code: "mfa_verification_rejected", status: 403 }, "try_again"],
+    ["a try the Auth hook turned down", { code: "mfa_verification_rejected", status: 403 }, "too_many"],
     ["too many tries", { code: "over_request_rate_limit", status: 429 }, "too_many"],
     ["anything else", { code: "unexpected_failure", status: 500 }, "unavailable"],
   ];
   for (const [name, error, expected] of answers) {
     it(`${name} reads as "${expected}"`, async () => {
       client({ factors: [app], verify: { data: null, error } });
-      expect(await verifySecondStepCode("123456")).toBe(expected);
+      expect(await verifySecondStepCode("123456", SIGN_IN)).toBe(expected);
     });
   }
 
   it("Auth not answering is 'try again later'; a login with no app has nothing to check", async () => {
     client({ listFactors: { data: null, error: { status: 500 } } });
-    expect(await verifySecondStepCode("123456")).toBe("unavailable");
+    expect(await verifySecondStepCode("123456", SIGN_IN)).toBe("unavailable");
     const sbClient = client({ factors: [] });
-    expect(await verifySecondStepCode("123456")).toBe("unavailable");
+    expect(await verifySecondStepCode("123456", SIGN_IN)).toBe("unavailable");
     expect(sbClient.auth.mfa.challengeAndVerify).not.toHaveBeenCalled();
   });
 });
@@ -505,7 +692,8 @@ describe("setting up with Supabase Auth", () => {
     const sbClient = client({ factors: [{ id: "old-try", status: "unverified", factor_type: "totp" }] });
     expect(await startSecondStepSetup()).toEqual({ ok: true, key: "NEWKEYNEWKEYNEWK", uri: "otpauth://totp/x?secret=NEWKEYNEWKEYNEWK" });
     expect(sbClient.auth.mfa.unenroll).toHaveBeenCalledExactlyOnceWith({ factorId: "old-try" });
-    expect(sbClient.auth.mfa.enroll).toHaveBeenCalledExactlyOnceWith({ factorType: "totp" });
+    // the entry in the admin's app is named after the website
+    expect(sbClient.auth.mfa.enroll).toHaveBeenCalledExactlyOnceWith({ factorType: "totp", issuer: "PTC website admin" });
     expect(sbClient.auth.mfa.unenroll.mock.invocationCallOrder[0]).toBeLessThan(sbClient.auth.mfa.enroll.mock.invocationCallOrder[0]);
   });
 
@@ -513,7 +701,7 @@ describe("setting up with Supabase Auth", () => {
     let sbClient = client({ state: { data: [row({ listed: false })], error: null } });
     expect(await startSecondStepSetup()).toEqual({ ok: false, reason: "not_allowed" });
     expect(sbClient.auth.mfa.enroll).not.toHaveBeenCalled();
-    sbClient = client({ state: { data: [row({ has_verified_factor: true, confirmed: true, recorded: true, aal2: true })], error: null } });
+    sbClient = client({ state: { data: [row({ has_verified_factor: true, confirmed: true, recorded: true, aal2: true, checked: true })], error: null } });
     expect(await startSecondStepSetup()).toEqual({ ok: false, reason: "not_allowed" });
     expect(sbClient.auth.mfa.enroll).not.toHaveBeenCalled();
   });
@@ -522,7 +710,24 @@ describe("setting up with Supabase Auth", () => {
     const sbClient = client({ factors: [{ id: "new-factor", status: "unverified", factor_type: "totp" }] });
     expect(await finishSecondStepSetup("123456")).toBe("on");
     expect(sbClient.auth.mfa.challengeAndVerify).toHaveBeenCalledExactlyOnceWith({ factorId: "new-factor", code: "123456" });
-    expect(rpcNames(sbClient)).toContain("admin_confirm_own_second_step");
+    // the try is counted, the session is recorded as checked, then the app is recorded
+    expect(rpcNames(sbClient).filter((n) => n !== "admin_second_step_state" && n !== "is_admin")).toEqual(["admin_second_step_begin_try", "admin_second_step_passed", "admin_confirm_own_second_step"]);
+    expect(sbClient.rpc).toHaveBeenCalledWith("admin_second_step_begin_try", { p_gate: GATE_SECRET });
+    expect(sbClient.rpc).toHaveBeenCalledWith("admin_second_step_passed", { p_gate: GATE_SECRET, p_mark_session: true });
+    expect(sbClient.auth.mfa.challengeAndVerify.mock.invocationCallOrder[0]).toBeGreaterThan(sbClient.rpc.mock.invocationCallOrder[rpcNames(sbClient).indexOf("admin_second_step_begin_try")]);
+  });
+
+  it("a 6th first code within 15 minutes is refused without asking Auth", async () => {
+    const sbClient = client({ factors: [{ id: "new-factor", status: "unverified", factor_type: "totp" }], beginTry: { data: false, error: null } });
+    expect(await finishSecondStepSetup("123456")).toBe("too_many");
+    expect(sbClient.auth.mfa.challengeAndVerify).not.toHaveBeenCalled();
+    expect(rpcNames(sbClient)).not.toContain("admin_confirm_own_second_step");
+  });
+
+  it("when the session cannot be recorded as checked, the app is not recorded either", async () => {
+    const sbClient = client({ factors: [{ id: "new-factor", status: "unverified", factor_type: "totp" }], passed: { data: null, error: { message: "TypeError: fetch failed" } } });
+    expect(await finishSecondStepSetup("123456")).toBe("unavailable");
+    expect(rpcNames(sbClient)).not.toContain("admin_confirm_own_second_step");
   });
 
   it("with the switch on, or an app recorded before, the admin waits for another admin", async () => {

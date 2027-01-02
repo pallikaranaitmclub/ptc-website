@@ -171,6 +171,10 @@ export type FakeFactorRow = { id: string; user_id: string; status: "unverified" 
 
 /** private.admin_security: the switch "Require two-step sign-in for all admins". */
 export type FakeAdminSecurity = { second_step_required: boolean; required_at: string | null; required_by: string | null };
+/** private.second_step_sessions: sessions the website checked the authenticator code for (counted for 30 days). */
+export type FakeCheckedSessionRow = { session_id: string; user_id: string; checked_at: string };
+/** private.second_step_site_tries: code checks on the website in the last 15 minutes, per login. */
+export type FakeCodeTryRow = { user_id: string; tried_at: string };
 
 export type FakeTestimonialRow = {
   id: string;
@@ -445,6 +449,8 @@ export type FakeState = FeedbackFakeTables & MeetingDayFakeTables & {
   admin_users: FakeAdminRow[];
   mfa_factors: FakeFactorRow[];
   admin_security: FakeAdminSecurity;
+  second_step_sessions: FakeCheckedSessionRow[];
+  second_step_site_tries: FakeCodeTryRow[];
   testimonials: FakeTestimonialRow[];
   awards: FakeAwardRow[];
   milestones: FakeMilestoneRow[];
@@ -491,6 +497,8 @@ export function emptyFakeState(): FakeState {
     admin_users: [],
     mfa_factors: [],
     admin_security: { second_step_required: false, required_at: null, required_by: null },
+    second_step_sessions: [],
+    second_step_site_tries: [],
     testimonials: [],
     awards: [],
     milestones: [],

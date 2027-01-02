@@ -7,7 +7,7 @@ import { PHOTO_KINDS } from "@/lib/forms/backend/types";
 import { MEDIA_LIMITS } from "@/lib/media/files";
 import { fakeSignedReadUrl, fakeUploadUrl, findObject, publicFileAllowed, publicFileExists } from "@/lib/media/fake-storage";
 import { isStoredPath, joinPath } from "@/lib/media/paths";
-import { fakeConfirmSecondStep, fakeIsAdmin, fakeRequireSecondStep, fakeSecondStepConfirmed, fakeSecondStepOf, fakeSecondStepState } from "./fake-second-step";
+import { fakeConfirmSecondStep, fakeIsAdmin, fakeRequireSecondStep, fakeSecondStepConfirmed, fakeSecondStepOf, fakeSecondStepState, type FakeStep } from "./fake-second-step";
 import { FAKE_USERS } from "./fake-users";
 import { computeVisitorStats } from "./visitors";
 import {
@@ -97,9 +97,10 @@ const T360_NAME_CONTROL = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e
  * database does for the signed-in user: a non-admin reads nothing and every
  * write is refused (RLS with is_admin()), unique numbers, the last admin rule,
  * added_by = the acting admin, the guestbook reviewer stamp, and an audit row
- * (column names only) for every change. passedSecondStep says whether this
- * session passed the authenticator app code (the token's aal2 with amr totp):
- * is_admin() asks for it once an app is recorded (fake-second-step.ts).
+ * (column names only) for every change. secondStep says whether this
+ * session passed the authenticator app code (the token's aal2 with amr totp)
+ * and whether the website checked that code for it: is_admin() asks for both
+ * once an app is recorded (fake-second-step.ts). `true` is short for both.
  */
 export class FakeAdminData implements AdminData {
   constructor(
@@ -107,8 +108,12 @@ export class FakeAdminData implements AdminData {
     private readonly userId: string,
     private readonly now: () => Date = () => new Date(),
     private readonly newId: () => string = () => crypto.randomUUID(),
-    private readonly passedSecondStep: boolean = false,
-  ) {}
+    secondStep: FakeStep | boolean = false,
+  ) {
+    this.secondStep = typeof secondStep === "boolean" ? { passed: secondStep, checked: secondStep } : secondStep;
+  }
+
+  private readonly secondStep: FakeStep;
 
   private get s() {
     return this.store.state;
@@ -116,7 +121,7 @@ export class FakeAdminData implements AdminData {
 
   /** public.is_admin() */
   private admin(): boolean {
-    return fakeIsAdmin(this.s, this.userId, this.passedSecondStep);
+    return fakeIsAdmin(this.s, this.userId, this.secondStep);
   }
 
   /** RLS: reads by a non-admin see no rows. */
@@ -1213,17 +1218,17 @@ export class FakeAdminData implements AdminData {
 
   /** public.admin_second_step_state() */
   async secondStepState(): Promise<SecondStepState | null> {
-    return fakeSecondStepState(this.s, this.userId, this.passedSecondStep);
+    return fakeSecondStepState(this.s, this.userId, this.secondStep);
   }
 
   /** public.admin_confirm_second_step() */
   async confirmSecondStep(userId: string): Promise<void> {
-    fakeConfirmSecondStep(this.store, this.userId, this.passedSecondStep, userId, this.now());
+    fakeConfirmSecondStep(this.store, this.userId, this.secondStep, userId, this.now());
   }
 
   /** public.admin_require_second_step() */
   async requireSecondStep(): Promise<void> {
-    fakeRequireSecondStep(this.store, this.userId, this.passedSecondStep, this.now());
+    fakeRequireSecondStep(this.store, this.userId, this.secondStep, this.now());
   }
 
   /** public.admin_add_by_email(): a confirmed login only; already an admin is a no-op. */

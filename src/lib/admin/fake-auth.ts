@@ -21,7 +21,19 @@ export type FakeSignInMethod = "password" | "recovery" | "otp";
  * Like the claims of a Supabase token: amr lists how the session signed in,
  * and "totp" once it passed the authenticator app code; aal is aal2 from then on.
  */
-export type FakeSession = { user: FakeUser; amr: { method: FakeSignInMethod | "totp"; timestamp: number }[]; aal: "aal1" | "aal2" };
+export type FakeSession = {
+  user: FakeUser;
+  amr: { method: FakeSignInMethod | "totp"; timestamp: number }[];
+  aal: "aal1" | "aal2";
+  /** Like the session_id claim: a uuid worked out from what the cookie holds, so it needs no shared memory. */
+  sessionId: string;
+};
+
+/** A uuid-shaped id from the signed text of a session cookie. */
+function sessionIdOf(key: string, signedText: string): string {
+  const h = sign(key, `session-id:${signedText}`);
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
 
 /**
  * Supabase Auth ends a login's other sessions that have not passed the
@@ -64,7 +76,8 @@ export function fakeSession(key: string, value: string | undefined): FakeSession
   if (method !== "password" && method !== "recovery" && method !== "otp") return null;
   if (![ts, epoch, code].every((n) => /^\d{1,12}$/.test(n))) return null;
   const given = Buffer.from(sig);
-  const expected = Buffer.from(sign(key, parts.length === 6 ? `session:${id}:${method}:${ts}:${epoch}:${code}` : `session:${id}:${method}:${ts}`));
+  const signedText = parts.length === 6 ? `session:${id}:${method}:${ts}:${epoch}:${code}` : `session:${id}:${method}:${ts}`;
+  const expected = Buffer.from(sign(key, signedText));
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
   const user = FAKE_USERS.find((u) => u.id === id);
   if (!user) return null;
@@ -72,7 +85,7 @@ export function fakeSession(key: string, value: string | undefined): FakeSession
   if (!passed && Number(epoch) < (sessionEpochs().get(id) ?? 0)) return null;
   const amr: FakeSession["amr"] = [{ method, timestamp: Number(ts) }];
   if (passed) amr.push({ method: "totp", timestamp: Number(code) });
-  return { user, amr, aal: passed ? "aal2" : "aal1" };
+  return { user, amr, aal: passed ? "aal2" : "aal1", sessionId: sessionIdOf(key, signedText) };
 }
 
 /** The user a session cookie belongs to, or null when it is missing or forged. */
@@ -174,8 +187,7 @@ export function fakePasswordChangeAllowed(state: FakeState, session: FakeSession
 }
 
 /** What an authenticator app scans: the otpauth address with the key, for this login. */
-export function fakeOtpauthUri(email: string, secret: string): string {
-  const issuer = "Club website test";
+export function fakeOtpauthUri(email: string, secret: string, issuer: string): string {
   return `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent(email)}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`;
 }
 

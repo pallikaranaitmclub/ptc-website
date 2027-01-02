@@ -37,7 +37,7 @@ function codeMessage(result: Exclude<CodeResult, "ok">): string {
 export async function verifySignInCodeAction(_prev: AdminActionState, fd: FormData): Promise<AdminActionState> {
   const code = codeFrom(fd);
   if (!code) return badCode();
-  const result = await verifySecondStepCode(code);
+  const result = await verifySecondStepCode(code, { markSession: true });
   if (result !== "ok") return failed(codeMessage(result));
   redirect("/admin");
 }
@@ -46,7 +46,7 @@ export async function verifySignInCodeAction(_prev: AdminActionState, fd: FormDa
 export async function verifyResetCodeAction(_prev: AdminActionState, fd: FormData): Promise<AdminActionState> {
   const code = codeFrom(fd);
   if (!code) return badCode();
-  const result = await verifySecondStepCode(code);
+  const result = await verifySecondStepCode(code, { markSession: false });
   if (result !== "ok") return failed(codeMessage(result));
   redirect("/admin/reset");
 }

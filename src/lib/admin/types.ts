@@ -287,7 +287,16 @@ export type AdminRow = {
  * app is recorded for this admin (it may since have been removed).
  * aal2: this session passed the authenticator app code.
  */
-export type SecondStepState = { listed: boolean; required: boolean; hasVerifiedFactor: boolean; confirmed: boolean; aal2: boolean; recorded: boolean };
+export type SecondStepState = {
+  listed: boolean;
+  required: boolean;
+  hasVerifiedFactor: boolean;
+  confirmed: boolean;
+  aal2: boolean;
+  recorded: boolean;
+  /** The website checked the app code for this session in the last 30 days. null: the database does not say (an older one). */
+  checked: boolean | null;
+};
 
 /** The two storage buckets (supabase/migrations/20261202090400_storage.sql). */
 export type MediaBucket = "public-media" | "private-media";

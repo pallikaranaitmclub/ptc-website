@@ -33,7 +33,7 @@ vi.mock("@/lib/forms/runtime", () => ({ getFormsRuntime: () => rt.current }));
 import { FAKE_SESSION_COOKIE } from "@/lib/admin/fake-auth";
 import { getMemberContextForAction, memberPasswordStep, PASSWORD_GRANT_COOKIE, requestMemberCode, setMemberPassword, signInMember, verifyMemberCode } from "./auth";
 
-function client(over: Partial<{ otp: Reply; verify: Reply; claims: Reply; profile: Reply; password: Reply; update: Reply }> = {}) {
+function client(over: Partial<{ otp: Reply; verify: Reply; claims: Reply; profile: Reply; password: Reply; update: Reply; factors: Reply }> = {}) {
   const c = {
     auth: {
       signInWithOtp: vi.fn(async () => over.otp ?? { data: {}, error: null }),
@@ -42,7 +42,7 @@ function client(over: Partial<{ otp: Reply; verify: Reply; claims: Reply; profil
       updateUser: vi.fn(async () => over.update ?? { data: { user: {} }, error: null }),
       getClaims: vi.fn(async () => over.claims ?? { data: null, error: null }),
       // a login with no authenticator app
-      mfa: { listFactors: vi.fn(async () => ({ data: { all: [], totp: [] }, error: null })) },
+      mfa: { listFactors: vi.fn(async () => over.factors ?? { data: { all: [], totp: [] }, error: null }) },
     },
     rpc: vi.fn(async () => over.profile ?? { data: [], error: null }),
   };
@@ -356,6 +356,63 @@ describe("setting a password needs an email code from the last 15 minutes", () =
       await verifyMemberCode(FAKE_PROFILE_MEMBER.email, "123456");
       expect(await setMemberPassword("a-brand-new-password")).toBe(result);
       expect((await memberPasswordStep()).step).toBe("password");
+    });
+
+    describe("a login with an authenticator app", () => {
+      const app = { id: "factor-1", status: "verified", factor_type: "totp" };
+      const factors = { data: { all: [app], totp: [app] }, error: null };
+      const withCode = {
+        data: {
+          claims: {
+            sub: FAKE_PROFILE_MEMBER.id,
+            email: FAKE_PROFILE_MEMBER.email,
+            aal: "aal2",
+            amr: [
+              { method: "otp", timestamp: Math.floor(Date.now() / 1000) },
+              { method: "totp", timestamp: Math.floor(Date.now() / 1000) },
+            ],
+          },
+        },
+        error: null,
+      };
+
+      it("is asked for the app code after the email code, and no password is saved before it", async () => {
+        useSupabase();
+        vi.stubEnv("FORMS_GATE_SECRET", "test-gate-secret-not-real");
+        const c = client({ verify, claims: fresh("otp"), factors });
+        await verifyMemberCode(FAKE_PROFILE_MEMBER.email, "123456");
+        expect(await memberPasswordStep()).toEqual({ step: "app_code", email: FAKE_PROFILE_MEMBER.email });
+        expect(await setMemberPassword("a-brand-new-password")).toBe("needs_code");
+        expect(c.auth.updateUser).not.toHaveBeenCalled();
+      });
+
+      it("after the app code the new password form shows and the password is saved", async () => {
+        useSupabase();
+        vi.stubEnv("FORMS_GATE_SECRET", "test-gate-secret-not-real");
+        client({ verify, claims: fresh("otp"), factors });
+        await verifyMemberCode(FAKE_PROFILE_MEMBER.email, "123456");
+        const c = client({ claims: withCode, factors });
+        expect((await memberPasswordStep()).step).toBe("password");
+        expect(await setMemberPassword("a-brand-new-password")).toBe("ok");
+        expect(c.auth.updateUser).toHaveBeenCalledWith({ password: "a-brand-new-password" });
+      });
+
+      it("Auth answering insufficient_aal reads as 'the app code first'", async () => {
+        useSupabase();
+        vi.stubEnv("FORMS_GATE_SECRET", "test-gate-secret-not-real");
+        client({ verify, claims: fresh("otp"), update: { data: null, error: { status: 401, code: "insufficient_aal" } } });
+        await verifyMemberCode(FAKE_PROFILE_MEMBER.email, "123456");
+        expect(await setMemberPassword("a-brand-new-password")).toBe("needs_code");
+      });
+
+      it("Auth not answering about the login's apps is 'try again', and no password is saved", async () => {
+        useSupabase();
+        vi.stubEnv("FORMS_GATE_SECRET", "test-gate-secret-not-real");
+        const c = client({ verify, claims: fresh("otp"), factors: { data: null, error: { status: 500 } } });
+        await verifyMemberCode(FAKE_PROFILE_MEMBER.email, "123456");
+        expect(await setMemberPassword("a-brand-new-password")).toBe("unavailable");
+        expect(c.auth.updateUser).not.toHaveBeenCalled();
+      });
     });
   });
 });

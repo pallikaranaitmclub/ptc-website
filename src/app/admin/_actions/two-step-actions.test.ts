@@ -9,7 +9,7 @@ import { AdminError, type AdminData } from "@/lib/admin/types";
 const ctx = vi.hoisted(() => ({ current: { state: "signed_out" } as AdminContext }));
 vi.mock("@/lib/admin/auth", () => ({ getAdminContextForAction: async () => ctx.current }));
 const step = vi.hoisted(() => ({
-  verifySecondStepCode: vi.fn<(code: string) => Promise<string>>(async () => "ok"),
+  verifySecondStepCode: vi.fn<(code: string, options: { markSession: boolean }) => Promise<string>>(async () => "ok"),
   startSecondStepSetup: vi.fn<() => Promise<unknown>>(async () => ({ ok: true, key: "TESTKEYTESTKEY23", uri: "otpauth://totp/Test:someone@example.com?secret=TESTKEYTESTKEY23" })),
   finishSecondStepSetup: vi.fn<(code: string) => Promise<string>>(async () => "on"),
 }));
@@ -44,7 +44,7 @@ beforeEach(() => {
 describe("the code step after the password", () => {
   it("a right code opens the admin pages; spaces in the code are ignored", async () => {
     await expect(verifySignInCodeAction(IDLE, form({ code: "123 456" }))).rejects.toThrow("redirect:/admin");
-    expect(step.verifySecondStepCode).toHaveBeenCalledExactlyOnceWith("123456");
+    expect(step.verifySecondStepCode).toHaveBeenCalledExactlyOnceWith("123456", { markSession: true });
   });
 
   it("a wrong code says so and opens nothing", async () => {
@@ -71,6 +71,8 @@ describe("the code step after the password", () => {
 
   it("before a new password, a right code goes back to the new password page", async () => {
     await expect(verifyResetCodeAction(IDLE, form({ code: "123456" }))).rejects.toThrow("redirect:/admin/reset");
+    // this code step never records the session as checked for the admin pages
+    expect(step.verifySecondStepCode).toHaveBeenCalledExactlyOnceWith("123456", { markSession: false });
     step.verifySecondStepCode.mockResolvedValueOnce("wrong");
     expect(await verifyResetCodeAction(IDLE, form({ code: "123456" }))).toEqual(error(ADMIN_MESSAGES.wrongCode));
   });

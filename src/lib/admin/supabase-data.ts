@@ -138,7 +138,7 @@ export async function readSecondStepState(db: Pick<SupabaseClient, "rpc">): Prom
   }
   const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null | undefined;
   if (!row || typeof row !== "object" || typeof row.listed !== "boolean") throw new AdminError("unexpected", "second_step_state");
-  if (!row.listed) return { listed: false, required: false, hasVerifiedFactor: false, confirmed: false, aal2: false, recorded: false };
+  if (!row.listed) return { listed: false, required: false, hasVerifiedFactor: false, confirmed: false, aal2: false, recorded: false, checked: false };
   return {
     listed: true,
     // anything but a clear "false" keeps the requirement on
@@ -147,7 +147,27 @@ export async function readSecondStepState(db: Pick<SupabaseClient, "rpc">): Prom
     confirmed: row.confirmed === true,
     aal2: row.aal2 === true,
     recorded: row.recorded === true,
+    // a database that does not return the column yet: null, and the code step is as before
+    checked: "checked" in row ? row.checked === true : null,
   };
+}
+
+/** public.admin_second_step_begin_try(): counts one code check for the signed-in login. False: 5 already in the last 15 minutes. */
+export async function beginSecondStepTry(db: Pick<SupabaseClient, "rpc">, gate: string): Promise<boolean> {
+  const { data, error } = await db.rpc("admin_second_step_begin_try", { p_gate: gate });
+  if (error) throw toAdminError(error);
+  if (typeof data !== "boolean") throw new AdminError("unexpected", "second_step_begin_try");
+  return data;
+}
+
+/**
+ * public.admin_second_step_passed(): called after Supabase Auth accepted the
+ * code, with the session's new token. Takes back the counted try; with
+ * markSession it also records this session as one the website checked.
+ */
+export async function secondStepPassed(db: Pick<SupabaseClient, "rpc">, gate: string, markSession: boolean): Promise<void> {
+  const { error } = await db.rpc("admin_second_step_passed", { p_gate: gate, p_mark_session: markSession });
+  if (error) throw toAdminError(error);
 }
 
 /** public.admin_confirm_own_second_step(): records the signed-in admin's own authenticator app. */

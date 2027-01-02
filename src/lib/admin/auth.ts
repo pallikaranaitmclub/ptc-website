@@ -22,7 +22,7 @@ import {
   fakeSetPassword,
   fakeUserByEmail,
 } from "./fake-auth";
-import { fakeIsAdmin, fakeSecondStepState } from "./fake-second-step";
+import { fakeIsAdmin, fakeSecondStepState, fakeStepOf } from "./fake-second-step";
 import { hasPasswordSignIn, isRecentRecovery, RECOVERY_COOKIE, RECOVERY_MAX_AGE_SECONDS, recoveryCookieKey, recoveryCookieValid, recoveryCookieValue } from "./recovery";
 import { FakeAdminData } from "./fake-data";
 import { readSecondStepState, SupabaseAdminData, toAdminError } from "./supabase-data";
@@ -68,7 +68,8 @@ export type AdminAccess = { ctx: AdminContext; step: SecondStepState | null };
 /**
  * Where a password session of a listed admin stands with two-step sign-in
  * (public.admin_second_step_state()): "ask" means public.is_admin() decides.
- * An app that is set up always asks for its code first. Without an app, an
+ * An app that is set up always asks for its code first, through the website
+ * (checked; null on a database that does not say). Without an app, an
  * admin sets one up when every admin must have one, or when one was recorded
  * before. With an app and the code passed, an admin who has nothing recorded
  * while the switch is off finishes on the setup page (needs_setup); anyone
@@ -77,7 +78,8 @@ export type AdminAccess = { ctx: AdminContext; step: SecondStepState | null };
 export function secondStepGate(step: SecondStepState): "not_admin" | "needs_second_step" | "needs_setup" | "awaiting_confirmation" | "ask" {
   if (!step.listed) return "not_admin";
   if (!step.hasVerifiedFactor) return step.required || step.recorded ? "needs_setup" : "ask";
-  if (!step.aal2) return "needs_second_step";
+  // the code step again for a session the website has not checked the code for (or not in the last 30 days)
+  if (!step.aal2 || step.checked === false) return "needs_second_step";
   if (step.confirmed) return "ask";
   return step.required || step.recorded ? "awaiting_confirmation" : "needs_setup";
 }
@@ -133,13 +135,13 @@ async function readAccess(): Promise<AdminAccess> {
     if (!session) return { ctx: { state: "signed_out" }, step: null };
     const user = { id: session.user.id, email: session.user.email };
     if (!hasPasswordSignIn(session)) return { ctx: { state: "needs_password", user }, step: null };
-    const passed = passedSecondStep(session);
-    const step = fakeSecondStepState(store.state, user.id, passed);
+    const caller = fakeStepOf(store.state, user.id, passedSecondStep(session), session.sessionId, serverNow());
+    const step = fakeSecondStepState(store.state, user.id, caller);
     const gate = secondStepGate(step);
     if (gate !== "ask") return { ctx: { state: gate, user }, step };
-    if (!fakeIsAdmin(store.state, user.id, passed)) return { ctx: { state: "not_admin", user }, step };
+    if (!fakeIsAdmin(store.state, user.id, caller)) return { ctx: { state: "not_admin", user }, step };
     // The admin data is made only here, for an admin.
-    return { ctx: { state: "admin", user, data: new FakeAdminData(store, user.id, () => serverNow(), undefined, passed) }, step };
+    return { ctx: { state: "admin", user, data: new FakeAdminData(store, user.id, () => serverNow(), undefined, caller) }, step };
   }
 
   try {

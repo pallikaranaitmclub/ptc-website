@@ -66,7 +66,7 @@ export async function setPasswordAction(_prev: AdminActionState, fd: FormData): 
 export async function verifyAppCodeAction(_prev: AdminActionState, fd: FormData): Promise<AdminActionState> {
   const code = text(fd, "code").replace(/\s+/g, "");
   if (!/^\d{6}$/.test(code)) return failed(ADMIN_MESSAGES.checkForm, { code: ADMIN_MESSAGES.enterCode });
-  const result = await verifySecondStepCode(code);
+  const result = await verifySecondStepCode(code, { markSession: false });
   if (result === "wrong") return failed(ADMIN_MESSAGES.wrongCode);
   if (result === "too_many") return failed(MEMBER_MESSAGES.tooMany);
   if (result === "signed_out") return failed(MEMBER_MESSAGES.signedOut);

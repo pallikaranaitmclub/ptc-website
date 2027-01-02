@@ -5,10 +5,64 @@
  * same cases against these and against the real SQL functions.
  *
  * `passed` everywhere means: this session passed the authenticator app code
- * (the token's aal is aal2 and its amr lists totp).
+ * (the token's aal is aal2 and its amr lists totp). `checked` means: the
+ * website checked that code for this session in the last 30 days
+ * (private.session_checked()).
  */
 import type { FakeAdminRow, FakeState, FakeStore } from "@/lib/forms/backend/fake";
 import { AdminError, type AdminRow, type SecondStepState } from "./types";
+
+/** What a session's token and the checked-session rows say about the caller. */
+export type FakeStep = { passed: boolean; checked: boolean };
+
+const MINUTE = 60_000;
+const TRY_WINDOW = 15 * MINUTE;
+const TRIES = 5;
+const CHECKED_FOR = 30 * 24 * 60 * MINUTE;
+
+/** private.session_checked() */
+export function fakeSessionChecked(s: FakeState, userId: string, sessionId: string | null, at: Date): boolean {
+  if (!sessionId) return false;
+  return s.second_step_sessions.some((c) => c.session_id === sessionId && c.user_id === userId && Date.parse(c.checked_at) > at.getTime() - CHECKED_FOR);
+}
+
+/** The FakeStep of a session: `passed` from its token, `checked` from the rows. */
+export function fakeStepOf(s: FakeState, userId: string, passed: boolean, sessionId: string | null, at: Date): FakeStep {
+  return { passed, checked: fakeSessionChecked(s, userId, sessionId, at) };
+}
+
+/** public.admin_second_step_begin_try(): one try counted, or false when the login has 5 in the last 15 minutes. */
+export function fakeBeginSecondStepTry(store: FakeStore, gateOk: boolean, userId: string | null, at: Date): boolean {
+  if (!gateOk || !userId) throw new AdminError("not_allowed");
+  const s = store.state;
+  s.second_step_site_tries = s.second_step_site_tries.filter((t) => t.user_id !== userId || Date.parse(t.tried_at) >= at.getTime() - TRY_WINDOW);
+  if (s.second_step_site_tries.filter((t) => t.user_id === userId).length >= TRIES) {
+    store.persist();
+    return false;
+  }
+  s.second_step_site_tries.push({ user_id: userId, tried_at: at.toISOString() });
+  store.persist();
+  return true;
+}
+
+/** public.admin_second_step_passed(): takes back the newest try; with markSession records the session (needs the app code passed and a session id). */
+export function fakeSecondStepPassed(store: FakeStore, gateOk: boolean, caller: { userId: string | null; passed: boolean; sessionId: string | null }, markSession: boolean, at: Date): void {
+  const { userId } = caller;
+  if (!gateOk || !userId) throw new AdminError("not_allowed");
+  // a refusal undoes the whole call, as one transaction does
+  if (markSession && (!caller.sessionId || !caller.passed)) throw new AdminError("not_allowed");
+  const s = store.state;
+  let newest = -1;
+  s.second_step_site_tries.forEach((t, i) => {
+    if (t.user_id === userId && (newest < 0 || t.tried_at >= s.second_step_site_tries[newest].tried_at)) newest = i;
+  });
+  if (newest >= 0) s.second_step_site_tries.splice(newest, 1);
+  if (markSession) {
+    s.second_step_sessions = s.second_step_sessions.filter((c) => c.user_id !== userId || Date.parse(c.checked_at) > at.getTime() - CHECKED_FOR);
+    if (!s.second_step_sessions.some((c) => c.session_id === caller.sessionId)) s.second_step_sessions.push({ session_id: caller.sessionId!, user_id: userId, checked_at: at.toISOString() });
+  }
+  store.persist();
+}
 
 const verifiedFactors = (s: FakeState, userId: string) => s.mfa_factors.filter((f) => f.user_id === userId && f.status === "verified");
 
@@ -21,24 +75,25 @@ export function fakeSecondStepConfirmed(s: FakeState, userId: string): boolean {
 }
 
 /** public.is_admin() */
-export function fakeIsAdmin(s: FakeState, userId: string, passed: boolean): boolean {
+export function fakeIsAdmin(s: FakeState, userId: string, step: FakeStep): boolean {
   const row = s.admin_users.find((a) => a.user_id === userId);
   if (!row) return false;
-  if (row.second_step_factor_id) return fakeSecondStepConfirmed(s, userId) && passed;
+  if (row.second_step_factor_id) return fakeSecondStepConfirmed(s, userId) && step.passed && step.checked;
   return !s.admin_security.second_step_required && verifiedFactors(s, userId).length === 0;
 }
 
 /** public.admin_second_step_state() */
-export function fakeSecondStepState(s: FakeState, userId: string, passed: boolean): SecondStepState {
+export function fakeSecondStepState(s: FakeState, userId: string, step: FakeStep): SecondStepState {
   const row = s.admin_users.find((a) => a.user_id === userId);
-  if (!row) return { listed: false, required: false, hasVerifiedFactor: false, confirmed: false, aal2: false, recorded: false };
+  if (!row) return { listed: false, required: false, hasVerifiedFactor: false, confirmed: false, aal2: false, recorded: false, checked: false };
   return {
     listed: true,
     required: s.admin_security.second_step_required,
     hasVerifiedFactor: verifiedFactors(s, userId).length > 0,
     confirmed: fakeSecondStepConfirmed(s, userId),
-    aal2: passed,
+    aal2: step.passed,
     recorded: Boolean(row.second_step_factor_id),
+    checked: step.checked,
   };
 }
 
@@ -74,9 +129,9 @@ export function fakeConfirmOwnSecondStep(store: FakeStore, userId: string, passe
 }
 
 /** public.admin_confirm_second_step() */
-export function fakeConfirmSecondStep(store: FakeStore, userId: string, passed: boolean, targetId: string, at: Date): void {
+export function fakeConfirmSecondStep(store: FakeStore, userId: string, step: FakeStep, targetId: string, at: Date): void {
   const s = store.state;
-  if (!fakeIsAdmin(s, userId, passed) || !fakeSecondStepConfirmed(s, userId)) throw new AdminError("not_allowed");
+  if (!fakeIsAdmin(s, userId, step) || !fakeSecondStepConfirmed(s, userId)) throw new AdminError("not_allowed");
   if (!targetId || targetId === userId) throw new AdminError("invalid", "Another admin confirms your two-step sign-in, not you.");
   const row = s.admin_users.find((a) => a.user_id === targetId);
   if (!row) throw new AdminError("not_found", "admin");
@@ -87,9 +142,9 @@ export function fakeConfirmSecondStep(store: FakeStore, userId: string, passed: 
 }
 
 /** public.admin_require_second_step() */
-export function fakeRequireSecondStep(store: FakeStore, userId: string, passed: boolean, at: Date): void {
+export function fakeRequireSecondStep(store: FakeStore, userId: string, step: FakeStep, at: Date): void {
   const s = store.state;
-  if (!fakeIsAdmin(s, userId, passed) || !fakeSecondStepConfirmed(s, userId)) throw new AdminError("not_allowed");
+  if (!fakeIsAdmin(s, userId, step) || !fakeSecondStepConfirmed(s, userId)) throw new AdminError("not_allowed");
   if (s.admin_security.second_step_required) return; // already on
   if (s.admin_users.filter((a) => fakeSecondStepConfirmed(s, a.user_id)).length < 2) throw new AdminError("second_step", "needs_two_confirmed_admins");
   s.admin_security = { second_step_required: true, required_at: at.toISOString(), required_by: userId };

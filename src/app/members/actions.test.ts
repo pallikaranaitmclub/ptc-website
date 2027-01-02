@@ -16,7 +16,7 @@ const auth = vi.hoisted(() => ({
 vi.mock("@/lib/members/auth", () => auth);
 const adminAuth = vi.hoisted(() => ({ signOut: vi.fn(async () => {}) }));
 vi.mock("@/lib/admin/auth", () => adminAuth);
-const step = vi.hoisted(() => ({ verifySecondStepCode: vi.fn<(code: string) => Promise<string>>(async () => "ok") }));
+const step = vi.hoisted(() => ({ verifySecondStepCode: vi.fn<(code: string, options: { markSession: boolean }) => Promise<string>>(async () => "ok") }));
 vi.mock("@/lib/admin/second-step", () => step);
 const refresh = vi.hoisted(() => ({ refreshPublic: vi.fn() }));
 vi.mock("@/lib/admin/revalidate", () => refresh);
@@ -314,7 +314,8 @@ describe("a login with an authenticator app sets a new password after its code",
 
   it("a right code goes back to the new password page; spaces are ignored", async () => {
     await expect(verifyAppCodeAction(IDLE, form({ code: "123 456" }))).rejects.toThrow("redirect:/members/password");
-    expect(step.verifySecondStepCode).toHaveBeenCalledWith("123456");
+    // this code step never records the session as checked for the admin pages
+    expect(step.verifySecondStepCode).toHaveBeenCalledExactlyOnceWith("123456", { markSession: false });
   });
 
   it("a wrong code says so; anything that is not 6 digits is not sent on", async () => {

@@ -10,25 +10,37 @@
  * real data layer. Without Postgres that half is reported skipped.
  */
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { FakeStore } from "@/lib/forms/backend/fake";
 import { FakeAdminData } from "./fake-data";
-import { fakeConfirmOwnSecondStep, fakeSecondStepState } from "./fake-second-step";
+import { fakeBeginSecondStepTry, fakeConfirmOwnSecondStep, fakeSecondStepPassed, fakeSecondStepState, fakeStepOf } from "./fake-second-step";
 import { FAKE_ADMIN, FAKE_HELPER, FAKE_MEMBER, FAKE_PROFILE_MEMBER, FAKE_UNCONFIRMED, FAKE_USERS } from "./fake-users";
-import { toAdminError } from "./supabase-data";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { readSecondStepState, SupabaseAdminData, toAdminError } from "./supabase-data";
 import { isAdminError } from "./types";
 
 type Who = typeof FAKE_ADMIN;
-/** `code`: the caller's session passed the authenticator app code (token aal2, amr totp). */
-type Caller = { as: Who; code?: boolean };
+/**
+ * `code`: the caller's session passed the authenticator app code (token aal2,
+ * amr totp). Such a caller's session is also one the website checked the code
+ * for (admin_second_step_passed is called for it first), unless `mark` is
+ * false. `sid`: the token's session_id; each login has one by default.
+ */
+type Caller = { as: Who; code?: boolean; mark?: false; sid?: string };
 type Call =
   | ({ op: "add"; email: string | null } & Caller)
   | ({ op: "list" } & Caller)
   // two-step sign-in
   | ({ op: "isAdmin" | "state" | "confirmOwn" | "require" | "steps" } & Caller)
   | ({ op: "confirm" | "remove"; target: Who } & Caller)
+  // the doors of the website's code step; `gate` is the gate secret sent (the right one unless given)
+  | ({ op: "beginTry"; gate?: string } & Caller)
+  | ({ op: "passed"; markSession: boolean; gate?: string } & Caller)
+  // time passing: every counted try, or every checked session, becomes this many minutes older
+  | { op: "age"; what: "tries" | "sessions"; minutes: number }
   // what Supabase Auth holds, set directly: an authenticator app of a login, and taking it away
   | { op: "factor"; id: string; of: Who; status: "verified" | "unverified"; createdAt: string }
   | { op: "dropFactor"; id: string };
@@ -74,10 +86,17 @@ const requireAll = (c: Caller): Call => ({ op: "require", ...c });
 const remove = (c: Caller, target: Who): Call => ({ op: "remove", target, ...c });
 const steps = (c: Caller): Call => ({ op: "steps", ...c });
 const pw = (as: Who): Caller => ({ as });
+/** A session that passed the app code and that the website has not checked the code for. */
+const codeOnly = (as: Who, sid?: string): Caller => ({ as, code: true, mark: false, sid });
+const beginTry = (c: Caller, gate?: string): Call => ({ op: "beginTry", gate, ...c });
+const passed = (c: Caller, markSession: boolean, gate?: string): Call => ({ op: "passed", markSession, gate, ...c });
+const age = (what: "tries" | "sessions", minutes: number): Call => ({ op: "age", what, minutes });
+const OTHER_SESSION = "5e550000-0000-4000-8000-0000000000ff";
+const DAY = 24 * 60;
 
-/** listed, required, has_verified_factor, confirmed, aal2, recorded */
+/** listed, required, has_verified_factor, confirmed, aal2, recorded, checked */
 const st = (...row: (boolean | null)[]) => `ok:${JSON.stringify(row)}`;
-const NOT_LISTED = st(false, null, null, null, null, null);
+const NOT_LISTED = st(false, null, null, null, null, null, null);
 const YES = "ok:true";
 const NO = "ok:false";
 /** Two admins with two-step sign-in (the seeded admin and the helper), set up with the switch off. */
@@ -95,22 +114,22 @@ const SECOND_STEP_CASES: { name: string; calls: Call[]; expected: Outcome[] }[] 
   {
     name: "an admin without an authenticator app is an admin as before while the switch is off",
     calls: [isAdmin(pw(FAKE_ADMIN)), state(pw(FAKE_ADMIN)), isAdmin(pw(FAKE_MEMBER)), state(pw(FAKE_MEMBER))],
-    expected: [YES, st(true, false, false, false, false, false), NO, NOT_LISTED],
+    expected: [YES, st(true, false, false, false, false, false, false), NO, NOT_LISTED],
   },
   {
     name: "an admin records their own app only in a session that passed its code",
     calls: [factor(F1, FAKE_ADMIN), isAdmin(pw(FAKE_ADMIN)), confirmOwn(pw(FAKE_ADMIN)), state(withCode(FAKE_ADMIN)), confirmOwn(withCode(FAKE_ADMIN)), state(withCode(FAKE_ADMIN))],
-    expected: ["ok", NO, "error:not_allowed", st(true, false, true, false, true, false), "ok", st(true, false, true, true, true, true)],
+    expected: ["ok", NO, "error:not_allowed", st(true, false, true, false, true, false, true), "ok", st(true, false, true, true, true, true, true)],
   },
   {
     name: "a password alone does not make an admin with two-step sign-in an admin",
     calls: [factor(F1, FAKE_ADMIN), confirmOwn(withCode(FAKE_ADMIN)), isAdmin(withCode(FAKE_ADMIN)), isAdmin(pw(FAKE_ADMIN)), list(FAKE_ADMIN), add(FAKE_ADMIN, FAKE_HELPER.email), state(pw(FAKE_ADMIN))],
-    expected: ["ok", "ok", YES, NO, "error:not_allowed", "error:not_allowed", st(true, false, true, true, false, true)],
+    expected: ["ok", "ok", YES, NO, "error:not_allowed", "error:not_allowed", st(true, false, true, true, false, true, true)],
   },
   {
     name: "an app that is not finished setting up counts for nothing",
     calls: [factor(F1, FAKE_ADMIN, "unverified"), isAdmin(pw(FAKE_ADMIN)), confirmOwn(withCode(FAKE_ADMIN)), state(pw(FAKE_ADMIN))],
-    expected: ["ok", YES, "error:second_step second_step_not_set_up", st(true, false, false, false, false, false)],
+    expected: ["ok", YES, "error:second_step second_step_not_set_up", st(true, false, false, false, false, false, true)],
   },
   {
     name: "recording one's own app works once",
@@ -120,7 +139,7 @@ const SECOND_STEP_CASES: { name: string; calls: Call[]; expected: Outcome[] }[] 
   {
     name: "a second app on the same login ends two-step sign-in for it",
     calls: [factor(F1, FAKE_ADMIN), confirmOwn(withCode(FAKE_ADMIN)), factor(F3, FAKE_ADMIN), isAdmin(withCode(FAKE_ADMIN)), state(withCode(FAKE_ADMIN))],
-    expected: ["ok", "ok", "ok", NO, st(true, false, true, false, true, true)],
+    expected: ["ok", "ok", "ok", NO, st(true, false, true, false, true, true, true)],
   },
   {
     name: "after the app is taken away the login is not an admin until another admin confirms the new app",
@@ -143,11 +162,11 @@ const SECOND_STEP_CASES: { name: string; calls: Call[]; expected: Outcome[] }[] 
       ...TWO_OK,
       "ok",
       NO,
-      st(true, false, false, false, false, true),
+      st(true, false, false, false, false, true, true),
       "ok",
       "error:second_step second_step_already_recorded",
       NO,
-      st(true, false, true, false, true, true),
+      st(true, false, true, false, true, true, true),
       `ok:${JSON.stringify([[FAKE_ADMIN.email, "confirmed", true, LATER.slice(0, 19)], [FAKE_HELPER.email, "waiting", false, LATER.slice(0, 19)]])}`,
       "error:not_allowed",
       "ok",
@@ -190,7 +209,7 @@ const SECOND_STEP_CASES: { name: string; calls: Call[]; expected: Outcome[] }[] 
   {
     name: "the switch needs two admins with two-step sign-in",
     calls: [factor(F1, FAKE_ADMIN), confirmOwn(withCode(FAKE_ADMIN)), requireAll(withCode(FAKE_ADMIN)), state(withCode(FAKE_ADMIN))],
-    expected: ["ok", "ok", "error:second_step needs_two_confirmed_admins", st(true, false, true, true, true, true)],
+    expected: ["ok", "ok", "error:second_step needs_two_confirmed_admins", st(true, false, true, true, true, true, true)],
   },
   {
     name: "with the switch on, an admin without an app is not an admin, cannot record their own app, and waits for another admin",
@@ -217,10 +236,10 @@ const SECOND_STEP_CASES: { name: string; calls: Call[]; expected: Outcome[] }[] 
       "ok",
       "ok",
       NO,
-      st(true, true, false, false, false, false),
+      st(true, true, false, false, false, false, false),
       "ok",
       "error:second_step second_step_required",
-      st(true, true, true, false, true, false),
+      st(true, true, true, false, true, false, true),
       NO,
       "ok",
       YES,
@@ -244,8 +263,78 @@ const SECOND_STEP_CASES: { name: string; calls: Call[]; expected: Outcome[] }[] 
     calls: [...TWO_CONFIRMED, remove(withCode(FAKE_HELPER), FAKE_ADMIN), isAdmin(withCode(FAKE_ADMIN)), isAdmin(withCode(FAKE_HELPER))],
     expected: [...TWO_OK, "ok", NO, YES],
   },
+  // The website checks the code ---------------------------------------------
+  {
+    name: "a session that passed the app code is an admin only once the website has checked the code for it",
+    calls: [
+      factor(F1, FAKE_ADMIN),
+      confirmOwn(withCode(FAKE_ADMIN)),
+      isAdmin(codeOnly(FAKE_ADMIN, OTHER_SESSION)),
+      state(codeOnly(FAKE_ADMIN, OTHER_SESSION)),
+      list(FAKE_ADMIN),
+      passed(codeOnly(FAKE_ADMIN, OTHER_SESSION), true),
+      isAdmin(codeOnly(FAKE_ADMIN, OTHER_SESSION)),
+      state(codeOnly(FAKE_ADMIN, OTHER_SESSION)),
+    ],
+    expected: ["ok", "ok", NO, st(true, false, true, true, true, true, false), "error:not_allowed", "ok", YES, st(true, false, true, true, true, true, true)],
+  },
+  {
+    name: "a session is recorded as checked only with the app code passed, a session id and the gate",
+    calls: [
+      factor(F1, FAKE_ADMIN),
+      confirmOwn(withCode(FAKE_ADMIN)),
+      passed({ as: FAKE_ADMIN, sid: OTHER_SESSION }, true),
+      passed(codeOnly(FAKE_ADMIN, "not-a-session-id"), true),
+      passed(codeOnly(FAKE_ADMIN, OTHER_SESSION), true, "not the gate"),
+      passed(codeOnly(FAKE_ADMIN, OTHER_SESSION), true, ""),
+      isAdmin(codeOnly(FAKE_ADMIN, OTHER_SESSION)),
+      // without recording, a pass is fine from any signed-in session
+      passed({ as: FAKE_ADMIN, sid: OTHER_SESSION }, false),
+      isAdmin(codeOnly(FAKE_ADMIN, OTHER_SESSION)),
+    ],
+    expected: ["ok", "ok", "error:not_allowed", "error:not_allowed", "error:not_allowed", "error:not_allowed", NO, "ok", NO],
+  },
+  {
+    name: "a login has 5 code checks in 15 minutes; the next is refused and not counted; another login has its own",
+    calls: [
+      ...[1, 2, 3, 4, 5, 6, 7].map(() => beginTry(pw(FAKE_ADMIN))),
+      beginTry(pw(FAKE_MEMBER)),
+      beginTry(pw(FAKE_ADMIN), "not the gate"),
+    ],
+    expected: [YES, YES, YES, YES, YES, NO, NO, YES, "error:not_allowed"],
+  },
+  {
+    name: "a code that passes takes back one check",
+    calls: [...[1, 2, 3, 4, 5].map(() => beginTry(pw(FAKE_ADMIN))), beginTry(pw(FAKE_ADMIN)), passed(pw(FAKE_ADMIN), false), beginTry(pw(FAKE_ADMIN)), beginTry(pw(FAKE_ADMIN))],
+    expected: [YES, YES, YES, YES, YES, NO, "ok", YES, NO],
+  },
+  {
+    name: "code checks older than 15 minutes no longer count",
+    calls: [...[1, 2, 3, 4, 5].map(() => beginTry(pw(FAKE_ADMIN))), age("tries", 14), beginTry(pw(FAKE_ADMIN)), age("tries", 2), beginTry(pw(FAKE_ADMIN))],
+    expected: [YES, YES, YES, YES, YES, "ok", NO, "ok", YES],
+  },
+  {
+    name: "a checked session older than 30 days is asked for the code again",
+    calls: [
+      factor(F1, FAKE_ADMIN),
+      confirmOwn(withCode(FAKE_ADMIN)),
+      age("sessions", 29 * DAY),
+      isAdmin(codeOnly(FAKE_ADMIN)),
+      age("sessions", 2 * DAY),
+      isAdmin(codeOnly(FAKE_ADMIN)),
+      state(codeOnly(FAKE_ADMIN)),
+      passed(codeOnly(FAKE_ADMIN), true),
+      isAdmin(codeOnly(FAKE_ADMIN)),
+    ],
+    expected: ["ok", "ok", "ok", YES, "ok", NO, st(true, false, true, true, true, true, false), "ok", YES],
+  },
 ];
 CASES.push(...SECOND_STEP_CASES);
+
+/** The gate secret of the test database and of the fake (a test value). */
+const GATE = "contract-test-gate-not-real";
+const sidOf = (c: Caller): string => c.sid ?? `5e55${c.as.id.slice(4)}`;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function errorOutcome(e: unknown): Outcome {
   if (!isAdminError(e)) throw e;
@@ -271,7 +360,20 @@ async function runFakeCase(calls: Call[]): Promise<Outcome[]> {
       continue;
     }
     const now = () => new Date("2026-12-02T00:00:00.000Z");
-    const data = new FakeAdminData(store, call.as.id, now, undefined, call.code === true);
+    if (call.op === "age") {
+      const older = (iso: string) => new Date(Date.parse(iso) - call.minutes * 60_000).toISOString();
+      if (call.what === "tries") for (const t of store.state.second_step_site_tries) t.tried_at = older(t.tried_at);
+      else for (const c of store.state.second_step_sessions) c.checked_at = older(c.checked_at);
+      out.push("ok");
+      continue;
+    }
+    const code = call.code === true;
+    // the token's session_id, as private.token_session_id() reads it
+    const sessionId = UUID.test(sidOf(call)) ? sidOf(call) : null;
+    const session = { userId: call.as.id, passed: code, sessionId };
+    if (code && call.mark !== false) fakeSecondStepPassed(store, true, session, true, now());
+    const step = fakeStepOf(store.state, call.as.id, code, sessionId, now());
+    const data = new FakeAdminData(store, call.as.id, now, undefined, step);
     try {
       if (call.op === "add") {
         await data.addAdminByEmail(call.email ?? "");
@@ -283,10 +385,15 @@ async function runFakeCase(calls: Call[]): Promise<Outcome[]> {
       } else if (call.op === "isAdmin") {
         out.push(`ok:${await data.isAdmin()}`);
       } else if (call.op === "state") {
-        const s = fakeSecondStepState(store.state, call.as.id, call.code === true);
-        out.push(`ok:${JSON.stringify(s.listed ? [true, s.required, s.hasVerifiedFactor, s.confirmed, s.aal2, s.recorded] : [false, null, null, null, null, null])}`);
+        const s = fakeSecondStepState(store.state, call.as.id, step);
+        out.push(`ok:${JSON.stringify(s.listed ? [true, s.required, s.hasVerifiedFactor, s.confirmed, s.aal2, s.recorded, s.checked] : [false, null, null, null, null, null, null])}`);
+      } else if (call.op === "beginTry") {
+        out.push(`ok:${fakeBeginSecondStepTry(store, (call.gate ?? GATE) === GATE, call.as.id, now())}`);
+      } else if (call.op === "passed") {
+        fakeSecondStepPassed(store, (call.gate ?? GATE) === GATE, session, call.markSession, now());
+        out.push("ok");
       } else if (call.op === "confirmOwn") {
-        fakeConfirmOwnSecondStep(store, call.as.id, call.code === true, now());
+        fakeConfirmOwnSecondStep(store, call.as.id, code, now());
         out.push("ok");
       } else if (call.op === "confirm") {
         await data.confirmSecondStep(call.target.id);
@@ -356,6 +463,11 @@ function caseSql(c: { calls: Call[] }, i: number): string {
       return `delete from auth.mfa_factors where id = ${q(call.id)};
         do $$ begin raise notice 'RESULT|${tag}|ok'; end $$;`;
     }
+    if (call.op === "age") {
+      const [table, column] = call.what === "tries" ? ["second_step_site_tries", "tried_at"] : ["second_step_sessions", "checked_at"];
+      return `update private.${table} set ${column} = ${column} - interval '${call.minutes} minutes';
+        do $$ begin raise notice 'RESULT|${tag}|ok'; end $$;`;
+    }
     const ok = `raise notice 'RESULT|${tag}|ok';`;
     const body =
       call.op === "add"
@@ -372,7 +484,7 @@ function caseSql(c: { calls: Call[] }, i: number): string {
             : call.op === "isAdmin"
               ? `select public.is_admin()::text into v; raise notice 'RESULT|${tag}|ok:%', v;`
               : call.op === "state"
-                ? `select jsonb_build_array(s.listed, s.required, s.has_verified_factor, s.confirmed, s.aal2, s.recorded)::text
+                ? `select jsonb_build_array(s.listed, s.required, s.has_verified_factor, s.confirmed, s.aal2, s.recorded, s.checked)::text
                      into v from public.admin_second_step_state() s;
                    raise notice 'RESULT|${tag}|ok:%', v;`
                 : call.op === "confirmOwn"
@@ -381,17 +493,25 @@ function caseSql(c: { calls: Call[] }, i: number): string {
                     ? `perform public.admin_confirm_second_step(${q(call.target.id)}); ${ok}`
                     : call.op === "require"
                       ? `perform public.admin_require_second_step(); ${ok}`
-                      : call.op !== "remove"
+                      : call.op === "beginTry"
+                        ? `select public.admin_second_step_begin_try(${q(call.gate ?? GATE)})::text into v; raise notice 'RESULT|${tag}|ok:%', v;`
+                        : call.op === "passed"
+                          ? `perform public.admin_second_step_passed(${q(call.gate ?? GATE)}, ${call.markSession}); ${ok}`
+                          : call.op !== "remove"
                         ? ""
                         : // the data layer's delete: no row removed reads as "not found" (PGRST116)
                           `delete from public.admin_users where user_id = ${q(call.target.id)};
                          get diagnostics n = row_count;
                          if n = 0 then raise notice 'RESULT|${tag}|ERR|PGRST116||'; else ${ok} end if;`;
+    const sid = `"session_id":"${sidOf(call)}"`;
     const claims = call.code
-      ? `{"sub":"${call.as.id}","role":"authenticated","aal":"aal2","amr":[{"method":"password","timestamp":1},{"method":"totp","timestamp":2}]}`
-      : `{"sub":"${call.as.id}","role":"authenticated","aal":"aal1","amr":[{"method":"password","timestamp":1}]}`;
+      ? `{"sub":"${call.as.id}","role":"authenticated","aal":"aal2","amr":[{"method":"password","timestamp":1},{"method":"totp","timestamp":2}],${sid}}`
+      : `{"sub":"${call.as.id}","role":"authenticated","aal":"aal1","amr":[{"method":"password","timestamp":1}],${sid}}`;
+    // the website has checked the code for this session (its own step, so a refused call below does not undo it)
+    const checked = call.code && call.mark !== false ? `do $$ begin perform public.admin_second_step_passed(${q(GATE)}, true); end $$;` : "";
     return `select set_config('request.jwt.claims', '${claims}', true);
       set local role authenticated;
+      ${checked}
       do $$ declare v text; st text; msg text; det text; n bigint; begin
         ${body}
       exception when others then
@@ -406,7 +526,8 @@ function caseSql(c: { calls: Call[] }, i: number): string {
 function seedSql(): string {
   const users = FAKE_USERS.map((u) => `(${q(u.id)}, ${q(u.email)}, ${u.emailConfirmed ? "now() - interval '1 day'" : "null"})`).join(", ");
   return `insert into auth.users (id, email, email_confirmed_at) values ${users};
-    insert into public.admin_users (user_id, created_at) values (${q(FAKE_ADMIN.id)}, ${q(SEEDED_AT)});`;
+    insert into public.admin_users (user_id, created_at) values (${q(FAKE_ADMIN.id)}, ${q(SEEDED_AT)});
+    insert into private.app_secrets (name, secret_hash) values ('form_gate', ${q(createHash("sha256").update(GATE).digest("hex"))});`;
 }
 
 function sqlOutcome(raw: string): Outcome {
@@ -448,5 +569,84 @@ describe.skipIf(!reachable)("fake matches the real admin functions in SQL", () =
       const got = c.calls.map((_, j) => sqlOutcome(outcomes.get(`${i}.${j}`) ?? "missing"));
       expect(got).toEqual(c.expected);
     });
+  });
+});
+
+// A database without the two-step migration -------------------------------------
+
+const TWO_STEP_MIGRATION = "20270102090000_admin_second_step.sql";
+const OLD_DB = `ptc_team_contract_old_${RUN}`;
+
+/**
+ * The website on a database built from every migration before the two-step
+ * one: the Team list reads through the real data layer (rows as that
+ * database returns them), and the gate's state call finds no function. The
+ * rows and the missing function come from the database; only PostgREST's
+ * answer for a function it does not know (PGRST202) is written here.
+ */
+describe.skipIf(!reachable)("the website on a database that does not have two-step sign-in yet", () => {
+  let listRows: unknown = null;
+  let hasStateFunction: boolean | null = null;
+  let isAdmin: boolean | null = null;
+
+  beforeAll(() => {
+    const repo = process.cwd();
+    const migrations = join(repo, "supabase/migrations");
+    const before = readdirSync(migrations).filter((f) => f.endsWith(".sql") && f < TWO_STEP_MIGRATION).sort();
+    expect(readdirSync(migrations)).toContain(TWO_STEP_MIGRATION);
+    psql("postgres", ["-c", `drop database if exists ${OLD_DB} with (force)`, "-c", `create database ${OLD_DB}`]);
+    try {
+      psql(OLD_DB, ["-1", "-f", join(repo, "supabase/tests/shim.sql")]);
+      for (const file of before) psql(OLD_DB, ["-1", "-c", "set role ptc_migrator", "-c", "set ptc.allow_missing_cron = 'on'", "-f", join(migrations, file)]);
+      const users = FAKE_USERS.map((u) => `(${q(u.id)}, ${q(u.email)}, now() - interval '1 day')`).join(", ");
+      psql(OLD_DB, ["-1", "-c", `insert into auth.users (id, email, email_confirmed_at) values ${users};
+        insert into public.admin_users (user_id, created_at) values (${q(FAKE_ADMIN.id)}, ${q(SEEDED_AT)});`]);
+      const out = spawnSync("psql", ["-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-d", OLD_DB], {
+        env: pgEnv,
+        encoding: "utf8",
+        input: `begin;
+          select set_config('request.jwt.claims', '{"sub":"${FAKE_ADMIN.id}","role":"authenticated","aal":"aal1","amr":[{"method":"password","timestamp":1}]}', true);
+          set local role authenticated;
+          select 'LIST|' || coalesce(jsonb_agg(to_jsonb(l) order by l.added_at), '[]')::text from public.admin_list_admins() l;
+          select 'ADMIN|' || public.is_admin()::text;
+          reset role;
+          select 'STATE|' || (to_regproc('public.admin_second_step_state') is not null)::text;
+          rollback;`,
+      });
+      if (out.status !== 0) throw new Error(`psql failed: ${out.stderr}`);
+      for (const line of out.stdout.split("\n")) {
+        if (line.startsWith("LIST|")) listRows = JSON.parse(line.slice(5));
+        if (line.startsWith("ADMIN|")) isAdmin = line.slice(6) === "true";
+        if (line.startsWith("STATE|")) hasStateFunction = line.slice(6) === "true";
+      }
+    } finally {
+      psql("postgres", ["-c", `drop database if exists ${OLD_DB} with (force)`]);
+    }
+  }, 120_000);
+
+  /** A client that answers with what that database answered. */
+  const client = () =>
+    ({
+      rpc: async (fn: string) => {
+        if (fn === "admin_list_admins") return { data: listRows, error: null };
+        if (fn === "is_admin") return { data: isAdmin, error: null };
+        return { data: null, error: { code: "PGRST202", message: `Could not find the function public.${fn} without parameters in the schema cache` } };
+      },
+    }) as unknown as SupabaseClient;
+
+  it("has no admin_second_step_state function, and the admin is an admin as before", () => {
+    expect(hasStateFunction).toBe(false);
+    expect(isAdmin).toBe(true);
+  });
+
+  it("the gate's state call answers 'not there yet' (null), so is_admin() decides alone", async () => {
+    expect(await readSecondStepState(client())).toBeNull();
+  });
+
+  it("the Team list reads that database's rows, with no two-step columns", async () => {
+    expect(Array.isArray(listRows) && Object.keys((listRows as Record<string, unknown>[])[0]).sort()).toEqual(["added_at", "added_by_email", "email", "user_id"]);
+    expect(await new SupabaseAdminData(client(), FAKE_ADMIN.id).listAdmins()).toEqual([
+      { userId: FAKE_ADMIN.id, email: FAKE_ADMIN.email, addedByEmail: null, createdAt: SEEDED_AT, secondStep: null, secondStepConfirmedAt: null, secondStepSetUpAt: null },
+    ]);
   });
 });

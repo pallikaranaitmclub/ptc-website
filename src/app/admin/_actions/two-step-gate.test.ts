@@ -26,7 +26,16 @@ vi.mock("next/navigation", () => ({
 type Action = (prev: AdminActionState, fd: FormData) => Promise<AdminActionState>;
 
 /** Actions that run before a person is an admin: signing in and out, the reset, the code step and setting up. */
-const BEFORE_THE_GATE = new Set(["signInAction", "signOutAction", "requestResetAction", "setNewPasswordAction", "verifySignInCodeAction", "verifyResetCodeAction", "startTwoStepAction", "finishTwoStepAction"]);
+const BEFORE_THE_GATE = new Set([
+  "auth.ts:signInAction",
+  "auth.ts:signOutAction",
+  "auth.ts:requestResetAction",
+  "auth.ts:setNewPasswordAction",
+  "two-step.ts:verifySignInCodeAction",
+  "two-step.ts:verifyResetCodeAction",
+  "two-step.ts:startTwoStepAction",
+  "two-step.ts:finishTwoStepAction",
+]);
 
 const FILES = readdirSync(join(process.cwd(), "src/app/admin/_actions"))
   .filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"))
@@ -58,7 +67,7 @@ const STATES: [AdminContext["state"], string][] = [
 const modules = await Promise.all(FILES.map(async (f) => [f, (await import(`./${f.replace(/\.ts$/, "")}`)) as Record<string, unknown>] as const));
 const ACTIONS = modules.flatMap(([file, mod]) =>
   Object.entries(mod)
-    .filter((e): e is [string, Action] => typeof e[1] === "function" && !BEFORE_THE_GATE.has(e[0]))
+    .filter((e): e is [string, Action] => typeof e[1] === "function" && !BEFORE_THE_GATE.has(`${file}:${e[0]}`))
     .map(([name, action]) => ({ file, name, action })),
 );
 
