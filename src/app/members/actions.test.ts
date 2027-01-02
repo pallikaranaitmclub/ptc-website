@@ -16,6 +16,8 @@ const auth = vi.hoisted(() => ({
 vi.mock("@/lib/members/auth", () => auth);
 const adminAuth = vi.hoisted(() => ({ signOut: vi.fn(async () => {}) }));
 vi.mock("@/lib/admin/auth", () => adminAuth);
+const step = vi.hoisted(() => ({ verifySecondStepCode: vi.fn<(code: string, options: { markSession: boolean }) => Promise<string>>(async () => "ok") }));
+vi.mock("@/lib/admin/second-step", () => step);
 const refresh = vi.hoisted(() => ({ refreshPublic: vi.fn() }));
 vi.mock("@/lib/admin/revalidate", () => refresh);
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -25,7 +27,7 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
-import { requestCodeAction, saveProfileAction, saveReminderEmailsAction, setPasswordAction, signInMemberAction, signOutMemberAction, verifyCodeAction } from "./actions";
+import { requestCodeAction, saveProfileAction, saveReminderEmailsAction, setPasswordAction, signInMemberAction, signOutMemberAction, verifyAppCodeAction, verifyCodeAction } from "./actions";
 
 const form = (values: Record<string, string>) => {
   const fd = new FormData();
@@ -299,5 +301,42 @@ describe("choosing a password", () => {
   it.each(["same", "weak"])("%s is a field error", async (result) => {
     auth.setMemberPassword.mockResolvedValueOnce(result);
     expect((await setPasswordAction(IDLE, form(good))).fieldErrors.password).toBeTruthy();
+  });
+});
+
+describe("a login with an authenticator app sets a new password after its code", () => {
+  const good = { password: "a-new-password-1", password_again: "a-new-password-1" };
+
+  it("the password is not saved before the code, and the form says what to do", async () => {
+    auth.setMemberPassword.mockResolvedValueOnce("needs_code");
+    expect(await setPasswordAction(IDLE, form(good))).toEqual({ status: "error", message: "Enter the code from your authenticator app first.", fieldErrors: {} });
+  });
+
+  it("a right code goes back to the new password page; spaces are ignored", async () => {
+    await expect(verifyAppCodeAction(IDLE, form({ code: "123 456" }))).rejects.toThrow("redirect:/members/password");
+    // this code step never records the session as checked for the admin pages
+    expect(step.verifySecondStepCode).toHaveBeenCalledExactlyOnceWith("123456", { markSession: false });
+  });
+
+  it("the too-many message says how long to wait; only the app code step adds that a new code may be needed", async () => {
+    expect(MEMBER_MESSAGES.tooMany).toBe("Too many tries. Wait 15 minutes, then try again.");
+  });
+
+  it("a wrong code says so under the code field; anything that is not 6 digits is not sent on", async () => {
+    step.verifySecondStepCode.mockResolvedValueOnce("wrong");
+    expect(await verifyAppCodeAction(IDLE, form({ code: "000000" }))).toMatchObject({ status: "error", message: "", fieldErrors: { code: "That code is not right. Check the app and try again." } });
+    step.verifySecondStepCode.mockClear();
+    expect((await verifyAppCodeAction(IDLE, form({ code: "12345" }))).fieldErrors.code).toBeTruthy();
+    expect(step.verifySecondStepCode).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["too_many", "Too many tries. Wait 15 minutes, then try again. You may need to ask for a new code."],
+    ["signed_out", MEMBER_MESSAGES.signedOut],
+    ["try_again", MEMBER_MESSAGES.unavailable],
+    ["unavailable", MEMBER_MESSAGES.unavailable],
+  ])("%s shows its plain message", async (result, message) => {
+    step.verifySecondStepCode.mockResolvedValueOnce(result);
+    expect((await verifyAppCodeAction(IDLE, form({ code: "123456" }))).message).toBe(message);
   });
 });

@@ -16,6 +16,7 @@ const eslintConfig = defineConfig([
     ".next-e2e-admin/**",
     ".next-e2e-feedback/**",
     ".next-e2e-day/**",
+    ".next-e2e-twostep/**",
   ]),
 ]);
 

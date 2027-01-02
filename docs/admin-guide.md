@@ -3,7 +3,7 @@
 A short guide to the club website's admin pages. Screenshots will be added later.
 ## Sign in
 1. Open the website address followed by `/admin` on your phone or laptop.
-2. Enter your email and password. Wait a moment for the spam check under the form, then tap **Sign in**.
+2. Enter your email and password. Wait a moment for the spam check under the form, then tap **Sign in**. If your login has two-step sign-in, enter the 6 digit code from your authenticator app next (see "Two-step sign-in" below).
 3. Forgot your password, or want a new one? Tap **Forgot your password?**, enter your email, and open the link we send you on the same device within 15 minutes.
 4. On a phone, tap **Admin menu** for the admin pages. Tap **Sign out** there when you finish, especially on a shared computer.
 
@@ -199,8 +199,58 @@ If a day is missed, the next day catches up. An email that failed is tried again
 3. "That email has no confirmed account yet" means they have not opened the invite, or the email is different.
 4. To remove an admin, tap **Remove**, then **Yes, remove**. The last admin can never be removed.
 
+## Two-step sign-in
+Two-step sign-in adds a second step to your admin sign-in: after your password you enter a 6 digit code from an authenticator app on your phone (for example Google Authenticator or Microsoft Authenticator).
+
+### Set it up
+1. Install an authenticator app on your phone.
+2. Sign in to the admin pages. On the **Dashboard**, tap **Set up two-step sign-in** (or open the website address followed by `/admin/two-step`).
+3. Tap **Set up two-step sign-in**. The page shows a key. On your phone, tap **Copy key**, then in your app choose "Enter a setup key" and paste it. If the page says "Could not copy", press and hold the key to copy it. The entry in your app is named "PTC website admin".
+4. Enter the 6 digit code the app shows and tap **Turn on two-step sign-in**. You see "Two-step sign-in is on for your login" and you stay signed in.
+5. Setting up from a computer? Scroll to the picture under the button, scan it with the app on your phone, then enter the code as in step 4.
+6. If you start setting up again, the page says "This is a new key. Delete the earlier entry in your app." Delete the earlier entry, then add the new one.
+7. **Team** now shows your login as set up, with the date and time.
+
+### Sign in after that
+1. Enter your email and password as before.
+2. Enter the 6 digit code from the app and tap **Continue**. "That code is not right" means the code was mistyped or has changed: check the app and try again.
+3. If the code is refused again and again, set your phone's date and time to automatic.
+4. After 5 wrong codes, or when the code step says "Too many tries", wait 15 minutes and try again.
+5. On each device you enter the code again after 30 days.
+6. When you enter the code, other devices where your login is signed in without the code are signed out. Sign in there again when you need them.
+7. Want a new password? **Forgot your password?** and the member page **Set or reset my password** both ask for the app code before the new password form.
+
+### Confirm another admin
+Sometimes an admin sees "Ask another admin to confirm your two-step sign-in" after setting up: when two-step sign-in is required for everyone, or when they set up again after losing their phone.
+1. Check with them first, in person or by phone, that they set it up just now.
+2. Open **Team**. Their row says "waiting for an admin to confirm". Check the date and time shown there with them.
+3. Tap **Confirm two-step**, then **Yes, confirm**. They tap **Check again** on their page and the admin pages open for them.
+
+You can never confirm your own login.
+
+### Require it for all admins
+1. Open **Settings**, then **Two-step sign-in**. The button works once at least 2 admins have two-step sign-in, and your own login is one of them. The card shows how many admins have it.
+2. Tap **Turn on**, then **Yes, turn on**. This cannot be turned off from the website. Only the website owner can turn it off.
+3. From then on an admin without two-step sign-in sees only the setup page, and another admin confirms them on **Team**. The last admin with two-step sign-in cannot be removed.
+
+### Lost or new phone
+1. Tell the website owner. The owner deletes your authenticator app in Supabase (Authentication, Users, your login, Factors), in the dashboard and never by SQL.
+2. Sign in with your password and set up again as above.
+3. Ask another admin to confirm you on **Team**. Until they do, your login cannot use the admin pages.
+4. If no other admin has two-step sign-in, the owner clears your two-step record with the SQL in `docs/database.md` ("Two-step sign-in for admins") and you set up as new.
+
+Do not remove your own authenticator app from your login in any other way. If you change phones, move the app to the new phone first.
+
+### For the website owner
+- Before applying the migration, check in Supabase that no admin already has a verified factor (Authentication, Users, the user, Factors). Such a login cannot use the admin pages from the moment the migration lands until the new website is live and they set up.
+- After each admin sets up, check that **Team** shows a date they recognise and that their login has exactly one verified factor in Supabase. Keep phone, WebAuthn and recovery-code MFA off for the project.
+- The optional Auth hook (README, "Supabase setup for the admin pages") holds an authenticator app for 15 minutes after 5 wrong codes. It needs a Supabase plan that offers the "MFA verification attempt" hook.
+- The code step needs `FORMS_GATE_SECRET` on the deploy (the same value the public forms use). Without it no code is checked and the page says to try again.
+- Turning the requirement off, and clearing one admin's two-step record, are owner SQL only: see `docs/database.md` ("Two-step sign-in for admins").
+- Going back: the website works with or without the database change. To stop using two-step sign-in, turn the requirement off with that SQL, clear each admin's record the same way, and delete their factors in the Supabase dashboard. Run that SQL before putting an older website build live: an older build has no code step, so admins with two-step sign-in cannot open the admin pages until then.
+
 ## Never do this
-- Never share your password, or sign in for someone else. Each admin has their own login.
+- Never share your password or a code from your authenticator app, or sign in for someone else. Each admin has their own login.
 - Never turn on a consent switch without asking the person first.
 - Never approve a wish that has a phone number, an email, a link or an advert in it.
 - Never post guests' phone numbers or messages anywhere outside the club's ExCom.

@@ -14,6 +14,8 @@ import { siteUrl } from "@/lib/site";
 import { GUEST_STAGES } from "@/lib/guests/planner";
 import { GUEST_STAGE_LABELS, guestsThisMonth } from "@/lib/guests/stages";
 import { sendWeeklyTest } from "../_actions/weekly";
+import { getAdminAccess } from "@/lib/admin/auth";
+import { ADMIN_MESSAGES } from "@/lib/admin/messages";
 import { adminPageData } from "../_lib";
 
 export const metadata: Metadata = { title: "Dashboard" };
@@ -22,6 +24,9 @@ export default async function DashboardPage() {
   const admin = await adminPageData();
   if (!admin) return null;
   const { data } = admin;
+  // An admin who has not set up two-step sign-in yet, while it is not required, is asked to.
+  const { step } = await getAdminAccess();
+  const askTwoStep = step !== null && step.listed && !step.hasVerifiedFactor && !step.required;
   const clock = serverNow();
   const week = rangeDates("7d", clock);
   const [counts, meetings, rsvps, sync, visitors, guests] = await Promise.all([
@@ -57,6 +62,17 @@ export default async function DashboardPage() {
   return (
     <div className="space-y-8">
       <PageHeading title="Dashboard" intro="What needs your attention today." action={<ButtonLinkTo href="/admin/meetings/new">Add a meeting</ButtonLinkTo>} />
+
+      {askTwoStep && (
+        <div data-testid="two-step-notice">
+          <Notice tone="info">
+            <Link href="/admin/two-step" className={`${linkClass} inline-flex min-h-11 items-center`}>
+              {ADMIN_MESSAGES.setUpLink}
+            </Link>
+            . {ADMIN_MESSAGES.setUpNotice}
+          </Notice>
+        </div>
+      )}
 
       {syncNotice?.tone === "error" && (
         <div data-testid="t360-sync-late">

@@ -19,11 +19,21 @@ begin
 end $$;
 
 -- anon and a logged-in non-admin: no reads, no writes, on every table.
+-- The same holds for an admin with two-step sign-in (an authenticator
+-- app recorded) whose session did not pass the app code on the website:
+-- signed in with the password only, with an email code only, with a
+-- token that does not say, or with the app code in a session the
+-- website did not check.
+begin;
+select tests.confirm_admin(tests.admin_id());
+insert into storage.objects (bucket_id, name) values ('private-media', 'photos/two-step-check.jpg');
 do $$
 declare
   r record; who text; j jsonb; n bigint; c text;
 begin
-  foreach who in array array['anon', 'non-admin'] loop
+  foreach who in array array['anon', 'non-admin', 'two-step admin (password only)',
+                             'two-step admin (email code only)', 'two-step admin (token without aal)',
+                             'two-step admin (app code passed, session not checked by the website)'] loop
     for r in select c2.relname
                from pg_class c2 join pg_namespace s on s.oid = c2.relnamespace
               where s.nspname = 'public' and c2.relkind in ('r', 'p') order by 1 loop
@@ -33,7 +43,7 @@ begin
       select a.attname into c from pg_attribute a
        where a.attrelid = format('public.%I', r.relname)::regclass and a.attnum > 0
          and not a.attisdropped and a.attidentity = '' and a.attgenerated = '' order by a.attnum limit 1;
-      if who = 'anon' then perform tests.as_anon(); else perform tests.as_user(tests.user_id()); end if;
+      perform tests.as_matrix_caller(who);
 
       -- select
       begin
@@ -69,6 +79,53 @@ begin
   end loop;
   perform tests.as_owner();
 end $$;
+
+-- The same four sessions: every admin function refuses, stored files
+-- are out of reach, and is_admin() is false. Functions come from the
+-- catalog (every public function named admin_*), so a new one cannot be
+-- missed. admin_second_step_state only reports on the caller.
+do $$
+declare
+  r record; who text; n bigint;
+begin
+  foreach who in array array['two-step admin (password only)', 'two-step admin (email code only)',
+                             'two-step admin (token without aal)',
+                             'two-step admin (app code passed, session not checked by the website)'] loop
+    perform tests.as_matrix_caller(who);
+    perform tests.ok(public.is_admin() is false, format('DB2 %s: is_admin() is false', who));
+    for r in select p.oid::regprocedure::text as sig,
+                    format('select %s public.%I(%s)', case when p.proretset then '* from' else '' end, p.proname,
+                           coalesce((select string_agg('null::' || format_type(t, null), ', ' order by o)
+                                       from unnest(p.proargtypes::oid[]) with ordinality as a(t, o)), '')) as call
+               from pg_proc p join pg_namespace s on s.oid = p.pronamespace
+              where s.nspname = 'public' and p.proname like 'admin\_%' and p.proname <> 'admin_second_step_state'
+                -- the self-confirm step comes before the admin pages open; DB36 covers it
+                and not (who like '%session not checked%' and p.proname = 'admin_confirm_own_second_step')
+              order by 1 loop
+      perform tests.throws(r.call, '42501', format('DB2 %s: %s refuses', who, r.sig));
+    end loop;
+    select count(*) into n from storage.objects;
+    perform tests.ok(n = 0, format('DB2 %s sees no stored files', who), n || ' visible');
+    perform tests.throws($q$insert into storage.objects (bucket_id, name) values ('private-media', 'photos/two-step-new.jpg')$q$,
+                         '42501', format('DB2 %s cannot add a stored file', who));
+    delete from storage.objects;
+    get diagnostics n = row_count;
+    perform tests.ok(n = 0, format('DB2 %s removes no stored files', who), n || ' removed');
+  end loop;
+
+  -- The very same admin, in a session that passed the app code.
+  perform tests.as_session(tests.admin_id(), 'aal2', array['password', 'totp']);
+  perform tests.ok(public.is_admin(), 'DB2 two-step admin (app code passed): is_admin() is true');
+  perform tests.ok(tests.cnt('select * from public.people') > 0 and tests.cnt('select * from public.audit_log') > 0
+                   and tests.cnt('select * from storage.objects') > 0,
+                   'DB2 two-step admin (app code passed) reads admin tables and stored files');
+  perform tests.lives('select * from public.admin_list_admins()', 'DB2 two-step admin (app code passed) may list admins');
+  perform tests.as_owner();
+  perform tests.ok((select count(*) from pg_proc p join pg_namespace s on s.oid = p.pronamespace
+                     where s.nspname = 'public' and p.proname like 'admin\_%') >= 10,
+                   'DB2 the catalog lists the admin functions');
+end $$;
+rollback;
 
 -- Admin: full CRUD on every admin-managed table (all public tables
 -- except audit_log, t360_sync_runs, site_visits and the two weekly email logs,
@@ -253,6 +310,8 @@ declare
   -- Callable by any logged-in user; each admin one checks is_admin() itself,
   -- each member one acts only on the caller's own people row.
   allow_admin constant text[] := array['is_admin', 'admin_add_by_email', 'admin_list_admins',
+    'admin_second_step_state', 'admin_confirm_own_second_step', 'admin_confirm_second_step', 'admin_require_second_step',
+    'admin_second_step_begin_try', 'admin_second_step_passed',
     'member_my_profile', 'member_update_profile',
     'member_book_role', 'member_withdraw_role', 'member_update_role_details', 'member_my_roles',
     'member_weekly_emails', 'member_set_weekly_emails', 'member_invite_code',

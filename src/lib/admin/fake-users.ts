@@ -60,4 +60,35 @@ export const FAKE_PASSWORD_MEMBER: FakeUser = {
   emailConfirmed: true,
 };
 
-export const FAKE_USERS: readonly FakeUser[] = [FAKE_ADMIN, FAKE_MEMBER, FAKE_HELPER, FAKE_UNCONFIRMED, FAKE_PROFILE_MEMBER, FAKE_BOOKING_MEMBER, FAKE_PASSWORD_MEMBER];
+/**
+ * Two-step sign-in: an admin whose authenticator app is set up and recorded in the two-step test seeds,
+ * and an admin whose app is set up but waits for another admin to confirm it. The keys are the
+ * authenticator keys of those test apps (base32, invented), so tests can work out the 6 digit codes.
+ */
+export const FAKE_STEP_ADMIN: FakeUser = {
+  id: "ad000000-0000-4000-8000-000000000008",
+  email: "step.admin@example.com",
+  password: "test-step-admin-password",
+  emailConfirmed: true,
+};
+export const FAKE_STEP_ADMIN_KEY = "ORSXG5BNON2GK4BNMFSG22LOFVVWK6JR";
+
+export const FAKE_WAITING_ADMIN: FakeUser = {
+  id: "ad000000-0000-4000-8000-000000000009",
+  email: "waiting.admin@example.com",
+  password: "test-waiting-admin-password",
+  emailConfirmed: true,
+};
+export const FAKE_WAITING_ADMIN_KEY = "ORSXG5BNO5QWS5DJNZTS2YLENVUW4LLL";
+
+export const FAKE_USERS: readonly FakeUser[] = [
+  FAKE_ADMIN,
+  FAKE_MEMBER,
+  FAKE_HELPER,
+  FAKE_UNCONFIRMED,
+  FAKE_PROFILE_MEMBER,
+  FAKE_BOOKING_MEMBER,
+  FAKE_PASSWORD_MEMBER,
+  FAKE_STEP_ADMIN,
+  FAKE_WAITING_ADMIN,
+];

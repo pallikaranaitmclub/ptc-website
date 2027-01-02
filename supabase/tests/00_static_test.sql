@@ -32,7 +32,7 @@ begin
   -- object was created in the shim-only schemas by the migrations.
   select coalesce(array_agg(c.relname::text), '{}') into got
     from pg_class c join pg_namespace s on s.oid = c.relnamespace
-   where s.nspname = 'auth' and c.relkind = 'r' and c.relname <> 'users';
+   where s.nspname = 'auth' and c.relkind = 'r' and c.relname not in ('users', 'mfa_factors', 'mfa_challenges');
   perform tests.ok(got = '{}', 'DB9 migrations create no tables in schema auth', array_to_string(got, ', '));
 
   -- Everything in public and private is owned by the migration role,

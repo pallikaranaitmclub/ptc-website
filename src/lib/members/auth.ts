@@ -3,8 +3,8 @@ import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { cache } from "react";
 import { readAdminAuthConfig, type AdminAuthConfig } from "@/lib/admin/auth-config";
-import { signIn, supabaseForRequest, type SignInResult } from "@/lib/admin/auth";
-import { FAKE_SESSION_COOKIE, fakeIssueOtp, fakeSession, fakeSessionUser, fakeSessionValue, fakeSetPassword, fakeUserByEmail, fakeVerifyOtp } from "@/lib/admin/fake-auth";
+import { appCodeNeeded, signIn, supabaseForRequest, type SignInResult } from "@/lib/admin/auth";
+import { FAKE_SESSION_COOKIE, fakeIssueOtp, fakePasswordChangeAllowed, fakeSession, fakeSessionUser, fakeSessionValue, fakeSetPassword, fakeUserByEmail, fakeVerifyOtp } from "@/lib/admin/fake-auth";
 import { isRecentRecovery, RECOVERY_MAX_AGE_SECONDS, recoveryCookieValid, recoveryCookieValue } from "@/lib/admin/recovery";
 import type { FakeStore } from "@/lib/forms/backend/fake";
 import { formLog } from "@/lib/forms/log";
@@ -175,8 +175,12 @@ async function setPasswordGrant(userId: string, nowMs: number): Promise<void> {
   (await cookies()).set(PASSWORD_GRANT_COOKIE, recoveryCookieValue(key, userId, nowMs), grantOptions(RECOVERY_MAX_AGE_SECONDS));
 }
 
-/** What /members/password shows: the email code first, or the new password form. */
-export type PasswordStep = { step: "code" | "password"; email: string | null } | { step: "unavailable" };
+/**
+ * What /members/password shows: the email code first, or the new password
+ * form. app_code comes between the two for a login with an authenticator app
+ * (two-step sign-in): its code first, then the new password.
+ */
+export type PasswordStep = { step: "code" | "app_code" | "password"; email: string | null } | { step: "unavailable" };
 
 export async function memberPasswordStep(): Promise<PasswordStep> {
   await connection();
@@ -188,12 +192,18 @@ export async function memberPasswordStep(): Promise<PasswordStep> {
   let email: string | null;
   let session: { amr?: unknown };
   let now: number;
+  /** Asked only once the email code step is done: must the authenticator app code come first? */
+  let appCode: () => Promise<"yes" | "no" | "unavailable">;
   if (cfg.kind === "fake") {
     const fake = fakeSession(cfg.signingKey, store.get(FAKE_SESSION_COOKIE)?.value);
     if (!fake) return { step: "code", email: null };
     ({ id: userId, email } = fake.user);
     session = fake;
     now = serverNow().getTime();
+    appCode = async () => {
+      const fakeState = fakeStore()?.state;
+      return !fakeState ? "unavailable" : fakePasswordChangeAllowed(fakeState, fake) ? "no" : "yes";
+    };
   } else {
     try {
       const supabase = await supabaseForRequest(cfg);
@@ -204,21 +214,31 @@ export async function memberPasswordStep(): Promise<PasswordStep> {
       email = typeof claims.email === "string" ? claims.email : null;
       session = claims;
       now = Date.now();
+      appCode = () => appCodeNeeded(supabase, claims);
     } catch {
       formLog("error", "member_password_check_failed", {});
       return { step: "unavailable" };
     }
   }
   const granted = isRecentRecovery(session, now) && recoveryCookieValid(key, store.get(PASSWORD_GRANT_COOKIE)?.value, userId, now);
-  return { step: granted ? "password" : "code", email };
+  if (!granted) return { step: "code", email };
+  try {
+    const needed = await appCode();
+    if (needed === "unavailable") return { step: "unavailable" };
+    return { step: needed === "yes" ? "app_code" : "password", email };
+  } catch {
+    formLog("error", "member_password_check_failed", {});
+    return { step: "unavailable" };
+  }
 }
 
-export type SetPasswordResult = "ok" | "expired" | "weak" | "same" | "unavailable";
+export type SetPasswordResult = "ok" | "needs_code" | "expired" | "weak" | "same" | "unavailable";
 
 /** Saves the signed-in member's new password and uses up the grant. They stay signed in on this device. */
 export async function setMemberPassword(password: string): Promise<SetPasswordResult> {
   const current = await memberPasswordStep();
   if (current.step === "unavailable") return "unavailable";
+  if (current.step === "app_code") return "needs_code";
   if (current.step !== "password") return "expired";
   const cfg = config();
   if (!cfg) return "unavailable";
@@ -231,6 +251,7 @@ export async function setMemberPassword(password: string): Promise<SetPasswordRe
     try {
       const supabase = await supabaseForRequest(cfg);
       const { error } = await supabase.auth.updateUser({ password });
+      if (error?.code === "insufficient_aal") return "needs_code";
       if (error?.code === "same_password") return "same";
       if (error?.code === "weak_password") return "weak";
       if (error) {

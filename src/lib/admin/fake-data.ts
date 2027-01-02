@@ -7,6 +7,7 @@ import { PHOTO_KINDS } from "@/lib/forms/backend/types";
 import { MEDIA_LIMITS } from "@/lib/media/files";
 import { fakeSignedReadUrl, fakeUploadUrl, findObject, publicFileAllowed, publicFileExists } from "@/lib/media/fake-storage";
 import { isStoredPath, joinPath } from "@/lib/media/paths";
+import { ANY_APP, fakeConfirmSecondStep, fakeForgetCheckedSessions, fakeIsAdmin, fakeRequireSecondStep, fakeSecondStepConfirmed, fakeSecondStepOf, fakeSecondStepState, type FakeStep } from "./fake-second-step";
 import { FAKE_USERS } from "./fake-users";
 import { computeVisitorStats } from "./visitors";
 import {
@@ -35,6 +36,7 @@ import {
   type TestimonialInput,
   type AdminData,
   type AdminRow,
+  type SecondStepState,
   type AgendaRow,
   type ContactMessage,
   type DashboardCounts,
@@ -95,7 +97,10 @@ const T360_NAME_CONTROL = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e
  * database does for the signed-in user: a non-admin reads nothing and every
  * write is refused (RLS with is_admin()), unique numbers, the last admin rule,
  * added_by = the acting admin, the guestbook reviewer stamp, and an audit row
- * (column names only) for every change.
+ * (column names only) for every change. secondStep says whether this
+ * session passed the authenticator app code (the token's aal2 with amr totp)
+ * and whether the website checked that code for it: is_admin() asks for both
+ * once an app is recorded (fake-second-step.ts). `true` is short for both.
  */
 export class FakeAdminData implements AdminData {
   constructor(
@@ -103,14 +108,20 @@ export class FakeAdminData implements AdminData {
     private readonly userId: string,
     private readonly now: () => Date = () => new Date(),
     private readonly newId: () => string = () => crypto.randomUUID(),
-  ) {}
+    secondStep: FakeStep | boolean = false,
+  ) {
+    this.secondStep = typeof secondStep === "boolean" ? { passed: secondStep, checkedWith: secondStep ? ANY_APP : null } : secondStep;
+  }
+
+  private readonly secondStep: FakeStep;
 
   private get s() {
     return this.store.state;
   }
 
+  /** public.is_admin() */
   private admin(): boolean {
-    return this.s.admin_users.some((a) => a.user_id === this.userId);
+    return fakeIsAdmin(this.s, this.userId, this.secondStep);
   }
 
   /** RLS: reads by a non-admin see no rows. */
@@ -1202,7 +1213,22 @@ export class FakeAdminData implements AdminData {
     this.mustBeAdmin();
     return [...this.s.admin_users]
       .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.user_id.localeCompare(b.user_id))
-      .map((a) => ({ userId: a.user_id, email: this.emailOf(a.user_id), addedByEmail: this.emailOf(a.added_by), createdAt: a.created_at }));
+      .map((a) => ({ userId: a.user_id, email: this.emailOf(a.user_id), addedByEmail: this.emailOf(a.added_by), createdAt: a.created_at, ...fakeSecondStepOf(this.s, a) }));
+  }
+
+  /** public.admin_second_step_state() */
+  async secondStepState(): Promise<SecondStepState | null> {
+    return fakeSecondStepState(this.s, this.userId, this.secondStep);
+  }
+
+  /** public.admin_confirm_second_step() */
+  async confirmSecondStep(userId: string): Promise<void> {
+    fakeConfirmSecondStep(this.store, this.userId, this.secondStep, userId, this.now());
+  }
+
+  /** public.admin_require_second_step() */
+  async requireSecondStep(): Promise<void> {
+    fakeRequireSecondStep(this.store, this.userId, this.secondStep, this.now());
   }
 
   /** public.admin_add_by_email(): a confirmed login only; already an admin is a no-op. */
@@ -1223,7 +1249,9 @@ export class FakeAdminData implements AdminData {
     if (rest.length === this.s.admin_users.length) throw new AdminError("not_found");
     // private.admin_users_keep_one()
     if (rest.length === 0) throw new AdminError("last_admin");
+    if (this.s.admin_security.second_step_required && !rest.some((a) => fakeSecondStepConfirmed(this.s, a.user_id))) throw new AdminError("last_admin", "confirmed");
     this.s.admin_users = rest;
+    fakeForgetCheckedSessions(this.s, userId);
     this.audit("admin_users", userId, "delete", ["user_id", "added_by"]);
     this.save();
   }

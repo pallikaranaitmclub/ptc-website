@@ -72,6 +72,13 @@ describe("after a new password is saved (review fix 1)", () => {
     expect(auth.signOut).toHaveBeenCalled();
   });
 
+  it("a login with an authenticator app is told to enter its code first, and is not signed out", async () => {
+    auth.updatePassword.mockResolvedValueOnce("needs_code");
+    const r = await setNewPasswordAction(IDLE, form({ password: "a-new-password-1", password_again: "a-new-password-1" }));
+    expect(r).toEqual({ status: "error", message: "Enter the code from your authenticator app first.", fieldErrors: {} });
+    expect(auth.signOut).not.toHaveBeenCalled();
+  });
+
   it("a refused password does not sign out", async () => {
     auth.updatePassword.mockResolvedValueOnce("weak");
     const r = await setNewPasswordAction(IDLE, form({ password: "a-new-password-1", password_again: "a-new-password-1" }));

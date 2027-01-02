@@ -8,7 +8,7 @@ Supabase Postgres. Migrations live in `supabase/migrations` (forward only, appli
 |---|---|---|
 | site_settings | key, value (jsonb), is_public | admins; public rows via `public_settings()` |
 | people | members, alumni, guests of honour, with four consent flags (all off by default), an optional `t360_name` (admin only) and `weekly_emails` (on by default) | admins; masked via read doors |
-| admin_users | who is an admin (`user_id` = Supabase Auth user) | admins |
+| admin_users | who is an admin (`user_id` = Supabase Auth user), and the authenticator app recorded for them (`second_step_*`, see "Two-step sign-in for admins") | admins; they may insert `user_id` and `added_by` only |
 | officer_terms | ExCom roles per term, e.g. `2026-27`, with an optional `note` (up to 400 characters) | admins; `public_excom()` |
 | meetings | number, title, theme, times, draft/published, kind, agenda, recap, `role_booking` (`t360` or `site`), `agenda_plan` (admin changes to the agenda, null = template) | admins; read doors |
 | meeting_guests | chief guests and leaders of a meeting, with an optional `message` (up to 1000 characters) | admins; `public_celebration()`, `public_meeting()` |
@@ -194,7 +194,7 @@ Limits (migration `20261202090800_storage_limits.sql`): both buckets accept only
 
 ## Access in one paragraph
 
-Visitors (role `anon`) have no rights on any table. Everything they see or send goes through "doors": functions in schema `public` that run with the owner's rights, have an empty `search_path`, and are granted one by one. A logged-in user is an admin only if their id is in `admin_users`; every table policy checks `public.is_admin()`. A logged-in user who is not an admin sees nothing. The last admin cannot be removed, and removing an admin is refused unless the transaction is READ COMMITTED (the default; error `admin_removal_needs_read_committed`). `added_by` is always the admin who adds the row. Every insert, update and delete on the managed tables adds an `audit_log` row (actor is null for doors and maintenance jobs). New tables and functions in `public` start with no API rights, so they must be granted on purpose.
+Visitors (role `anon`) have no rights on any table. Everything they see or send goes through "doors": functions in schema `public` that run with the owner's rights, have an empty `search_path`, and are granted one by one. A logged-in user is an admin only if their id is in `admin_users` and their session meets the two-step rule (see "Two-step sign-in for admins"); every table policy checks `public.is_admin()`. A logged-in user who is not an admin sees nothing. The last admin cannot be removed, and removing an admin is refused unless the transaction is READ COMMITTED (the default; error `admin_removal_needs_read_committed`). `added_by` is always the admin who adds the row. Every insert, update and delete on the managed tables adds an `audit_log` row (actor is null for doors and maintenance jobs). New tables and functions in `public` start with no API rights, so they must be granted on purpose.
 
 ## Guest invites and guest emails
 
@@ -418,7 +418,126 @@ Admins cannot read `auth.users` through the API, so two functions in `public` re
   for an unknown and an unconfirmed email, with no detail. Show: "That email has no confirmed account yet. Ask them to
   accept the invite first." It returns nothing, so it never reveals a user id.
 - `admin_list_admins()`: every admin with their email, when they were added (`added_at`) and the email of the admin
-  who added them, oldest first. The Team screen shows these emails.
+  who added them, oldest first. The Team screen shows these emails. It also returns `second_step` (`none`, `waiting`
+  or `confirmed`), `second_step_confirmed_at` and `second_step_set_up_at` (when the authenticator app was set up).
+
+## Two-step sign-in for admins
+
+An admin can add a second step to their login: the 6 digit code from an authenticator app. Supabase Auth keeps the
+app (`auth.mfa_factors`) and writes into each token how the session signed in (`aal`, `amr`). The database follows it
+(migration `20270102090000_admin_second_step.sql`).
+
+- `admin_users.second_step_factor_id`, `second_step_confirmed_at`, `second_step_confirmed_by`: the app recorded for
+  the admin, when, and by whom. Only the functions below write them; the API roles cannot.
+- `private.admin_security`: one row. `second_step_required` is the switch "Require two-step sign-in for all admins".
+- `private.second_step_sessions` (`session_id`, `user_id`, `factor_id`, `checked_at`): the sessions the website
+  checked the app code for, and with which app. A row counts for 30 days, so an admin enters the code again after 30
+  days on a device. A login's rows go when its `admin_users` row is removed; rows for an earlier app go when another
+  admin confirms a new one.
+- `private.second_step_passed_challenges` (`challenge_id`, `user_id`, `passed_at`): the code checks
+  (`auth.mfa_challenges.id`) the website passed. Kept 24 hours.
+- `private.second_step_site_tries` (`user_id`, `tried_at`): code checks on the website in the last 15 minutes, per
+  login. After 5 the website holds that login's code step for up to 15 minutes.
+
+`public.is_admin()` has three cases, so every table policy, storage policy and admin function follows them:
+
+1. Nothing recorded, no app set up, switch off: an admin, as before.
+2. An app recorded: an admin only in a session that passed the app code (`aal` = `aal2` and `amr` has `totp`) and that
+   the website checked the code for in the last 30 days with that same app (a row in `private.second_step_sessions`
+   for the token's `session_id`, this login and the recorded app; a token with no `session_id`, or one that is not a uuid, has none), while that app is
+   still set up, is an authenticator app and is the login's only verified second step.
+3. Anything else: not an admin. That covers the switch being on with nothing recorded, an app that is set up but not
+   recorded, and a recorded app that was deleted.
+
+Functions (SECURITY DEFINER, empty `search_path`, no rights for anon, execute for authenticated):
+
+- `admin_second_step_state()`: one row about the caller: `listed`, `required`, `has_verified_factor`, `confirmed`
+  (an app is recorded and still in place), `aal2` (this session passed the app code), `recorded` (an app was recorded
+  at some time), `checked` (the website checked the code for this session in the last 30 days, with an app the login still has). A caller who is not
+  in `admin_users` gets `listed` = false and nulls.
+- `admin_confirm_own_second_step()`: records the caller's own app. Only for a listed admin, in a session that passed
+  the app code, while the switch is off and nothing is recorded yet, and the login has exactly one verified app.
+- `admin_confirm_second_step(p_user_id)`: an admin with two-step sign-in records another admin's app, with the switch
+  on or off. Never for oneself. The other admin must have exactly one verified app, set up after they became an admin.
+- `admin_require_second_step()`: turns the switch on. The caller must be an admin with two-step sign-in and at least
+  two admins must be confirmed. Calling it again changes nothing. No function turns the switch off.
+
+Doors for the website's code step (same kind of function; any logged-in user, acting on their own login only). Each
+takes the gate secret of the write doors as `p_gate` (see "Setting the gate secret"). A wrong, empty or missing gate,
+or a gate that is not set up, is `42501` `not_allowed`, with no detail:
+
+- `admin_second_step_begin_try(p_gate)` returns boolean. The website calls it before every code check. It removes
+  the login's tries older than 15 minutes, then returns false if 5 remain, or if Supabase Auth accepted a code for
+  the login in the last 15 minutes that the website did not pass (no try is counted then); otherwise it counts one
+  try and returns true. A login with no app gets true unless it has 5 tries. On false the website shows "Too many
+  tries" without asking Supabase Auth.
+- `admin_second_step_passed(p_gate, p_mark_session, p_challenge_id)` returns nothing. The website asks Supabase Auth
+  for a challenge and has it check the code (`mfa.challenge()`, then `mfa.verify()`), then calls this with that
+  challenge's id. The challenge must belong to a verified authenticator app of the caller, have been accepted in the
+  last 2 minutes, and not have been passed before. It is then recorded as passed and the login's newest try is taken
+  back. With `p_mark_session` = true the session is also recorded as checked, with the challenge's app
+  (`private.second_step_sessions`), and the login's rows older than 30 days are removed. Marking also needs a token
+  with `aal2`, `amr` `totp` and a `session_id`, and no other code accepted for the login (for any of its apps) in the
+  last 15 minutes unless the website passed it. Every refusal is `42501` `not_allowed` and changes nothing, so the
+  try stays counted. The admin sign-in code step and the first code at set-up pass true; the password pages pass
+  false.
+
+Both doors take one call at a time per login (one advisory lock) and work under READ COMMITTED only. The website
+should call `admin_second_step_passed` straight after the code is accepted: until it does, that accepted code counts
+as one the website did not pass, and other code steps for the login wait. If the website could not report an accepted
+code, or two sign-ins of one login are accepted at the same moment, that login's code step is held for up to 15
+minutes.
+
+`admin_confirm_own_second_step()` does not ask for a checked session (the set-up page marks the session first, then
+calls it). Tries, passed challenges and checked sessions are not written to `audit_log`.
+
+Errors: `42501` `not_allowed`; `PT400` `invalid_input` (no login given, or your own); `PT404` `not_an_admin`; `PT409`
+`second_step_already_recorded`, `second_step_required`, `second_step_not_set_up`, `second_step_older_than_admin`,
+`needs_two_confirmed_admins`; `P0001` `last_confirmed_admin` (with the switch on, the last admin with two-step
+sign-in cannot be removed). Recording an app, turning the switch on and removing an admin each add an `audit_log` row
+(tables `admin_users` and `admin_security`).
+
+Owner only, in the Supabase SQL editor (no website or API path does these):
+
+```sql
+-- Turn the requirement off.
+update private.admin_security set second_step_required = false, required_at = null, required_by = null;
+```
+
+When an admin has lost or changed their phone, in this order:
+
+1. In the Supabase dashboard (Authentication, Users, that user), delete their authenticator app.
+2. Run the two deletes for that login: its checked sessions and its tries on the website.
+
+   ```sql
+   delete from private.second_step_sessions
+    where user_id = (select id from auth.users where email = 'their-address@example.com');
+   delete from private.second_step_site_tries
+    where user_id = (select id from auth.users where email = 'their-address@example.com');
+   ```
+
+3. The admin sets up a new app on the website. Another admin with two-step sign-in confirms it on the Team page.
+4. Only when no other admin with two-step sign-in exists: clear the admin's two-step record before step 3, so they
+   set up as new (allowed while the requirement is off).
+
+   ```sql
+   update public.admin_users
+      set second_step_factor_id = null, second_step_confirmed_at = null, second_step_confirmed_by = null
+    where user_id = (select id from auth.users where email = 'their-address@example.com');
+   ```
+
+`private.second_step_passed_challenges` needs no owner step: its rows clear themselves after 24 hours. Leave them in
+place.
+
+If no admin with two-step sign-in is left, turn the requirement off first; until then removing any admin is refused.
+
+`public.hook_mfa_verification_attempt(event)` is an optional Supabase Auth hook ("MFA verification attempt"), offered
+on the Supabase Teams and Enterprise plans. It counts wrong codes per app in `private.second_step_tries`; after 5 in 15
+minutes it rejects further tries for that app until the 15 minutes have passed. Only `supabase_auth_admin` may call
+it. It does nothing until it is chosen in the Supabase dashboard (Authentication, Hooks).
+
+The migration stops at its first step if the role applying it cannot see rows of `auth.mfa_factors` or
+`auth.mfa_challenges` (row level security is on for those tables on Supabase; the owner role bypasses it).
 
 ## Consent masking
 
@@ -481,7 +600,7 @@ Needs `psql` and any Postgres 15 or newer where you are a superuser (no Supabase
 PGHOST=127.0.0.1 PGPORT=5432 PGUSER=postgres supabase/tests/run.sh
 ```
 
-Optional: `PGPASSWORD`, `PGDATABASE` (default `postgres`), `PTC_TEST_DB_PREFIX` (default `ptc_test`), `PTC_TEST_KEEP=1` to keep the test databases. The runner builds two fresh databases with `shim.sql` (a small Supabase look-alike) and all migrations, applied as a non-superuser role, then runs each `*_test.sql` in its own copy with `fixtures.sql` (invented people, fake numbers). The shim's `auth.users` has only `id`, `email` and `email_confirmed_at`. It also checks a database with only the first migration (`first_migration_only.sql`), and the retention schedule with and without a pg_cron stand-in (`cron_stub.sql`). It prints one `ok` or `not ok` line per check and exits non-zero on any failure. Never apply `shim.sql` to a real Supabase project.
+Optional: `PGPASSWORD`, `PGDATABASE` (default `postgres`), `PTC_TEST_DB_PREFIX` (default `ptc_test`), `PTC_TEST_KEEP=1` to keep the test databases. The runner builds two fresh databases with `shim.sql` (a small Supabase look-alike) and all migrations, applied as a non-superuser role, then runs each `*_test.sql` in its own copy with `fixtures.sql` (invented people, fake numbers). The shim's `auth.users` has only `id`, `email` and `email_confirmed_at`. Its `auth.mfa_factors` has only `id`, `user_id`, `status`, `factor_type` and `created_at`, and its `auth.mfa_challenges` only `id`, `factor_id`, `created_at`, `verified_at` and `ip_address`; `tests.as_session(uid, aal, methods)` sets `aal`, `amr` and `session_id` in the test token. One check sends tries from 8 connections at once; it needs the `dblink` extension and is left out where a second connection cannot be made. It also checks a database with only the first migration (`first_migration_only.sql`), the retention schedule with and without a pg_cron stand-in (`cron_stub.sql`), and that the two-step migration refuses a role that cannot see rows of `auth.mfa_factors`. It prints one `ok` or `not ok` line per check and exits non-zero on any failure. Never apply `shim.sql` to a real Supabase project.
 
 ## Phase 2: how it fits
 

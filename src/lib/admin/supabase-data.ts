@@ -33,6 +33,7 @@ import {
   type TestimonialInput,
   type AdminData,
   type AdminRow,
+  type SecondStepState,
   type ContactMessage,
   type DashboardCounts,
   type GuestbookStatus,
@@ -73,6 +74,9 @@ import { GUEST_MESSAGES, type GuestMessage, type GuestStage } from "@/lib/guests
 
 type PgError = { code?: string; message?: string; details?: string | null } | null;
 
+/** What the two-step sign-in functions answer with PT409 (supabase/migrations/20270102090000_admin_second_step.sql). */
+const SECOND_STEP_REFUSALS = new Set(["second_step_already_recorded", "second_step_required", "second_step_not_set_up", "second_step_older_than_admin", "needs_two_confirmed_admins"]);
+
 /** Postgres and PostgREST errors as AdminError, for plain-words messages. */
 export function toAdminError(error: PgError): AdminError {
   const code = error?.code ?? "";
@@ -86,9 +90,12 @@ export function toAdminError(error: PgError): AdminError {
   if (code === "PT400" && message === "invalid_input") return new AdminError("invalid", error?.details || null);
   if (code === "23505") return new AdminError("duplicate", /number/.test(`${message} ${error?.details ?? ""}`) ? "number" : null);
   if (code === "23503") return new AdminError("not_found", "reference");
+  if (code === "PT409" && SECOND_STEP_REFUSALS.has(message)) return new AdminError("second_step", message);
   if (code === "PT409") return new AdminError("public_file");
   if (code === "PT404" && message === "no_confirmed_user") return new AdminError("not_found", "no_confirmed_user");
+  if (code === "PT404" && message === "not_an_admin") return new AdminError("not_found", "admin");
   if (code === "P0001" && message === "last_admin") return new AdminError("last_admin");
+  if (code === "P0001" && message === "last_confirmed_admin") return new AdminError("last_admin", "confirmed");
   if (code === "23514" && /people_public_photo_needs_consent/.test(message)) return new AdminError("public_file");
   if (code === "23514" || code === "23502" || code === "22001" || code === "22P02" || code === "22007" || code === "22008") {
     return new AdminError("invalid");
@@ -113,6 +120,60 @@ export function storageError(error: StorageErr): AdminError {
   if (status === 409 || /duplicate|already exists/i.test(message)) return new AdminError("duplicate", "file");
   if (/^(TimeoutError|AbortError|TypeError)\b|fetch failed/.test(message)) return new AdminError("unavailable");
   return new AdminError("unexpected", status ? String(status) : null);
+}
+
+/** PostgREST: no such function in the schema it serves (the database does not have two-step sign-in yet). */
+const isMissingFunction = (error: PgError) => error?.code === "PGRST202";
+
+/**
+ * public.admin_second_step_state() for the session of this client: one row
+ * about the signed-in login. null when the database does not have the
+ * function yet; any other failure throws.
+ */
+export async function readSecondStepState(db: Pick<SupabaseClient, "rpc">): Promise<SecondStepState | null> {
+  const { data, error } = await db.rpc("admin_second_step_state");
+  if (error) {
+    if (isMissingFunction(error)) return null;
+    throw toAdminError(error);
+  }
+  const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null | undefined;
+  if (!row || typeof row !== "object" || typeof row.listed !== "boolean") throw new AdminError("unexpected", "second_step_state");
+  if (!row.listed) return { listed: false, required: false, hasVerifiedFactor: false, confirmed: false, aal2: false, recorded: false, checked: false };
+  return {
+    listed: true,
+    // anything but a clear "false" keeps the requirement on
+    required: row.required !== false,
+    hasVerifiedFactor: row.has_verified_factor === true,
+    confirmed: row.confirmed === true,
+    aal2: row.aal2 === true,
+    recorded: row.recorded === true,
+    // a database that does not return the column yet: null, and the code step is as before
+    checked: "checked" in row ? row.checked === true : null,
+  };
+}
+
+/** public.admin_second_step_begin_try(): counts one code check for the signed-in login. False: 5 already in the last 15 minutes. */
+export async function beginSecondStepTry(db: Pick<SupabaseClient, "rpc">, gate: string): Promise<boolean> {
+  const { data, error } = await db.rpc("admin_second_step_begin_try", { p_gate: gate });
+  if (error) throw toAdminError(error);
+  if (typeof data !== "boolean") throw new AdminError("unexpected", "second_step_begin_try");
+  return data;
+}
+
+/**
+ * public.admin_second_step_passed(): called after Supabase Auth accepted the
+ * code, with the session's new token. Takes back the counted try; with
+ * markSession it also records this session as one the website checked.
+ */
+export async function secondStepPassed(db: Pick<SupabaseClient, "rpc">, gate: string, markSession: boolean, challengeId: string): Promise<void> {
+  const { error } = await db.rpc("admin_second_step_passed", { p_gate: gate, p_mark_session: markSession, p_challenge_id: challengeId });
+  if (error) throw toAdminError(error);
+}
+
+/** public.admin_confirm_own_second_step(): records the signed-in admin's own authenticator app. */
+export async function confirmOwnSecondStep(db: Pick<SupabaseClient, "rpc">): Promise<void> {
+  const { error } = await db.rpc("admin_confirm_own_second_step");
+  if (error) throw toAdminError(error);
 }
 
 function check<T>(result: { data: T; error: PgError }): T {
@@ -1279,13 +1340,37 @@ export class SupabaseAdminData implements AdminData {
 
   async listAdmins(): Promise<AdminRow[]> {
     // Admins cannot read auth.users; this admin-only function returns the emails.
+    // A database without two-step sign-in returns the first four columns only.
     const rows = check(await this.db.rpc("admin_list_admins")) as {
       user_id: string;
       email: string | null;
       added_at: string;
       added_by_email: string | null;
+      second_step?: string | null;
+      second_step_confirmed_at?: string | null;
+      second_step_set_up_at?: string | null;
     }[];
-    return rows.map((r) => ({ userId: r.user_id, email: r.email, addedByEmail: r.added_by_email, createdAt: iso(r.added_at) }));
+    return rows.map((r) => ({
+      userId: r.user_id,
+      email: r.email,
+      addedByEmail: r.added_by_email,
+      createdAt: iso(r.added_at),
+      secondStep: r.second_step === "none" || r.second_step === "waiting" || r.second_step === "confirmed" ? r.second_step : null,
+      secondStepConfirmedAt: r.second_step_confirmed_at ? iso(r.second_step_confirmed_at) : null,
+      secondStepSetUpAt: r.second_step_set_up_at ? iso(r.second_step_set_up_at) : null,
+    }));
+  }
+
+  async secondStepState(): Promise<SecondStepState | null> {
+    return readSecondStepState(this.db);
+  }
+
+  async confirmSecondStep(userId: string): Promise<void> {
+    check(await this.db.rpc("admin_confirm_second_step", { p_user_id: userId }));
+  }
+
+  async requireSecondStep(): Promise<void> {
+    check(await this.db.rpc("admin_require_second_step"));
   }
 
   async addAdminByEmail(email: string): Promise<void> {

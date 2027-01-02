@@ -78,6 +78,19 @@ first admin as `docs/database.md` describes. After that, admins add each other b
 - `src/lib/admin/`: the data layer (`types.ts`) with two implementations, `supabase-data.ts` (the admin's session) and
   `fake-data.ts` (tests), the sign-in (`auth.ts`, `auth-config.ts`), form checks and plain-words messages.
 - `src/app/admin/`: the screens; `src/app/admin/_actions/`: the Server Actions.
+- Two-step sign-in: an admin can add an authenticator app to their login at `/admin/two-step` (Supabase Auth MFA,
+  TOTP). After the password, `/admin/login/code` asks for the app's 6 digit code, and the admin pages and every Server
+  Action open only in a session that has passed it (`src/lib/admin/auth.ts` reads `admin_second_step_state()`, then
+  `is_admin()`; `src/lib/admin/second-step.ts` holds the code and setup steps). Each code check is counted in the
+  database first (`admin_second_step_begin_try`, 5 in 15 minutes per login) and recorded after
+  (`admin_second_step_passed`), both called with `FORMS_GATE_SECRET`; a device enters the code again after 30 days.
+  The Team screen shows each admin's
+  status and lets an admin confirm another admin's app; Settings has the switch "Require two-step sign-in for all
+  admins", which the website can turn on and not off. `/admin/reset` and `/members/password` ask a login that has an
+  app for its code before the new password form. The QR picture is drawn on the server (`qrcode`) and it and the key
+  are sent only to the setup page of the admin's own login. On a database without the migration
+  (`20270102090000_admin_second_step.sql`) the admin pages work as before and the setup page says it is not available
+  yet. `docs/database.md` ("Two-step sign-in for admins") has the database side and the owner's SQL.
 - Saves refresh the public pages at once with `updateTag`; public reads are cached for at most a minute
   (`src/lib/content/cache.ts`).
 
@@ -108,9 +121,15 @@ SameSite=Lax, Secure in production, 15 minutes, signed with HMAC using `FORMS_GA
 deploy already has for the public forms; without it nobody can set a password). After saving, the person is signed out
 and signs in with the new password. A signed-in admin who wants a new password uses "Forgot password".
 
+Two-step sign-in needs nothing else set up in Supabase: authenticator apps (TOTP) are on by default for a project.
+Keep phone, WebAuthn and recovery-code MFA off. Optional: Authentication, Hooks, "MFA verification attempt", choose
+`public.hook_mfa_verification_attempt`, which holds an app for 15 minutes after 5 wrong codes (only where the Supabase
+plan offers that hook).
+
 To try the admin pages locally, add `PTC_ADMIN_AUTH=fake` to the fake-backend settings above and sign in as
 `admin.test@example.com` with `test-admin-password` (a non-admin login, a second login and an invited login that never
-confirmed its email are in `src/lib/admin/fake-users.ts`). The fake sign-in checks the Turnstile token the way the
+confirmed its email are in `src/lib/admin/fake-users.ts`, with two admins for two-step sign-in and their test
+authenticator keys). The fake sign-in checks the Turnstile token the way the
 public forms do (Cloudflare's test keys locally). It is refused wherever the fake backend is refused.
 
 ## Member login

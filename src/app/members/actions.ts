@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { done, failed, type AdminActionState } from "@/lib/admin/action-state";
 import { signOut } from "@/lib/admin/auth";
+import { ADMIN_MESSAGES } from "@/lib/admin/messages";
+import { verifySecondStepCode } from "@/lib/admin/second-step";
 import { refreshPublic } from "@/lib/admin/revalidate";
 import { isEmail, isUuid, parseNewPassword } from "@/lib/admin/validate";
 import { CONTENT_TAGS } from "@/lib/content/cache";
@@ -52,10 +54,25 @@ export async function setPasswordAction(_prev: AdminActionState, fd: FormData): 
   if (!parsed.ok) return failed(MEMBER_MESSAGES.checkForm, parsed.fieldErrors);
   const result = await setMemberPassword(parsed.value);
   if (result === "expired") redirect("/members/password?expired=1");
+  // A login with an authenticator app enters its code first; nothing was saved.
+  if (result === "needs_code") return failed(ADMIN_MESSAGES.appCodeFirst);
   if (result === "same") return failed(MEMBER_MESSAGES.checkForm, { password: MEMBER_MESSAGES.samePassword });
   if (result === "weak") return failed(MEMBER_MESSAGES.checkForm, { password: MEMBER_MESSAGES.weakPassword });
   if (result !== "ok") return failed(MEMBER_MESSAGES.unavailable);
   redirect("/members?password_saved=1");
+}
+
+/** /members/password for a login with an authenticator app: its 6 digit code, before the new password form. */
+export async function verifyAppCodeAction(_prev: AdminActionState, fd: FormData): Promise<AdminActionState> {
+  const code = text(fd, "code").replace(/\s+/g, "");
+  // both show under the code field
+  if (!/^\d{6}$/.test(code)) return failed("", { code: ADMIN_MESSAGES.enterCode });
+  const result = await verifySecondStepCode(code, { markSession: false });
+  if (result === "wrong") return failed("", { code: ADMIN_MESSAGES.wrongCode });
+  if (result === "too_many") return failed(`${MEMBER_MESSAGES.tooMany} ${MEMBER_MESSAGES.newCodeMayBeNeeded}`);
+  if (result === "signed_out") return failed(MEMBER_MESSAGES.signedOut);
+  if (result !== "ok") return failed(MEMBER_MESSAGES.unavailable);
+  redirect("/members/password");
 }
 
 /** Set or reset a password, step 1: the email and the Turnstile token (src/components/forms/Turnstile.tsx puts it in cf-turnstile-response). */

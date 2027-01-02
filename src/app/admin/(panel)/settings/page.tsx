@@ -8,6 +8,8 @@ import { saveWeeklySwitch } from "../../_actions/weekly";
 import { WeeklySwitchForm } from "@/components/admin/WeeklyForms";
 import { saveGuestSwitch } from "../../_actions/guests";
 import { GuestSwitchForm } from "@/components/admin/GuestForms";
+import { RequireTwoStepForm } from "@/components/admin/TwoStepForms";
+import { requireTwoStep } from "../../_actions/two-step";
 import { adminPageData } from "../../_lib";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -16,6 +18,10 @@ export default async function SettingsPage() {
   const admin = await adminPageData();
   if (!admin) return null;
   const rows = await admin.data.listSettings();
+  // Two-step sign-in: the switch, and how many admins have it. A failure here never breaks the screen; null hides the card.
+  const twoStep = await Promise.all([admin.data.secondStepState(), admin.data.listAdmins()])
+    .then(([step, admins]) => (step ? { required: step.required, viewerConfirmed: step.confirmed, confirmed: admins.filter((a) => a.secondStep === "confirmed").length, admins: admins.length } : null))
+    .catch(() => null);
   // Keys not saved yet show what the website shows today (the built-in values).
   const settings = SETTING_KEYS.map((k) => {
     const row = rows.find((r) => r.key === k.key);
@@ -45,6 +51,11 @@ export default async function SettingsPage() {
       <div id="guest-emails">
         <GuestSwitchForm on={rows.find((r) => r.key === "guest.emails_on")?.value === true} action={saveGuestSwitch} />
       </div>
+      {twoStep && (
+        <div id="two-step">
+          <RequireTwoStepForm required={twoStep.required} confirmed={twoStep.confirmed} admins={twoStep.admins} viewerConfirmed={twoStep.viewerConfirmed} action={requireTwoStep} />
+        </div>
+      )}
     </div>
   );
 }

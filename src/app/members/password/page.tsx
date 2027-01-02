@@ -1,17 +1,20 @@
 import type { Metadata } from "next";
 import { Notice, cardClass } from "@/components/admin/ui";
+import { AppCodeForm } from "@/components/admin/TwoStepForms";
 import { MemberCodeForm, MemberNewPasswordForm } from "@/components/members/MemberLoginForm";
 import { adminTurnstileSiteKey } from "@/lib/admin/auth-config";
 import { memberPasswordStep } from "@/lib/members/auth";
 import { MEMBER_MESSAGES } from "@/lib/members/messages";
-import { requestCodeAction, setPasswordAction, verifyCodeAction } from "../actions";
+import { ADMIN_MESSAGES } from "@/lib/admin/messages";
+import { requestCodeAction, setPasswordAction, verifyAppCodeAction, verifyCodeAction } from "../actions";
 
 export const metadata: Metadata = { title: "Set or reset your password" };
 
 /**
  * First password, forgotten password and changed password are one path: an
  * email code, then the new password within 15 minutes (memberPasswordStep).
- * Open to signed-out visitors (src/proxy.ts).
+ * A login with an authenticator app (an admin's two-step sign-in) enters its
+ * code between the two. Open to signed-out visitors (src/proxy.ts).
  */
 export default async function MemberPasswordPage({ searchParams }: PageProps<"/members/password">) {
   const current = await memberPasswordStep();
@@ -31,6 +34,8 @@ export default async function MemberPasswordPage({ searchParams }: PageProps<"/m
           <Notice tone="error">{MEMBER_MESSAGES.unavailable}</Notice>
         ) : current.step === "password" ? (
           <MemberNewPasswordForm action={setPasswordAction} email={current.email} />
+        ) : current.step === "app_code" ? (
+          <AppCodeForm action={verifyAppCodeAction} notice={ADMIN_MESSAGES.appCodeFirst} />
         ) : (
           <>
             {expired && <Notice tone="error">{MEMBER_MESSAGES.passwordExpired}</Notice>}

@@ -52,6 +52,8 @@ export async function setNewPasswordAction(_prev: AdminActionState, fd: FormData
   const result = await updatePassword(parsed.value);
   // Only a sign-in from a reset link in the last 15 minutes may set a new password.
   if (result === "signed_out" || result === "expired") return failed(ADMIN_MESSAGES.linkExpired);
+  // A login with an authenticator app enters its code first; nothing was saved.
+  if (result === "needs_code") return failed(ADMIN_MESSAGES.appCodeFirst);
   if (result === "same") return failed("That is your current password. Choose a new one.", { password: "Choose a password you have not used here before." });
   if (result === "weak") return failed("That password is too easy to guess. Choose a longer one.", { password: "Use a longer password with letters and numbers." });
   if (result !== "ok") return failed(ADMIN_MESSAGES.unavailable);

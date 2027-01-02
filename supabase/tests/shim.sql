@@ -3,7 +3,10 @@
 -- already has every object below.
 --
 -- It provides: roles anon, authenticated, service_role, authenticator;
--- schemas auth, storage, extensions; auth.users; auth.uid(); auth.jwt();
+-- schemas auth, storage, extensions; auth.users; auth.mfa_factors and
+-- auth.mfa_challenges (the
+-- authenticator apps a login has set up); the role supabase_auth_admin
+-- (Supabase Auth runs its hooks as it); auth.uid(); auth.jwt();
 -- pgcrypto in schema extensions; minimal storage.buckets (with the real
 -- limit columns file_size_limit and allowed_mime_types) and
 -- storage.objects with RLS on; Supabase-style default privileges.
@@ -30,6 +33,9 @@ begin
   if not exists (select 1 from pg_roles where rolname = 'supabase_storage_admin') then
     create role supabase_storage_admin nologin noinherit;
   end if;
+  if not exists (select 1 from pg_roles where rolname = 'supabase_auth_admin') then
+    create role supabase_auth_admin nologin noinherit;
+  end if;
   if not exists (select 1 from pg_roles where rolname = 'ptc_migrator') then
     create role ptc_migrator login nosuperuser nocreatedb nocreaterole;
   end if;
@@ -47,7 +53,7 @@ begin
 end
 $$;
 grant all on schema public to ptc_migrator;
-grant usage on schema public to anon, authenticated, service_role;
+grant usage on schema public to anon, authenticated, service_role, supabase_auth_admin;
 
 -- Supabase default privileges: everything a migration role creates in
 -- public is granted to the API roles unless the migration revokes it.
@@ -75,6 +81,49 @@ create table if not exists auth.users (
 );
 grant select, references on auth.users to ptc_migrator;
 grant select on auth.users to service_role;
+
+-- Authenticator apps (and other second steps) per login, as Supabase
+-- Auth keeps them. Only the columns the migrations read. status and
+-- factor_type are enums on Supabase too.
+do $$
+begin
+  if not exists (select 1 from pg_type t join pg_namespace s on s.oid = t.typnamespace
+                  where s.nspname = 'auth' and t.typname = 'factor_type') then
+    create type auth.factor_type as enum ('totp', 'webauthn', 'phone');
+  end if;
+  if not exists (select 1 from pg_type t join pg_namespace s on s.oid = t.typnamespace
+                  where s.nspname = 'auth' and t.typname = 'factor_status') then
+    create type auth.factor_status as enum ('unverified', 'verified');
+  end if;
+end
+$$;
+
+create table if not exists auth.mfa_factors (
+  id          uuid primary key default gen_random_uuid(),
+  user_id     uuid not null references auth.users (id) on delete cascade,
+  status      auth.factor_status not null,
+  factor_type auth.factor_type not null,
+  created_at  timestamptz not null default now()
+);
+grant select on auth.mfa_factors to ptc_migrator;
+-- As on Supabase: row level security is on for the auth tables the
+-- migrations read here, with no policies, and the migration role reads
+-- them because it bypasses row level security (it is still not a
+-- superuser).
+alter table auth.mfa_factors enable row level security;
+
+-- Code checks per app, as Supabase Auth keeps them: verified_at is set
+-- when a code is accepted.
+create table if not exists auth.mfa_challenges (
+  id          uuid primary key default gen_random_uuid(),
+  factor_id   uuid not null references auth.mfa_factors (id) on delete cascade,
+  created_at  timestamptz not null default now(),
+  verified_at timestamptz,
+  ip_address  inet
+);
+grant select on auth.mfa_challenges to ptc_migrator;
+alter table auth.mfa_challenges enable row level security;
+alter role ptc_migrator bypassrls;
 
 create or replace function auth.jwt() returns jsonb
 language sql stable
