@@ -105,6 +105,12 @@ create table if not exists auth.mfa_factors (
   created_at  timestamptz not null default now()
 );
 grant select on auth.mfa_factors to ptc_migrator;
+-- As on Supabase: row level security is on for the auth tables the
+-- migrations read here, with no policies, and the migration role reads
+-- them because it bypasses row level security (it is still not a
+-- superuser).
+alter table auth.mfa_factors enable row level security;
+alter role ptc_migrator bypassrls;
 
 create or replace function auth.jwt() returns jsonb
 language sql stable

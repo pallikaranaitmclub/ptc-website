@@ -469,10 +469,16 @@ update public.admin_users
  where user_id = (select id from auth.users where email = 'their-address@example.com');
 ```
 
-`public.hook_mfa_verification_attempt(event)` is an optional Supabase Auth hook ("MFA verification attempt"). It
-counts wrong codes per app in `private.second_step_tries`; after 5 in 15 minutes it rejects further tries for that app
-until the 15 minutes have passed. Only `supabase_auth_admin` may call it. It does nothing until it is chosen in the
-Supabase dashboard (Authentication, Hooks), where the plan offers that hook.
+If no admin with two-step sign-in is left, turn the requirement off first; until then removing any admin is refused.
+
+`public.hook_mfa_verification_attempt(event)` is an optional Supabase Auth hook ("MFA verification attempt"), offered
+on the Supabase Teams and Enterprise plans. It counts wrong codes per app in `private.second_step_tries`; after 5 in 15
+minutes it rejects further tries for that app until the 15 minutes have passed. While an app is held, Supabase Auth
+also signs that login out on every device. Only `supabase_auth_admin` may call it. It does nothing until it is chosen
+in the Supabase dashboard (Authentication, Hooks).
+
+The migration stops at its first step if the role applying it cannot see rows of `auth.mfa_factors` (row level
+security is on for that table on Supabase; the owner role bypasses it).
 
 ## Consent masking
 
@@ -535,7 +541,7 @@ Needs `psql` and any Postgres 15 or newer where you are a superuser (no Supabase
 PGHOST=127.0.0.1 PGPORT=5432 PGUSER=postgres supabase/tests/run.sh
 ```
 
-Optional: `PGPASSWORD`, `PGDATABASE` (default `postgres`), `PTC_TEST_DB_PREFIX` (default `ptc_test`), `PTC_TEST_KEEP=1` to keep the test databases. The runner builds two fresh databases with `shim.sql` (a small Supabase look-alike) and all migrations, applied as a non-superuser role, then runs each `*_test.sql` in its own copy with `fixtures.sql` (invented people, fake numbers). The shim's `auth.users` has only `id`, `email` and `email_confirmed_at`. Its `auth.mfa_factors` has only `id`, `user_id`, `status`, `factor_type` and `created_at`; `tests.as_session(uid, aal, methods)` sets `aal` and `amr` in the test token. It also checks a database with only the first migration (`first_migration_only.sql`), and the retention schedule with and without a pg_cron stand-in (`cron_stub.sql`). It prints one `ok` or `not ok` line per check and exits non-zero on any failure. Never apply `shim.sql` to a real Supabase project.
+Optional: `PGPASSWORD`, `PGDATABASE` (default `postgres`), `PTC_TEST_DB_PREFIX` (default `ptc_test`), `PTC_TEST_KEEP=1` to keep the test databases. The runner builds two fresh databases with `shim.sql` (a small Supabase look-alike) and all migrations, applied as a non-superuser role, then runs each `*_test.sql` in its own copy with `fixtures.sql` (invented people, fake numbers). The shim's `auth.users` has only `id`, `email` and `email_confirmed_at`. Its `auth.mfa_factors` has only `id`, `user_id`, `status`, `factor_type` and `created_at`; `tests.as_session(uid, aal, methods)` sets `aal` and `amr` in the test token. It also checks a database with only the first migration (`first_migration_only.sql`), the retention schedule with and without a pg_cron stand-in (`cron_stub.sql`), and that the two-step migration refuses a role that cannot see rows of `auth.mfa_factors`. It prints one `ok` or `not ok` line per check and exits non-zero on any failure. Never apply `shim.sql` to a real Supabase project.
 
 ## Phase 2: how it fits
 

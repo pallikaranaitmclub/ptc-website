@@ -11,8 +11,9 @@
 # order (DB1), applied as the non-superuser role ptc_migrator, one file
 # per transaction. The first becomes a template with helpers.sql and
 # fixtures.sql; every *_test.sql then runs in its own copy of it.
-# Stage checks: shim plus only the first migration (DB0), and the
-# retention schedule with and without pg_cron (DB10).
+# Stage checks: shim plus only the first migration (DB0), the
+# retention schedule with and without pg_cron (DB10), and the two-step
+# migration applied by a role that cannot see auth.mfa_factors rows (DB36).
 # Local Postgres has no pg_cron, so the runner sets
 # ptc.allow_missing_cron = 'on' for the normal builds. Never set it on
 # a real project.
@@ -143,6 +144,28 @@ if msg="$(create_db "$db" && apply_super "$db" "$here/shim.sql" && apply_super "
 else
   echo "$msg" | sed 's/^/#   /'
   say_bad "DB10 with pg_cron the retention job is scheduled daily at 21:30 UTC: migrations failed"
+fi
+keep_or_drop "$db"
+
+echo "# DB36: two-step migration needs to see rows of auth.mfa_factors"
+db="${prefix}_no_rows"
+new_migration="$migrations/20270102090000_admin_second_step.sql"
+if create_db "$db" && apply_super "$db" "$here/shim.sql" >/dev/null \
+   && "${psql_base[@]}" -d "$db" -c 'set client_min_messages = warning' \
+        -c "do \$\$ begin if not exists (select 1 from pg_roles where rolname = 'ptc_plain_reader') then
+              create role ptc_plain_reader nologin nosuperuser nobypassrls; end if; end \$\$" \
+        -c 'grant usage on schema auth to ptc_plain_reader' \
+        -c 'grant select on auth.mfa_factors to ptc_plain_reader' >/dev/null; then
+  if msg="$("${psql_base[@]}" -d "$db" -1 -c 'set role ptc_plain_reader' -f "$new_migration" 2>&1)"; then
+    say_bad "DB36 a role that row level security hides auth.mfa_factors from cannot apply the two-step migration: it applied"
+  elif grep -q 'cannot see rows of auth.mfa_factors' <<<"$msg"; then
+    say_ok "DB36 a role that row level security hides auth.mfa_factors from cannot apply the two-step migration"
+  else
+    echo "$msg" | sed 's/^/#   /'
+    say_bad "DB36 a role that row level security hides auth.mfa_factors from cannot apply the two-step migration: wrong error"
+  fi
+else
+  say_bad "DB36 could not prepare the database"
 fi
 keep_or_drop "$db"
 

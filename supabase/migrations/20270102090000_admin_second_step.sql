@@ -43,8 +43,10 @@
 -- public.hook_mfa_verification_attempt(event): an optional Supabase Auth
 -- hook (MFA verification attempt). After 5 wrong codes for one app in 15
 -- minutes it rejects further tries for that app until the 15 minutes
--- have passed. It does nothing until it is enabled in the dashboard
--- (Authentication, Hooks). private.second_step_tries keeps the count.
+-- have passed. While an app is held, Supabase Auth also signs that login
+-- out on every device. It does nothing until it is enabled in the
+-- dashboard (Authentication, Hooks). private.second_step_tries keeps the
+-- count.
 --
 -- Every change made through these functions lands in audit_log through
 -- the row triggers (admin_users and private.admin_security).
@@ -63,6 +65,11 @@ begin
   end if;
   if not pg_catalog.has_table_privilege(current_user, 'auth.mfa_factors', 'select') then
     raise exception 'admin_second_step: role % cannot read auth.mfa_factors', current_user;
+  end if;
+  -- The functions below run as this role. Where row level security
+  -- applies to it on auth.mfa_factors, it would see no rows there.
+  if pg_catalog.row_security_active('auth.mfa_factors'::regclass) then
+    raise exception 'admin_second_step: role % cannot see rows of auth.mfa_factors', current_user;
   end if;
   if (select pg_catalog.count(*) from pg_catalog.pg_attribute a
        where a.attrelid = 'auth.mfa_factors'::regclass and not a.attisdropped
@@ -497,6 +504,9 @@ declare
 begin
   if not pg_catalog.has_table_privilege(current_user, 'auth.mfa_factors', 'select') then
     raise exception 'admin_second_step_assert: the owner cannot read auth.mfa_factors';
+  end if;
+  if pg_catalog.row_security_active('auth.mfa_factors'::regclass) then
+    raise exception 'admin_second_step_assert: the owner cannot see rows of auth.mfa_factors';
   end if;
 
   if (select pg_catalog.count(*) from pg_catalog.pg_attribute a
