@@ -2,6 +2,7 @@
 
 import { useActionState, useEffect, useRef, useState } from "react";
 import { IDLE, type AdminActionState } from "@/lib/admin/action-state";
+import { COPY_KEY_STATUS, copyKey, type CopyKeyResult } from "@/lib/admin/copy-key";
 import { ADMIN_MESSAGES } from "@/lib/admin/messages";
 import { buttonClasses } from "@/components/ui/Button";
 import { Input, Notice, cardClass } from "./ui";
@@ -48,24 +49,16 @@ type StartAction = (prev: TwoStepSetupView) => Promise<TwoStepSetupView>;
 
 const SETUP_IDLE: TwoStepSetupView = { status: "idle", message: "", qr: "", key: "", replaced: false };
 
-/** Copies the setup key, for an admin whose authenticator app is on this same phone. */
+/** Copies the setup key, for an admin whose authenticator app is on this same phone. The line beside it says what happened. */
 function CopyKeyButton({ value }: { value: string }) {
-  const [copied, setCopied] = useState(false);
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-    } catch {
-      setCopied(false);
-    }
-  }
+  const [result, setResult] = useState<CopyKeyResult>("idle");
   return (
     <>
-      <button type="button" onClick={copy} className={buttonClasses("secondary", "w-full sm:w-auto")}>
+      <button type="button" onClick={async () => setResult(await copyKey(value, navigator.clipboard))} className={buttonClasses("secondary", "w-full sm:w-auto")}>
         Copy key
       </button>
-      <span role="status" className="text-small font-semibold text-loyal-blue">
-        {copied ? "Key copied." : ""}
+      <span role="status" data-testid="copy-key-status" className="block text-small font-semibold text-loyal-blue">
+        {COPY_KEY_STATUS[result]}
       </span>
     </>
   );
@@ -74,23 +67,25 @@ function CopyKeyButton({ value }: { value: string }) {
 /**
  * Setting up an authenticator app in two steps on one page: start (the server
  * answers with the QR picture and the key), then the first code from the
- * app. The picture and the key live only in this form's state: a reload
- * starts again with a new key.
+ * app. The second step is in the order a person on a phone does it: the key
+ * (with Copy key), the code field, the button, and last the QR picture for
+ * someone setting up from a computer. The picture and the key live only in
+ * this form's state: a reload starts again with a new key. `notice` shows on
+ * the start screen only.
  */
-export function TwoStepSetup({ start, finish }: { start: StartAction; finish: Action }) {
+export function TwoStepSetup({ start, finish, notice }: { start: StartAction; finish: Action; notice?: string }) {
   const [setup, runStart, starting] = useActionState(start, SETUP_IDLE);
   const [state, runFinish, finishing] = useActionState(finish, IDLE);
   const ready = setup.status === "ready";
-  useCodeFocus(ready ? setup : null);
   useCodeFocus(state.status === "error" ? state : null);
   if (!ready) {
     return (
       <form action={runStart} aria-label="Set up two-step sign-in" className="space-y-6">
+        {setup.status === "error" ? <Notice tone="error">{setup.message}</Notice> : notice ? <Notice tone="info">{notice}</Notice> : null}
         <p className="text-ink-soft">
           A second step for your admin sign-in: after your password, you enter a 6 digit code from an authenticator app on your phone, for example Google Authenticator or Microsoft
           Authenticator. Install one first.
         </p>
-        {setup.status === "error" && <Notice tone="error">{setup.message}</Notice>}
         <button type="submit" disabled={starting} className={buttonClasses("primary", "w-full sm:w-auto")}>
           {starting ? "Starting..." : "Set up two-step sign-in"}
         </button>
@@ -99,34 +94,42 @@ export function TwoStepSetup({ start, finish }: { start: StartAction; finish: Ac
   }
   const banner = state.status === "error" && state.message ? state.message : null;
   return (
-    <form action={runFinish} aria-label="Set up two-step sign-in" className="space-y-4" noValidate>
+    <form action={runFinish} aria-label="Set up two-step sign-in" className="space-y-2" noValidate>
       {banner && <Notice tone="error">{banner}</Notice>}
+      <p className="text-small">Add this key to your authenticator app, then enter the code the app shows.</p>
+      <div className="space-y-1 text-small">
+        <p>
+          <span className="font-semibold text-ink">Key </span>
+          <span className="font-mono text-ink select-all" data-testid="two-step-key">
+            {(setup.key.match(/.{1,4}/g) ?? []).map((group, i) => (
+              <span key={i} className="mr-2 inline-block">
+                {group}
+              </span>
+            ))}
+          </span>
+        </p>
+        <CopyKeyButton value={setup.key} />
+        <p className="text-ink-soft">On this phone? Copy the key, then in your app choose &apos;Enter a setup key&apos; and paste it.</p>
+      </div>
       <CodeInput error={state.fieldErrors.code} />
       <button type="submit" disabled={finishing} className={buttonClasses("primary", "w-full sm:w-auto")}>
         {finishing ? "Checking..." : "Turn on two-step sign-in"}
       </button>
-      <p>Scan this picture with your authenticator app, or type the key into it. Then enter the code the app shows.</p>
-      {setup.replaced && <Notice tone="info">This is a new key. Delete the earlier entry in your app.</Notice>}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-        <div className="w-48 shrink-0 border border-cool-gray bg-white p-1" data-testid="two-step-qr" dangerouslySetInnerHTML={{ __html: setup.qr }} />
-        <div className="min-w-0 space-y-2 text-small">
-          <p>
-            <span className="block font-semibold text-ink">Key</span>
-            <span className="font-mono text-ink" data-testid="two-step-key">
-              {(setup.key.match(/.{1,4}/g) ?? []).map((group, i) => (
-                <span key={i} className="mr-2 inline-block">
-                  {group}
-                </span>
-              ))}
-            </span>
-          </p>
-          <CopyKeyButton value={setup.key} />
-        </div>
+      {setup.replaced && (
+        <p role="status" className="text-small font-semibold text-ink">
+          This is a new key. Delete the earlier entry in your app.
+        </p>
+      )}
+      <div className="space-y-2 pt-2">
+        <p>Setting up from a computer? Scan this picture.</p>
+        <div className="w-48 border border-cool-gray bg-white p-1" data-testid="two-step-qr" dangerouslySetInnerHTML={{ __html: setup.qr }} />
       </div>
-      <p className="text-small text-ink-soft">On this phone? Copy the key, then in your app choose &apos;Enter a setup key&apos; and paste it.</p>
     </form>
   );
 }
+
+/** Puts the cursor on a button when it comes back after its question was closed with "No". */
+const focusWhenBack = (el: HTMLButtonElement | null) => el?.focus();
 
 /** The two buttons of a confirm step; the cursor starts on "No, not yet". */
 function ConfirmButtons({ yes, pending, onNo }: { yes: string; pending: boolean; onNo: () => void }) {
@@ -146,10 +149,10 @@ function ConfirmButtons({ yes, pending, onNo }: { yes: string; pending: boolean;
   );
 }
 
-/** Team: "Confirm two-step" beside an admin whose authenticator app waits for another admin. */
-export function ConfirmTwoStepButton({ email, onAsk }: { email: string; onAsk: () => void }) {
+/** Team: "Confirm two-step" beside an admin whose authenticator app waits for another admin. `back`: its question was just closed with "No". */
+export function ConfirmTwoStepButton({ email, onAsk, back }: { email: string; onAsk: () => void; back?: boolean }) {
   return (
-    <button type="button" onClick={onAsk} className={buttonClasses("secondary", "min-h-11 px-4 py-2")}>
+    <button ref={back ? focusWhenBack : undefined} type="button" onClick={onAsk} className={buttonClasses("secondary", "min-h-11 px-4 py-2")}>
       Confirm two-step
       <span className="sr-only"> for {email}</span>
     </button>
@@ -194,10 +197,16 @@ export function RequireTwoStepForm({
 }) {
   const [state, run, pending] = useActionState(action, IDLE);
   const [asking, setAsking] = useState(false);
+  const [back, setBack] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
   const on = required || state.status === "ok";
+  // after "Yes, turn on" the cursor goes to the card's heading, above the result
+  useEffect(() => {
+    if (state.status === "ok") heading.current?.focus();
+  }, [state]);
   return (
     <section aria-labelledby="two-step-switch" className={`${cardClass} space-y-4`} data-testid="two-step-switch">
-      <h2 id="two-step-switch" className="text-h3 font-semibold text-loyal-blue">
+      <h2 id="two-step-switch" ref={heading} tabIndex={-1} className="text-h3 font-semibold text-loyal-blue">
         Two-step sign-in
       </h2>
       {state.status === "error" && <Notice tone="error">{state.message}</Notice>}
@@ -226,7 +235,7 @@ export function RequireTwoStepForm({
           <p className="text-small text-ink-soft">
             {confirmed} of {admins} admins have two-step sign-in.
           </p>
-          <button type="button" onClick={() => setAsking(true)} className={buttonClasses("secondary", "w-full sm:w-auto")}>
+          <button ref={back ? focusWhenBack : undefined} type="button" onClick={() => setAsking(true)} className={buttonClasses("secondary", "w-full sm:w-auto")}>
             Turn on
           </button>
         </>
@@ -236,7 +245,14 @@ export function RequireTwoStepForm({
             Require two-step sign-in for all admins? Admins who have not set it up will see only the setup page until they do and another admin confirms them. This cannot be turned off
             from the website. Only the website owner can turn it off.
           </p>
-          <ConfirmButtons yes="Yes, turn on" pending={pending} onNo={() => setAsking(false)} />
+          <ConfirmButtons
+            yes="Yes, turn on"
+            pending={pending}
+            onNo={() => {
+              setBack(true);
+              setAsking(false);
+            }}
+          />
         </form>
       )}
     </section>

@@ -125,12 +125,7 @@ export function fakeForgetCheckedSessions(s: FakeState, userId: string): void {
   s.second_step_sessions = s.second_step_sessions.filter((c) => c.user_id !== userId);
 }
 
-/**
- * TEST HELPER, not part of the sign-in: what the store holds when a code was
- * accepted for a login's authenticator app somewhere other than this
- * website's code step. Adds an accepted code check for the login's verified
- * app (or the given one) that the website has not passed. Returns its id.
- */
+/** TEST HELPER: adds an accepted code check that the website has not passed. */
 export function fakeTestCodeAcceptedElsewhere(store: FakeStore, userId: string, at: Date, id: string, factorId?: string): string {
   const s = store.state;
   const app = factorId

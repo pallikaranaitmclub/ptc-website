@@ -49,6 +49,8 @@ export async function verifyResetCodeAction(_prev: AdminActionState, fd: FormDat
   const code = codeFrom(fd);
   if (!code) return badCode();
   const result = await verifySecondStepCode(code, { markSession: false });
+  // the reset link lasts 15 minutes, so the wait can outlast it
+  if (result === "too_many") return failed(`${ADMIN_MESSAGES.tooManyTries} ${ADMIN_MESSAGES.newLinkMayBeNeeded}`);
   if (result !== "ok") return codeFailed(result);
   redirect("/admin/reset");
 }

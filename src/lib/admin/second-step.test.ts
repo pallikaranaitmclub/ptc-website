@@ -547,10 +547,13 @@ function client(
     listAdmins: Reply;
     beginTry: Reply;
     passed: Reply;
+    /** The answers of admin_second_step_passed call by call (the last one repeats); "throw" is a request that never got an answer. */
+    passedInTurn: (Reply | "throw")[];
     challenge: Reply;
   }> = {},
 ) {
   const factors = over.factors ?? [];
+  let passedCalls = 0;
   const claims = { sub: USER, email: "someone@example.com", amr: over.amr ?? [{ method: "password", timestamp: nowSec() }], ...("aal" in over ? (over.aal ? { aal: over.aal } : {}) : { aal: "aal1" }) };
   const c = {
     auth: {
@@ -572,6 +575,11 @@ function client(
       if (name === "admin_confirm_own_second_step") return over.confirmOwn ?? { data: null, error: null };
       if (name === "admin_list_admins") return over.listAdmins ?? { data: [], error: null };
       if (name === "admin_second_step_begin_try") return over.beginTry ?? { data: true, error: null };
+      if (name === "admin_second_step_passed" && over.passedInTurn) {
+        const answer = over.passedInTurn[Math.min(passedCalls++, over.passedInTurn.length - 1)];
+        if (answer === "throw") throw new TypeError("fetch failed");
+        return answer;
+      }
       if (name === "admin_second_step_passed") return over.passed ?? { data: null, error: null };
       return { data: null, error: { code: "PGRST202", message: `no ${name}` } };
     }),
@@ -721,6 +729,56 @@ describe("the code step with Supabase Auth", () => {
       expect(sbClient.rpc).toHaveBeenLastCalledWith("admin_second_step_passed", { ...GATE, p_mark_session: mark, p_challenge_id: id });
       expect(order(sbClient).slice(-2)).toEqual(["auth: verify", "admin_second_step_passed"]);
     }
+  });
+
+  describe("when the database does not answer the pass", () => {
+    const NO_ANSWER: Reply = { data: null, error: { message: "TypeError: fetch failed" } };
+    const YES: Reply = { data: null, error: null };
+    const REFUSED: Reply = { data: null, error: { code: "42501", message: "not_allowed" } };
+    const passCalls = (c: ReturnType<typeof client>) => c.rpc.mock.calls.filter((call) => call[0] === "admin_second_step_passed").map((call) => call[1]);
+    const SENT = { p_gate: GATE_SECRET, p_mark_session: true, p_challenge_id: CHALLENGE_ID };
+    const newApp = { id: "new-factor", status: "unverified", factor_type: "totp" };
+
+    it.each([["an error answer", NO_ANSWER], ["no answer at all", "throw" as const], ["a server error", { data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } } as Reply]])(
+      "the pass is sent once more with the same challenge (%s), and a yes then is a yes: sign-in and setup",
+      async (_name, first) => {
+        let sbClient = client({ factors: [app], passedInTurn: [first, YES] });
+        expect(await verifySecondStepCode("123456", SIGN_IN)).toBe("ok");
+        expect(passCalls(sbClient)).toEqual([SENT, SENT]);
+        expect(sbClient.auth.mfa.challenge).toHaveBeenCalledTimes(1);
+        expect(sbClient.auth.mfa.verify).toHaveBeenCalledTimes(1);
+        sbClient = client({ factors: [newApp], passedInTurn: [first, YES] });
+        expect(await finishSecondStepSetup("123456")).toBe("on");
+        expect(passCalls(sbClient)).toEqual([SENT, SENT]);
+        expect(sbClient.auth.mfa.verify).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it("twice without an answer is 'try again': two sends, no third, and at setup the app is not recorded", async () => {
+      let sbClient = client({ factors: [app], passedInTurn: [NO_ANSWER, "throw", YES] });
+      expect(await verifySecondStepCode("123456", SIGN_IN)).toBe("unavailable");
+      expect(passCalls(sbClient)).toHaveLength(2);
+      sbClient = client({ factors: [newApp], passedInTurn: ["throw", NO_ANSWER, YES] });
+      expect(await finishSecondStepSetup("123456")).toBe("unavailable");
+      expect(passCalls(sbClient)).toHaveLength(2);
+      expect(rpcNames(sbClient)).not.toContain("admin_confirm_own_second_step");
+    });
+
+    it("a refusal is an answer: it is not sent again, on sign-in or setup", async () => {
+      let sbClient = client({ factors: [app], passedInTurn: [REFUSED, YES] });
+      expect(await verifySecondStepCode("123456", SIGN_IN)).toBe("unavailable");
+      expect(passCalls(sbClient)).toHaveLength(1);
+      sbClient = client({ factors: [newApp], passedInTurn: [REFUSED, YES] });
+      expect(await finishSecondStepSetup("123456")).toBe("unavailable");
+      expect(passCalls(sbClient)).toHaveLength(1);
+      expect(rpcNames(sbClient)).not.toContain("admin_confirm_own_second_step");
+    });
+
+    it("a refusal on the second send is 'try again'", async () => {
+      const sbClient = client({ factors: [app], passedInTurn: [NO_ANSWER, REFUSED] });
+      expect(await verifySecondStepCode("123456", NEW_PASSWORD)).toBe("unavailable");
+      expect(passCalls(sbClient)).toHaveLength(2);
+    });
   });
 
   it("a code Auth does not accept, or a challenge Auth does not start, tells the database nothing", async () => {

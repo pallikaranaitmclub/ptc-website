@@ -527,15 +527,14 @@ When an admin has lost or changed their phone, in this order:
    ```
 
 `private.second_step_passed_challenges` needs no owner step: its rows clear themselves after 24 hours. Leave them in
-place; a row removed by hand makes that code count as one the website did not pass.
+place.
 
 If no admin with two-step sign-in is left, turn the requirement off first; until then removing any admin is refused.
 
 `public.hook_mfa_verification_attempt(event)` is an optional Supabase Auth hook ("MFA verification attempt"), offered
 on the Supabase Teams and Enterprise plans. It counts wrong codes per app in `private.second_step_tries`; after 5 in 15
-minutes it rejects further tries for that app until the 15 minutes have passed. While an app is held, Supabase Auth
-also signs that login out on every device. Only `supabase_auth_admin` may call it. It does nothing until it is chosen
-in the Supabase dashboard (Authentication, Hooks).
+minutes it rejects further tries for that app until the 15 minutes have passed. Only `supabase_auth_admin` may call
+it. It does nothing until it is chosen in the Supabase dashboard (Authentication, Hooks).
 
 The migration stops at its first step if the role applying it cannot see rows of `auth.mfa_factors` or
 `auth.mfa_challenges` (row level security is on for those tables on Supabase; the owner role bypasses it).

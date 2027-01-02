@@ -71,6 +71,16 @@ describe("the code step after the password", () => {
     expect(await verifySignInCodeAction(IDLE, form({ code: "123456" }))).toEqual(error(message));
   });
 
+  it("the too-many message says how long to wait; before a new password it adds that a new link may be needed", async () => {
+    expect(ADMIN_MESSAGES.tooManyTries).toBe("Too many tries. Wait 15 minutes, then try again.");
+    step.verifySecondStepCode.mockResolvedValueOnce("too_many");
+    expect(await verifySignInCodeAction(IDLE, form({ code: "123456" }))).toEqual(error("Too many tries. Wait 15 minutes, then try again."));
+    step.verifySecondStepCode.mockResolvedValueOnce("too_many");
+    expect(await verifyResetCodeAction(IDLE, form({ code: "123456" }))).toEqual(error("Too many tries. Wait 15 minutes, then try again. You may need to ask for a new link."));
+    step.finishSecondStepSetup.mockResolvedValueOnce("too_many");
+    expect(await finishTwoStepAction(IDLE, form({ code: "123456" }))).toEqual(error("Too many tries. Wait 15 minutes, then try again."));
+  });
+
   it("before a new password, a right code goes back to the new password page", async () => {
     await expect(verifyResetCodeAction(IDLE, form({ code: "123456" }))).rejects.toThrow("redirect:/admin/reset");
     // this code step never records the session as checked for the admin pages

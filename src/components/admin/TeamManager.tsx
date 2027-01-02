@@ -52,6 +52,7 @@ function RemoveButton({ row, run, pending }: { row: TeamRow; run: (fd: FormData)
 /** One admin: who, since when, their two-step sign-in, and the buttons. The confirm step opens under the text below lg. */
 function AdminRow({ r, runRemove, removing, runConfirm, confirming }: { r: TeamRow; runRemove: (fd: FormData) => void; removing: boolean; runConfirm: (fd: FormData) => void; confirming: boolean }) {
   const [confirmingTwoStep, setConfirmingTwoStep] = useState(false);
+  const [back, setBack] = useState(false);
   return (
     <li className={`${cardClass} flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between`} data-testid="admin-row">
       <div className="min-w-0">
@@ -73,13 +74,20 @@ function AdminRow({ r, runRemove, removing, runConfirm, confirming }: { r: TeamR
       </div>
       {r.canConfirmTwoStep && confirmingTwoStep && (
         <div className="order-last basis-full lg:order-none lg:max-w-md lg:basis-auto">
-          <ConfirmTwoStepDialog userId={r.userId} email={r.email} run={runConfirm} pending={confirming} onNo={() => setConfirmingTwoStep(false)} />
+          <ConfirmTwoStepDialog userId={r.userId} email={r.email} run={runConfirm} pending={confirming} onNo={() => {
+              setBack(true);
+              setConfirmingTwoStep(false);
+            }}
+          />
         </div>
       )}
-      <div className="flex flex-col gap-2 sm:items-end">
-        {r.canConfirmTwoStep && !confirmingTwoStep && <ConfirmTwoStepButton email={r.email} onAsk={() => setConfirmingTwoStep(true)} />}
-        <RemoveButton row={r} run={runRemove} pending={removing} />
-      </div>
+      {/* one question at a time: Remove is away while the confirm question is open */}
+      {!(r.canConfirmTwoStep && confirmingTwoStep) && (
+        <div className="flex flex-col gap-2 sm:items-end">
+          {r.canConfirmTwoStep && <ConfirmTwoStepButton email={r.email} back={back} onAsk={() => setConfirmingTwoStep(true)} />}
+          <RemoveButton row={r} run={runRemove} pending={removing} />
+        </div>
+      )}
     </li>
   );
 }

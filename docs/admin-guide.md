@@ -205,9 +205,9 @@ Two-step sign-in adds a second step to your admin sign-in: after your password y
 ### Set it up
 1. Install an authenticator app on your phone.
 2. Sign in to the admin pages. On the **Dashboard**, tap **Set up two-step sign-in** (or open the website address followed by `/admin/two-step`).
-3. Tap **Set up two-step sign-in**. Scan the picture with the app, or type the key into it. The entry in your app is named "PTC website admin".
-4. Is the app on the same phone you are setting up on? Tap **Copy key**, then in your app choose "Enter a setup key" and paste it.
-5. Enter the 6 digit code the app shows and tap **Turn on two-step sign-in**. You see "Two-step sign-in is on for your login" and you stay signed in.
+3. Tap **Set up two-step sign-in**. The page shows a key. On your phone, tap **Copy key**, then in your app choose "Enter a setup key" and paste it. If the page says "Could not copy", press and hold the key to copy it. The entry in your app is named "PTC website admin".
+4. Enter the 6 digit code the app shows and tap **Turn on two-step sign-in**. You see "Two-step sign-in is on for your login" and you stay signed in.
+5. Setting up from a computer? Scroll to the picture under the button, scan it with the app on your phone, then enter the code as in step 4.
 6. If you start setting up again, the page says "This is a new key. Delete the earlier entry in your app." Delete the earlier entry, then add the new one.
 7. **Team** now shows your login as set up, with the date and time.
 

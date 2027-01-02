@@ -41,7 +41,9 @@ function viewOf({ ctx, step }: AdminAccess): View | "finish" {
  * password only; a login that is already set up sees its status and nothing
  * else.
  */
-export default async function TwoStepPage() {
+export default async function TwoStepPage({ searchParams }: { searchParams: Promise<{ checked?: string | string[] }> }) {
+  // "Check again" comes back here with ?checked=1
+  const checkedAgain = (await searchParams).checked === "1";
   const access = await getAdminAccess();
   if (access.ctx.state === "signed_out") redirect("/admin/login");
   if (access.ctx.state === "needs_second_step") redirect("/admin/login/code");
@@ -56,10 +58,7 @@ export default async function TwoStepPage() {
       <h1 className="text-h2 font-bold text-loyal-blue">Two-step sign-in</h1>
       <div className="mt-4 space-y-4">
         {view === "set_up" ? (
-          <>
-            {access.ctx.state === "needs_setup" && <Notice tone="info">{ADMIN_MESSAGES.needsSetupFirst}</Notice>}
-            <TwoStepSetup start={startTwoStepAction} finish={finishTwoStepAction} />
-          </>
+          <TwoStepSetup start={startTwoStepAction} finish={finishTwoStepAction} notice={access.ctx.state === "needs_setup" ? ADMIN_MESSAGES.needsSetupFirst : undefined} />
         ) : view === "on" ? (
           <>
             <Notice tone="ok">{ADMIN_MESSAGES.twoStepOn}</Notice>
@@ -74,10 +73,15 @@ export default async function TwoStepPage() {
             <Notice tone="info">{ADMIN_MESSAGES.awaitingConfirmation}</Notice>
             <p className="text-small text-ink-soft">Ask another admin to open Team and tap Confirm two-step beside your name. Then tap Check again.</p>
             <p>
-              <Link href="/admin/two-step" className={`${linkClass} inline-flex min-h-11 items-center`}>
+              <Link href="/admin/two-step?checked=1" className={`${linkClass} inline-flex min-h-11 items-center`}>
                 Check again
               </Link>
             </p>
+            {checkedAgain && (
+              <p role="status" className="font-semibold text-ink">
+                Not confirmed yet.
+              </p>
+            )}
           </>
         ) : view === "not_admin" ? (
           <Notice tone="info">

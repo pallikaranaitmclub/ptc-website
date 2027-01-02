@@ -318,6 +318,10 @@ describe("a login with an authenticator app sets a new password after its code",
     expect(step.verifySecondStepCode).toHaveBeenCalledExactlyOnceWith("123456", { markSession: false });
   });
 
+  it("the too-many message says how long to wait; only the app code step adds that a new code may be needed", async () => {
+    expect(MEMBER_MESSAGES.tooMany).toBe("Too many tries. Wait 15 minutes, then try again.");
+  });
+
   it("a wrong code says so under the code field; anything that is not 6 digits is not sent on", async () => {
     step.verifySecondStepCode.mockResolvedValueOnce("wrong");
     expect(await verifyAppCodeAction(IDLE, form({ code: "000000" }))).toMatchObject({ status: "error", message: "", fieldErrors: { code: "That code is not right. Check the app and try again." } });
@@ -327,7 +331,7 @@ describe("a login with an authenticator app sets a new password after its code",
   });
 
   it.each([
-    ["too_many", MEMBER_MESSAGES.tooMany],
+    ["too_many", "Too many tries. Wait 15 minutes, then try again. You may need to ask for a new code."],
     ["signed_out", MEMBER_MESSAGES.signedOut],
     ["try_again", MEMBER_MESSAGES.unavailable],
     ["unavailable", MEMBER_MESSAGES.unavailable],

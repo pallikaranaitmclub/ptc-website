@@ -16,7 +16,7 @@ import { isAdminError } from "./types";
 /**
  * Two-step sign-in for admins: the code from an authenticator app, kept by
  * Supabase Auth (https://supabase.com/docs/guides/auth/auth-mfa/totp; the
- * calls are auth.mfa.enroll, challengeAndVerify, listFactors and unenroll of
+ * calls are auth.mfa.enroll, challenge, verify, listFactors and unenroll of
  * the installed @supabase/auth-js). The fake sign-in does the same on the
  * fake store (fake-auth.ts). Nothing here logs a key, a code or what the QR
  * picture holds, and the key leaves the server only in the answer to the
@@ -97,15 +97,24 @@ function fakePassed(store: FakeStore, key: string, cookie: string, markSession: 
   }
 }
 
-/** The same on the database, with the session's new token. False: it could not be done, and the session is not treated as checked. */
+/**
+ * The same on the database, with the session's new token. A refusal
+ * (not_allowed) is an answer. Anything else (no answer, a server error) is
+ * sent once more with the same challenge id. False: it could not be done,
+ * and the session is not treated as checked.
+ */
 async function supabasePassed(supabase: SupabaseClient, gate: string, markSession: boolean, challengeId: string): Promise<boolean> {
-  try {
-    await secondStepPassed(supabase, gate, markSession, challengeId);
-    return true;
-  } catch (e) {
-    formLog("warn", "admin_code_pass_failed", { code: isAdminError(e) ? e.code : null });
-    return false;
+  for (const lastSend of [false, true]) {
+    try {
+      await secondStepPassed(supabase, gate, markSession, challengeId);
+      return true;
+    } catch (e) {
+      const code = isAdminError(e) ? e.code : null;
+      formLog("warn", "admin_code_pass_failed", { code, again: !lastSend && code !== "not_allowed" });
+      if (code === "not_allowed") return false;
+    }
   }
+  return false;
 }
 
 /**

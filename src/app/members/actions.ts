@@ -69,7 +69,7 @@ export async function verifyAppCodeAction(_prev: AdminActionState, fd: FormData)
   if (!/^\d{6}$/.test(code)) return failed("", { code: ADMIN_MESSAGES.enterCode });
   const result = await verifySecondStepCode(code, { markSession: false });
   if (result === "wrong") return failed("", { code: ADMIN_MESSAGES.wrongCode });
-  if (result === "too_many") return failed(MEMBER_MESSAGES.tooMany);
+  if (result === "too_many") return failed(`${MEMBER_MESSAGES.tooMany} ${MEMBER_MESSAGES.newCodeMayBeNeeded}`);
   if (result === "signed_out") return failed(MEMBER_MESSAGES.signedOut);
   if (result !== "ok") return failed(MEMBER_MESSAGES.unavailable);
   redirect("/members/password");
