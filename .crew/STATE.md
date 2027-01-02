@@ -83,3 +83,9 @@ Spec: "PTC role board: spec" (Claude Doc, approved by Suresh 11 Dec). Plan: "PTC
 - 12 Dec: T360's only open meeting is #104 dated 6 Dec (already past); no open T360 meeting for 13 Dec.
 - Next, each with Suresh's yes: dry run again inside a scheduled run; set the sync secret and turn on the routine (main chat sets it); release via the production branch.
 - Open: does $HOME persist between scheduled runs (two-failure alert); does the T360 agenda link take a member to booking.
+
+## Two-step sign-in for admins, started 2 Jan 2027
+- status: building
+- branch: crew/admin-two-step (no PR yet)
+- Slices: database (migration 20270102090000_admin_second_step.sql, not applied anywhere) done; website (sign-in code step, setup page, Team, Settings, password pages, docs) built, reviews pending.
+- lessons: pending
