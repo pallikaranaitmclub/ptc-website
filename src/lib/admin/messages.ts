@@ -17,6 +17,19 @@ export const ADMIN_MESSAGES = {
   linkExpired: "This link has expired. Ask for a new one.",
   noConfirmedUser: "That email has no confirmed account yet. Ask them to accept the invite first.",
   enterEmail: "Enter an email address like name@example.com.",
+  // Two-step sign-in
+  needsSecondStep: "Enter the 6 digit code from your authenticator app to use the admin pages.",
+  needsSetup: "Set up two-step sign-in to use the admin pages.",
+  awaitingConfirmation: "Ask another admin to confirm your two-step sign-in",
+  wrongCode: "That code is not right. Check the app and try again.",
+  enterCode: "Enter the 6 digit code from your authenticator app.",
+  appCodeFirst: "Enter the code from your authenticator app first.",
+  twoStepOn: "Two-step sign-in is on for your login",
+  twoStepNotAvailable: "Two-step sign-in is not available yet.",
+  adminsOnly: "This page is for admins.",
+  setUpNotice: "It will soon be required.",
+  setUpLink: "Set up two-step sign-in",
+  startAgain: "That did not work. Please start setting up again.",
 } as const;
 
 /** At most one published poster per meeting (photos_one_published_poster). */
@@ -42,11 +55,18 @@ export function adminErrorMessage(error: unknown): string {
       if (error.detail === "site_bookings_exist") return "Roles are booked on the website for this meeting. Clear those bookings first, then switch back to T360.";
       return "The database did not accept something in this form. Please check the values and try again.";
     case "last_admin":
+      if (error.detail === "confirmed") return "At least one admin with two-step sign-in must remain. Confirm another admin first.";
       return "You cannot remove the last admin. Add another admin first.";
+    case "second_step":
+      if (error.detail === "needs_two_confirmed_admins") return "Needs 2 admins with two-step sign-in.";
+      if (error.detail === "second_step_not_set_up") return "They have not set up two-step sign-in yet. Ask them to set it up first.";
+      if (error.detail === "second_step_older_than_admin") return "The authenticator app was set up before this login became an admin. Ask them to set it up again.";
+      return ADMIN_MESSAGES.unavailable;
     case "not_found":
       if (error.detail === "no_confirmed_user") return ADMIN_MESSAGES.noConfirmedUser;
       if (error.detail === "file") return "That file was not found. It may have been removed. Please reload the page.";
       if (error.detail === "person") return "One of the chief guests is no longer on the People list. Choose again.";
+      if (error.detail === "admin") return "That admin was not found. Please reload the page.";
       return "That item was not found. It may have been removed. Please reload the page.";
     case "public_file":
       if (error.detail === "photo") return "This photo is still on the public website, so it was not changed. Reload the page and try again.";

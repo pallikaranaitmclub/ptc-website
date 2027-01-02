@@ -4,8 +4,10 @@
  * an HMAC of it, so the proxy can check them without shared memory. Passwords
  * are the fixed ones in fake-users.ts; a reset changes them in memory only.
  */
-import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
+import type { FakeFactorRow, FakeState, FakeStore } from "@/lib/forms/backend/fake";
 import { FAKE_USERS, type FakeUser } from "./fake-users";
+import { base32Encode, totpMatches } from "./totp";
 
 export const FAKE_SESSION_COOKIE = "ptc-fake-admin-session";
 
@@ -15,26 +17,62 @@ function sign(key: string, value: string): string {
 
 /** How the fake session signed in, like the amr claim of a Supabase token (otp: the member's emailed code). */
 export type FakeSignInMethod = "password" | "recovery" | "otp";
-export type FakeSession = { user: FakeUser; amr: { method: FakeSignInMethod; timestamp: number }[] };
+/**
+ * Like the claims of a Supabase token: amr lists how the session signed in,
+ * and "totp" once it passed the authenticator app code; aal is aal2 from then on.
+ */
+export type FakeSession = { user: FakeUser; amr: { method: FakeSignInMethod | "totp"; timestamp: number }[]; aal: "aal1" | "aal2" };
 
-/** `<user id>.<method>.<unix seconds>.<hmac>`: the proxy can check it without shared memory. */
-export function fakeSessionValue(key: string, userId: string, method: FakeSignInMethod, at: Date): string {
-  const ts = Math.floor(at.getTime() / 1000);
-  return `${userId}.${method}.${ts}.${sign(key, `session:${userId}:${method}:${ts}`)}`;
+/**
+ * Supabase Auth ends a login's other sessions that have not passed the
+ * authenticator app code when one session passes it. The fake keeps a count
+ * per login in memory: each pass adds one, a session remembers the count it
+ * was made at, and a session without the code made at an older count is over.
+ */
+const SESSION_EPOCHS = Symbol.for("ptc.fakeAdmin.sessionEpochs");
+type EpochHolder = { [SESSION_EPOCHS]?: Map<string, number> };
+
+function sessionEpochs(): Map<string, number> {
+  const h = globalThis as EpochHolder;
+  h[SESSION_EPOCHS] ??= new Map();
+  return h[SESSION_EPOCHS];
 }
 
-/** The session a cookie holds, or null when it is missing or forged. */
+const seconds = (at: Date) => Math.floor(at.getTime() / 1000);
+
+/**
+ * `<user id>.<method>.<unix seconds>.<hmac>`: the proxy can check it without shared memory.
+ * Once the login has passed an authenticator app code anywhere, or this session has (`codeAt`), it is
+ * `<user id>.<method>.<unix seconds>.<count>.<code unix seconds or 0>.<hmac>`.
+ */
+export function fakeSessionValue(key: string, userId: string, method: FakeSignInMethod, at: Date, codeAt: Date | null = null): string {
+  const ts = seconds(at);
+  const epoch = sessionEpochs().get(userId) ?? 0;
+  if (epoch === 0 && !codeAt) return `${userId}.${method}.${ts}.${sign(key, `session:${userId}:${method}:${ts}`)}`;
+  const code = codeAt ? seconds(codeAt) : 0;
+  return `${userId}.${method}.${ts}.${epoch}.${code}.${sign(key, `session:${userId}:${method}:${ts}:${epoch}:${code}`)}`;
+}
+
+/** The session a cookie holds, or null when it is missing, forged or ended. */
 export function fakeSession(key: string, value: string | undefined): FakeSession | null {
   if (!value) return null;
   const parts = value.split(".");
-  if (parts.length !== 4) return null;
-  const [id, method, ts, sig] = parts;
-  if ((method !== "password" && method !== "recovery" && method !== "otp") || !/^\d{1,12}$/.test(ts)) return null;
+  if (parts.length !== 4 && parts.length !== 6) return null;
+  const [id, method, ts] = parts;
+  const [epoch, code] = parts.length === 6 ? [parts[3], parts[4]] : ["0", "0"];
+  const sig = parts[parts.length - 1];
+  if (method !== "password" && method !== "recovery" && method !== "otp") return null;
+  if (![ts, epoch, code].every((n) => /^\d{1,12}$/.test(n))) return null;
   const given = Buffer.from(sig);
-  const expected = Buffer.from(sign(key, `session:${id}:${method}:${ts}`));
+  const expected = Buffer.from(sign(key, parts.length === 6 ? `session:${id}:${method}:${ts}:${epoch}:${code}` : `session:${id}:${method}:${ts}`));
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
   const user = FAKE_USERS.find((u) => u.id === id);
-  return user ? { user, amr: [{ method, timestamp: Number(ts) }] } : null;
+  if (!user) return null;
+  const passed = Number(code) > 0;
+  if (!passed && Number(epoch) < (sessionEpochs().get(id) ?? 0)) return null;
+  const amr: FakeSession["amr"] = [{ method, timestamp: Number(ts) }];
+  if (passed) amr.push({ method: "totp", timestamp: Number(code) });
+  return { user, amr, aal: passed ? "aal2" : "aal1" };
 }
 
 /** The user a session cookie belongs to, or null when it is missing or forged. */
@@ -111,4 +149,71 @@ export function fakeVerifyOtp(email: string, code: string, now: Date): FakeUser 
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
   otpCodes().delete(user.id);
   return user;
+}
+
+/**
+ * Authenticator apps of the fake logins, kept in the fake store like
+ * auth.mfa_factors (state.mfa_factors). The fake refuses what Supabase Auth
+ * refuses: adding an app, or removing a finished one, from a session that has
+ * not passed the code once the login has an app; and a wrong code. Codes are
+ * checked for real (totp.ts), so tests work them out from the key.
+ */
+export type FakeMfaError = "insufficient_aal" | "mfa_factor_not_found" | "mfa_verification_failed";
+
+export function fakeFactors(state: FakeState, userId: string): FakeFactorRow[] {
+  return state.mfa_factors.filter((f) => f.user_id === userId);
+}
+
+export function fakeHasVerifiedFactor(state: FakeState, userId: string): boolean {
+  return state.mfa_factors.some((f) => f.user_id === userId && f.status === "verified");
+}
+
+/** A password change needs a session that passed the code once the login has an app (Supabase Auth: insufficient_aal). */
+export function fakePasswordChangeAllowed(state: FakeState, session: FakeSession): boolean {
+  return session.aal === "aal2" || !fakeHasVerifiedFactor(state, session.user.id);
+}
+
+/** What an authenticator app scans: the otpauth address with the key, for this login. */
+export function fakeOtpauthUri(email: string, secret: string): string {
+  const issuer = "Club website test";
+  return `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent(email)}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`;
+}
+
+/** Starts a new app for the session's login: not finished until a code from it is accepted. */
+export function fakeEnrollFactor(store: FakeStore, session: FakeSession, now: Date, newId: () => string = randomUUID): { factor: FakeFactorRow } | { error: FakeMfaError } {
+  if (session.aal !== "aal2" && fakeHasVerifiedFactor(store.state, session.user.id)) return { error: "insufficient_aal" };
+  const factor: FakeFactorRow = { id: newId(), user_id: session.user.id, status: "unverified", factor_type: "totp", created_at: now.toISOString(), secret: base32Encode(randomBytes(20)) };
+  store.state.mfa_factors.push(factor);
+  store.persist();
+  return { factor };
+}
+
+export function fakeUnenrollFactor(store: FakeStore, session: FakeSession, factorId: string): FakeMfaError | null {
+  const factor = fakeFactors(store.state, session.user.id).find((f) => f.id === factorId);
+  if (!factor) return "mfa_factor_not_found";
+  if (factor.status === "verified" && session.aal !== "aal2") return "insufficient_aal";
+  store.state.mfa_factors = store.state.mfa_factors.filter((f) => f !== factor);
+  store.persist();
+  return null;
+}
+
+/**
+ * Checks a code for one of the login's apps. A right code finishes the app
+ * if it was new (and drops the login's other unfinished apps), ends the
+ * login's other sessions that have not passed the code, and gives the value
+ * of this session's new cookie, which has passed it.
+ */
+export function fakeVerifyFactor(store: FakeStore, key: string, session: FakeSession, factorId: string, code: string, now: Date): { cookie: string } | { error: FakeMfaError } {
+  const userId = session.user.id;
+  const factor = fakeFactors(store.state, userId).find((f) => f.id === factorId);
+  if (!factor) return { error: "mfa_factor_not_found" };
+  if (!totpMatches(factor.secret, code, now)) return { error: "mfa_verification_failed" };
+  if (factor.status === "unverified") {
+    factor.status = "verified";
+    store.state.mfa_factors = store.state.mfa_factors.filter((f) => f === factor || f.user_id !== userId || f.status === "verified");
+    store.persist();
+  }
+  sessionEpochs().set(userId, (sessionEpochs().get(userId) ?? 0) + 1);
+  const first = session.amr[0];
+  return { cookie: fakeSessionValue(key, userId, first.method as FakeSignInMethod, new Date(first.timestamp * 1000), now) };
 }

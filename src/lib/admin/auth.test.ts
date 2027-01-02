@@ -20,6 +20,7 @@ type FakeClient = {
     signOut: ReturnType<typeof vi.fn>;
     verifyOtp: ReturnType<typeof vi.fn>;
     exchangeCodeForSession: ReturnType<typeof vi.fn>;
+    mfa: { listFactors: ReturnType<typeof vi.fn> };
   };
   rpc: ReturnType<typeof vi.fn>;
 };
@@ -70,8 +71,15 @@ function client(
       signOut: vi.fn(async () => ({ error: null })),
       verifyOtp: vi.fn(async () => over.verifyOtp ?? { data: { user: { id: FAKE_ADMIN.id } }, error: null }),
       exchangeCodeForSession: vi.fn(async () => over.exchange ?? { data: { user: { id: FAKE_ADMIN.id } }, error: null }),
+      // a login with no authenticator app
+      mfa: { listFactors: vi.fn(async () => ({ data: { all: [], totp: [] }, error: null })) },
     },
-    rpc: vi.fn(async () => over.isAdmin ?? { data: false, error: null }),
+    // an admin row with no authenticator app and the two-step switch off, so is_admin() decides as before
+    rpc: vi.fn(async (name: string) =>
+      name === "admin_second_step_state"
+        ? { data: [{ listed: true, required: false, has_verified_factor: false, confirmed: false, aal2: false, recorded: false }], error: null }
+        : (over.isAdmin ?? { data: false, error: null }),
+    ),
   };
   sb.client = c;
   return c;

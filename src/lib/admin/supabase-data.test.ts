@@ -75,10 +75,49 @@ describe("adding and listing admins by email (admin_add_by_email, admin_list_adm
       error: null,
     }));
     expect(await data.listAdmins()).toEqual([
-      { userId: "u1", email: "one@example.com", addedByEmail: null, createdAt: "2026-12-01T00:00:00.000Z" },
-      { userId: "u2", email: "two@example.com", addedByEmail: "one@example.com", createdAt: "2026-12-02T05:30:00.000Z" },
+      { userId: "u1", email: "one@example.com", addedByEmail: null, createdAt: "2026-12-01T00:00:00.000Z", secondStep: null, secondStepConfirmedAt: null, secondStepSetUpAt: null },
+      { userId: "u2", email: "two@example.com", addedByEmail: "one@example.com", createdAt: "2026-12-02T05:30:00.000Z", secondStep: null, secondStepConfirmedAt: null, secondStepSetUpAt: null },
     ]);
     expect(calls).toEqual([{ fn: "admin_list_admins", args: undefined }]);
+  });
+
+  it("lists each admin's two-step sign-in when the database returns it", async () => {
+    const { data } = stubDb(() => ({
+      data: [
+        { user_id: "u1", email: "one@example.com", added_at: "2026-12-01T00:00:00+00:00", added_by_email: null, second_step: "confirmed", second_step_confirmed_at: "2027-01-02T04:00:00+00:00", second_step_set_up_at: "2027-01-02T03:59:00+00:00" },
+        { user_id: "u2", email: "two@example.com", added_at: "2026-12-02T05:30:00+00:00", added_by_email: "one@example.com", second_step: "waiting", second_step_confirmed_at: null, second_step_set_up_at: "2027-01-03T10:00:00+00:00" },
+        { user_id: "u3", email: "three@example.com", added_at: "2026-12-03T05:30:00+00:00", added_by_email: "one@example.com", second_step: "none", second_step_confirmed_at: null, second_step_set_up_at: null },
+      ],
+      error: null,
+    }));
+    expect((await data.listAdmins()).map((a) => [a.secondStep, a.secondStepConfirmedAt, a.secondStepSetUpAt])).toEqual([
+      ["confirmed", "2027-01-02T04:00:00.000Z", "2027-01-02T03:59:00.000Z"],
+      ["waiting", null, "2027-01-03T10:00:00.000Z"],
+      ["none", null, null],
+    ]);
+  });
+
+  it("confirms another admin's two-step sign-in and turns the switch on through the database functions", async () => {
+    const { calls, data } = stubDb(() => ({ data: null, error: null }));
+    await data.confirmSecondStep("u2");
+    await data.requireSecondStep();
+    expect(calls).toEqual([
+      { fn: "admin_confirm_second_step", args: { p_user_id: "u2" } },
+      { fn: "admin_require_second_step", args: undefined },
+    ]);
+  });
+
+  it.each([
+    [{ code: "PT409", message: "needs_two_confirmed_admins" }, "second_step", "needs_two_confirmed_admins"],
+    [{ code: "PT409", message: "second_step_not_set_up" }, "second_step", "second_step_not_set_up"],
+    [{ code: "PT409", message: "second_step_older_than_admin" }, "second_step", "second_step_older_than_admin"],
+    [{ code: "PT404", message: "not_an_admin" }, "not_found", "admin"],
+    [{ code: "P0001", message: "last_confirmed_admin" }, "last_admin", "confirmed"],
+    [{ code: "P0001", message: "last_admin" }, "last_admin", null],
+    [{ code: "42501", message: "not_allowed" }, "not_allowed", null],
+  ])("two-step refusal %j reads as %s (%s)", (error, code, detail) => {
+    const e = toAdminError(error);
+    expect([e.code, e.detail]).toEqual([code, detail]);
   });
 });
 

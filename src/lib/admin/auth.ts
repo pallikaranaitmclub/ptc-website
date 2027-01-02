@@ -14,18 +14,19 @@ import { readAdminAuthConfig, sessionCookieOptions, type AdminAuthConfig } from 
 import {
   FAKE_SESSION_COOKIE,
   fakeCheckPassword,
+  fakePasswordChangeAllowed,
   fakeRecoveryToken,
   fakeRecoveryUser,
   fakeSession,
-  fakeSessionUser,
   fakeSessionValue,
   fakeSetPassword,
   fakeUserByEmail,
 } from "./fake-auth";
+import { fakeIsAdmin, fakeSecondStepState } from "./fake-second-step";
 import { hasPasswordSignIn, isRecentRecovery, RECOVERY_COOKIE, RECOVERY_MAX_AGE_SECONDS, recoveryCookieKey, recoveryCookieValid, recoveryCookieValue } from "./recovery";
 import { FakeAdminData } from "./fake-data";
-import { SupabaseAdminData } from "./supabase-data";
-import type { AdminData } from "./types";
+import { readSecondStepState, SupabaseAdminData, toAdminError } from "./supabase-data";
+import type { AdminData, SecondStepState } from "./types";
 
 /**
  * Who is signed in, and the admin sign-in actions, for both kinds of sign-in
@@ -35,7 +36,8 @@ import type { AdminData } from "./types";
  * getSession(). Admin rights come from public.is_admin() through RLS, and
  * only for a session signed in with the password (recovery.ts,
  * hasPasswordSignIn): a member's email code signs in the same login but never
- * opens /admin.
+ * opens /admin. An admin with two-step sign-in is an admin only in a session
+ * that also passed the authenticator app code (secondStepGate below).
  */
 
 export type SignedInUser = { id: string; email: string | null };
@@ -48,7 +50,37 @@ export type AdminContext =
   | { state: "not_admin"; user: SignedInUser }
   /** Signed in with a member email code or a reset link, not the admin password: is_admin() is not even asked. */
   | { state: "needs_password"; user: SignedInUser }
+  /** The login has an authenticator app and this session has not passed its code yet. */
+  | { state: "needs_second_step"; user: SignedInUser }
+  /** An admin who has to set up (or finish setting up) two-step sign-in before the admin pages open. */
+  | { state: "needs_setup"; user: SignedInUser }
+  /** An admin whose authenticator app is set up and waits for another admin to confirm it. */
+  | { state: "awaiting_confirmation"; user: SignedInUser }
   | { state: "admin"; user: SignedInUser; data: AdminData };
+
+/**
+ * The context with the two-step state it was worked out from: null when the
+ * database does not have two-step sign-in yet, or the check never got that
+ * far (signed out, no password sign-in, not available).
+ */
+export type AdminAccess = { ctx: AdminContext; step: SecondStepState | null };
+
+/**
+ * Where a password session of a listed admin stands with two-step sign-in
+ * (public.admin_second_step_state()): "ask" means public.is_admin() decides.
+ * An app that is set up always asks for its code first. Without an app, an
+ * admin sets one up when every admin must have one, or when one was recorded
+ * before. With an app and the code passed, an admin who has nothing recorded
+ * while the switch is off finishes on the setup page (needs_setup); anyone
+ * else whose app is not the recorded one waits for another admin.
+ */
+export function secondStepGate(step: SecondStepState): "not_admin" | "needs_second_step" | "needs_setup" | "awaiting_confirmation" | "ask" {
+  if (!step.listed) return "not_admin";
+  if (!step.hasVerifiedFactor) return step.required || step.recorded ? "needs_setup" : "ask";
+  if (!step.aal2) return "needs_second_step";
+  if (step.confirmed) return "ask";
+  return step.required || step.recorded ? "awaiting_confirmation" : "needs_setup";
+}
 
 function config(): AdminAuthConfig | null {
   try {
@@ -87,47 +119,74 @@ export async function supabaseForRequest(cfg: { url: string; anonKey: string }):
   });
 }
 
-async function readContext(): Promise<AdminContext> {
+async function readAccess(): Promise<AdminAccess> {
   // Always per request: never prerender or cache an admin answer
   // (node_modules/next/dist/docs/01-app/03-api-reference/04-functions/connection.md).
   await connection();
   const cfg = config();
-  if (!cfg) return { state: "not_configured" };
+  if (!cfg) return { ctx: { state: "not_configured" }, step: null };
 
   if (cfg.kind === "fake") {
     const store = fakeStore();
-    if (!store) return { state: "not_configured" };
+    if (!store) return { ctx: { state: "not_configured" }, step: null };
     const session = fakeSession(cfg.signingKey, (await cookies()).get(FAKE_SESSION_COOKIE)?.value);
-    if (!session) return { state: "signed_out" };
-    const { user } = session;
-    const signedIn = { id: user.id, email: user.email };
-    if (!hasPasswordSignIn(session)) return { state: "needs_password", user: signedIn };
-    const data = new FakeAdminData(store, user.id, () => serverNow());
-    return (await data.isAdmin()) ? { state: "admin", user: signedIn, data } : { state: "not_admin", user: signedIn };
+    if (!session) return { ctx: { state: "signed_out" }, step: null };
+    const user = { id: session.user.id, email: session.user.email };
+    if (!hasPasswordSignIn(session)) return { ctx: { state: "needs_password", user }, step: null };
+    const passed = passedSecondStep(session);
+    const step = fakeSecondStepState(store.state, user.id, passed);
+    const gate = secondStepGate(step);
+    if (gate !== "ask") return { ctx: { state: gate, user }, step };
+    if (!fakeIsAdmin(store.state, user.id, passed)) return { ctx: { state: "not_admin", user }, step };
+    // The admin data is made only here, for an admin.
+    return { ctx: { state: "admin", user, data: new FakeAdminData(store, user.id, () => serverNow(), undefined, passed) }, step };
   }
 
   try {
     const supabase = await supabaseForRequest(cfg);
     const { data: claims, error } = await supabase.auth.getClaims();
     const sub = claims?.claims?.sub;
-    if (error || typeof sub !== "string") return { state: "signed_out" };
+    if (error || typeof sub !== "string") return { ctx: { state: "signed_out" }, step: null };
     const email = typeof claims?.claims?.email === "string" ? claims.claims.email : null;
     const user = { id: sub, email };
-    if (!hasPasswordSignIn(claims?.claims as { amr?: unknown } | undefined)) return { state: "needs_password", user };
-    const data = new SupabaseAdminData(supabase, sub);
-    return (await data.isAdmin()) ? { state: "admin", user, data } : { state: "not_admin", user };
+    if (!hasPasswordSignIn(claims?.claims as { amr?: unknown } | undefined)) return { ctx: { state: "needs_password", user }, step: null };
+    // null: the database does not have two-step sign-in yet, so is_admin() decides alone, as before.
+    const step = await readSecondStepState(supabase);
+    const gate = step ? secondStepGate(step) : "ask";
+    if (gate !== "ask") return { ctx: { state: gate, user }, step };
+    const { data: isAdmin, error: adminError } = await supabase.rpc("is_admin");
+    if (adminError) throw toAdminError(adminError);
+    if (isAdmin !== true) return { ctx: { state: "not_admin", user }, step };
+    // The admin data is made only here, for an admin.
+    return { ctx: { state: "admin", user, data: new SupabaseAdminData(supabase, sub) }, step };
   } catch {
     formLog("error", "admin_check_failed", {});
-    return { state: "unavailable" };
+    return { ctx: { state: "unavailable" }, step: null };
   }
 }
 
+/**
+ * Did this session pass the authenticator app code? The token says so: aal
+ * is aal2 and amr lists totp. A token without aal counts as aal1.
+ */
+export function passedSecondStep(claims: { aal?: unknown; amr?: unknown } | null | undefined): boolean {
+  if (claims?.aal !== "aal2" || !Array.isArray(claims.amr)) return false;
+  return claims.amr.some((entry: unknown) => entry === "totp" || (typeof entry === "object" && entry !== null && (entry as { method?: unknown }).method === "totp"));
+}
+
 /** Read once per request (React cache): the layout, the page and its parts share it. */
-export const getAdminContext = cache(readContext);
+export const getAdminAccess = cache(readAccess);
+
+export const getAdminContext = cache(async (): Promise<AdminContext> => (await getAdminAccess()).ctx);
 
 /** For Server Actions: always a fresh check, never a cached one. */
-export function getAdminContextForAction(): Promise<AdminContext> {
-  return readContext();
+export async function getAdminContextForAction(): Promise<AdminContext> {
+  return (await readAccess()).ctx;
+}
+
+/** For Server Actions that need the two-step state too: always a fresh check. */
+export function getAdminAccessForAction(): Promise<AdminAccess> {
+  return readAccess();
 }
 
 export type SignInResult = "ok" | "invalid" | "too_many" | "captcha" | "unavailable";
@@ -296,7 +355,8 @@ async function hasRecoveryCookie(key: string, userId: string, nowMs: number): Pr
   return recoveryCookieValid(key, (await cookies()).get(RECOVERY_COOKIE)?.value, userId, nowMs);
 }
 
-export type RecoveryState = "ok" | "expired" | "signed_out" | "unavailable";
+/** needs_code: the reset link is good, and the login has an authenticator app whose code this session has not passed yet. */
+export type RecoveryState = "ok" | "needs_code" | "expired" | "signed_out" | "unavailable";
 
 /**
  * May this session choose a new password? Only a sign-in from a reset link
@@ -315,7 +375,10 @@ export async function recoverySessionState(): Promise<RecoveryState> {
     const session = fakeSession(cfg.signingKey, (await cookies()).get(FAKE_SESSION_COOKIE)?.value);
     if (!session) return "signed_out";
     const now = serverNow().getTime();
-    return isRecentRecovery(session, now) && (await hasRecoveryCookie(key, session.user.id, now)) ? "ok" : "expired";
+    if (!isRecentRecovery(session, now) || !(await hasRecoveryCookie(key, session.user.id, now))) return "expired";
+    const store = fakeStore();
+    if (!store) return "unavailable";
+    return fakePasswordChangeAllowed(store.state, session) ? "ok" : "needs_code";
   }
   try {
     const supabase = await supabaseForRequest(cfg);
@@ -323,13 +386,30 @@ export async function recoverySessionState(): Promise<RecoveryState> {
     const sub = data?.claims?.sub;
     if (error || typeof sub !== "string") return "signed_out";
     const now = Date.now();
-    return isRecentRecovery(data?.claims as { amr?: unknown } | undefined, now) && (await hasRecoveryCookie(key, sub, now)) ? "ok" : "expired";
+    if (!isRecentRecovery(data?.claims as { amr?: unknown } | undefined, now) || !(await hasRecoveryCookie(key, sub, now))) return "expired";
+    const code = await appCodeNeeded(supabase, data?.claims as { aal?: unknown } | undefined);
+    return code === "no" ? "ok" : code === "yes" ? "needs_code" : "unavailable";
   } catch {
     return "unavailable";
   }
 }
 
-export type UpdatePasswordResult = "ok" | "signed_out" | "expired" | "weak" | "same" | "unavailable";
+/**
+ * Must this session pass the authenticator app code before it may change the
+ * password? Yes when the login has an app that is set up and the session has
+ * not passed its code (token aal below aal2). Supabase Auth refuses the
+ * change itself in that case (insufficient_aal); asking first lets the page
+ * show the code step. The apps come from auth.mfa.listFactors(), which reads
+ * the user from Auth (node_modules/@supabase/auth-js, GoTrueClient._listFactors).
+ */
+export async function appCodeNeeded(supabase: SupabaseClient, claims: { aal?: unknown } | null | undefined): Promise<"yes" | "no" | "unavailable"> {
+  if (claims?.aal === "aal2") return "no";
+  const { data, error } = await supabase.auth.mfa.listFactors();
+  if (error || !data) return "unavailable";
+  return data.all.some((f) => f.status === "verified") ? "yes" : "no";
+}
+
+export type UpdatePasswordResult = "ok" | "needs_code" | "signed_out" | "expired" | "weak" | "same" | "unavailable";
 
 /**
  * Sets a new password for whoever opened a reset link in the last 15 minutes
@@ -343,9 +423,12 @@ export async function updatePassword(password: string): Promise<UpdatePasswordRe
   const state = await recoverySessionState();
   if (state !== "ok") return state;
   if (cfg.kind === "fake") {
-    const user = fakeSessionUser(cfg.signingKey, (await cookies()).get(FAKE_SESSION_COOKIE)?.value);
-    if (!user) return "signed_out";
-    fakeSetPassword(user.id, password);
+    const session = fakeSession(cfg.signingKey, (await cookies()).get(FAKE_SESSION_COOKIE)?.value);
+    const store = fakeStore();
+    if (!session) return "signed_out";
+    // As Supabase Auth: a login with an authenticator app changes its password only after the code.
+    if (!store || !fakePasswordChangeAllowed(store.state, session)) return "needs_code";
+    fakeSetPassword(session.user.id, password);
     await clearRecoveryCookie();
     return "ok";
   }
@@ -356,6 +439,7 @@ export async function updatePassword(password: string): Promise<UpdatePasswordRe
       await clearRecoveryCookie();
       return "ok";
     }
+    if (error.code === "insufficient_aal") return "needs_code";
     if (error.code === "same_password") return "same";
     if (error.code === "weak_password") return "weak";
     return "unavailable";

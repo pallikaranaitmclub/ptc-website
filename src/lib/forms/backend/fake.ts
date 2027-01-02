@@ -156,7 +156,21 @@ export type FakeMeetingGuestRow = {
 /** public.site_settings: value is any JSON; the app stores strings. */
 export type FakeSettingRow = { key: string; value: unknown; is_public: boolean };
 
-export type FakeAdminRow = { user_id: string; added_by: string | null; created_at: string };
+/** public.admin_users. The second_step_* columns are the authenticator app recorded for this admin (absent = null). */
+export type FakeAdminRow = {
+  user_id: string;
+  added_by: string | null;
+  created_at: string;
+  second_step_factor_id?: string | null;
+  second_step_confirmed_at?: string | null;
+  second_step_confirmed_by?: string | null;
+};
+
+/** auth.mfa_factors as the fake sign-in keeps it: the authenticator apps of the fake logins (test keys, not secrets). */
+export type FakeFactorRow = { id: string; user_id: string; status: "unverified" | "verified"; factor_type: "totp"; created_at: string; secret: string };
+
+/** private.admin_security: the switch "Require two-step sign-in for all admins". */
+export type FakeAdminSecurity = { second_step_required: boolean; required_at: string | null; required_by: string | null };
 
 export type FakeTestimonialRow = {
   id: string;
@@ -429,6 +443,8 @@ export type FakeState = FeedbackFakeTables & MeetingDayFakeTables & {
   meeting_guests: FakeMeetingGuestRow[];
   site_settings: FakeSettingRow[];
   admin_users: FakeAdminRow[];
+  mfa_factors: FakeFactorRow[];
+  admin_security: FakeAdminSecurity;
   testimonials: FakeTestimonialRow[];
   awards: FakeAwardRow[];
   milestones: FakeMilestoneRow[];
@@ -473,6 +489,8 @@ export function emptyFakeState(): FakeState {
     meeting_guests: [],
     site_settings: [],
     admin_users: [],
+    mfa_factors: [],
+    admin_security: { second_step_required: false, required_at: null, required_by: null },
     testimonials: [],
     awards: [],
     milestones: [],

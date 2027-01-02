@@ -265,8 +265,29 @@ export type AdminOfficer = {
 
 export type OfficerInput = { personId: string; role: string; termLabel: string; sortOrder: number; note: string | null };
 
-/** One admin as public.admin_list_admins() returns it. */
-export type AdminRow = { userId: string; email: string | null; addedByEmail: string | null; createdAt: string };
+/**
+ * One admin as public.admin_list_admins() returns it. secondStep is the
+ * admin's two-step sign-in: none, waiting (set up, another admin has not
+ * confirmed it yet) or confirmed; null when the database does not have
+ * two-step sign-in yet. secondStepSetUpAt is when the authenticator app was set up.
+ */
+export type AdminRow = {
+  userId: string;
+  email: string | null;
+  addedByEmail: string | null;
+  createdAt: string;
+  secondStep: "none" | "waiting" | "confirmed" | null;
+  secondStepConfirmedAt: string | null;
+  secondStepSetUpAt: string | null;
+};
+
+/**
+ * public.admin_second_step_state() for the signed-in login. Not listed in
+ * admin_users: listed false and the rest false. recorded: an authenticator
+ * app is recorded for this admin (it may since have been removed).
+ * aal2: this session passed the authenticator app code.
+ */
+export type SecondStepState = { listed: boolean; required: boolean; hasVerifiedFactor: boolean; confirmed: boolean; aal2: boolean; recorded: boolean };
 
 /** The two storage buckets (supabase/migrations/20261202090400_storage.sql). */
 export type MediaBucket = "public-media" | "private-media";
@@ -538,7 +559,20 @@ export interface AdminData {
    * not_found with detail no_confirmed_user (the same for unknown and unconfirmed).
    */
   addAdminByEmail(email: string): Promise<void>;
+  /** With the switch on, the last admin with two-step sign-in cannot be removed (last_admin, detail confirmed). */
   removeAdmin(userId: string): Promise<void>;
+
+  // Two-step sign-in ---------------------------------------------------------------------------
+  /** public.admin_second_step_state() for the signed-in admin; null when the database does not have it yet. */
+  secondStepState(): Promise<SecondStepState | null>;
+  /**
+   * public.admin_confirm_second_step(): records another admin's authenticator app.
+   * Refused (second_step, detail second_step_not_set_up or second_step_older_than_admin)
+   * when they have none, or set it up before they became an admin.
+   */
+  confirmSecondStep(userId: string): Promise<void>;
+  /** public.admin_require_second_step(): turns the switch on. Needs two admins with two-step sign-in (second_step, detail needs_two_confirmed_admins). */
+  requireSecondStep(): Promise<void>;
 
   // Visitor stats (read only; the site writes visits through record_site_visit) -----------------
   /** Sums for India dates from..to (YYYY-MM-DD, both included, at most 370 days). Admins only. */
@@ -555,6 +589,7 @@ export interface AdminData {
  * PT409 move_or_delete_public_file_first (detail: photo or newsletter when
  * known). storage_refused: a storage policy said no (for example a file into
  * public-media without a consented row). unavailable: timeout or network.
+ * second_step: a two-step sign-in rule said no (detail names it).
  */
 export type AdminErrorCode =
   | "not_allowed"
@@ -563,6 +598,7 @@ export type AdminErrorCode =
   | "last_admin"
   | "not_found"
   | "public_file"
+  | "second_step"
   | "storage_refused"
   | "unavailable"
   | "unexpected";

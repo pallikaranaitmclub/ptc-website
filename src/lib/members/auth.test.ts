@@ -41,6 +41,8 @@ function client(over: Partial<{ otp: Reply; verify: Reply; claims: Reply; profil
       signInWithPassword: vi.fn(async () => over.password ?? { data: { session: {} }, error: null }),
       updateUser: vi.fn(async () => over.update ?? { data: { user: {} }, error: null }),
       getClaims: vi.fn(async () => over.claims ?? { data: null, error: null }),
+      // a login with no authenticator app
+      mfa: { listFactors: vi.fn(async () => ({ data: { all: [], totp: [] }, error: null })) },
     },
     rpc: vi.fn(async () => over.profile ?? { data: [], error: null }),
   };
