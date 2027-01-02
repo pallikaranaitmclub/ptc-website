@@ -18,8 +18,10 @@ select tests.ok((select bool_and(p.prosecdef) from pg_proc p join pg_namespace s
 select tests.ok(pg_get_function_result('public.admin_add_by_email(text)'::regprocedure) = 'void',
                 'DB12 admin_add_by_email returns nothing (never the id or email)');
 select tests.ok(pg_get_function_result('public.admin_list_admins()'::regprocedure)
-                  = 'TABLE(user_id uuid, email text, added_at timestamp with time zone, added_by_email text)',
-                'DB12 admin_list_admins returns user_id, email, added_at, added_by_email');
+                  = 'TABLE(user_id uuid, email text, added_at timestamp with time zone, added_by_email text, '
+                    || 'second_step text, second_step_confirmed_at timestamp with time zone, '
+                    || 'second_step_set_up_at timestamp with time zone)',
+                'DB12 admin_list_admins returns user_id, email, added_at, added_by_email and the two-step columns');
 select tests.ok(not has_function_privilege('anon', 'public.admin_add_by_email(text)', 'execute')
                 and not has_function_privilege('anon', 'public.admin_list_admins()', 'execute'),
                 'DB12 anon has no execute right on either function');

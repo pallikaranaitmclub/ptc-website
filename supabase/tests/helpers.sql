@@ -80,6 +80,52 @@ begin
   perform set_config('role', 'authenticated', true);
 end $$;
 
+-- A logged-in user whose token says how they signed in, as Supabase
+-- Auth writes it: aal ('aal1' or 'aal2') and amr, one entry per method
+-- ('password', 'otp' for an email code or link, 'totp' for an
+-- authenticator app).
+create or replace function tests.as_session(uid uuid, aal text, methods text[]) returns void language plpgsql as $$
+begin
+  perform set_config('request.jwt.claims',
+    json_build_object(
+      'sub', uid, 'role', 'authenticated', 'aal', aal,
+      'amr', coalesce((select json_agg(json_build_object('method', m, 'timestamp', 1798848000 + o) order by o)
+                         from unnest(methods) with ordinality as u(m, o)), '[]'::json))::text, true);
+  perform set_config('role', 'authenticated', true);
+end $$;
+
+-- Two-step sign-in set-up for tests. Call these as the owner.
+-- add_factor: the login sets up a second step (an authenticator app
+-- unless told otherwise) and returns its id.
+create or replace function tests.add_factor(uid uuid, kind text default 'totp', state text default 'verified',
+                                            made timestamptz default now())
+returns uuid language sql as $$
+  insert into auth.mfa_factors (user_id, factor_type, status, created_at)
+  values (uid, kind::auth.factor_type, state::auth.factor_status, made) returning id
+$$;
+
+-- confirm_admin: the admin has an authenticator app and it is recorded.
+create or replace function tests.confirm_admin(uid uuid) returns uuid language plpgsql as $$
+declare fid uuid := tests.add_factor(uid);
+begin
+  update public.admin_users
+     set second_step_factor_id = fid, second_step_confirmed_at = now(), second_step_confirmed_by = uid
+   where user_id = uid;
+  return fid;
+end $$;
+
+-- The callers of the access matrix, by name.
+create or replace function tests.as_matrix_caller(who text) returns void language plpgsql as $$
+begin
+  case who
+    when 'anon' then perform tests.as_anon();
+    when 'non-admin' then perform tests.as_user(tests.user_id());
+    when 'two-step admin (password only)' then perform tests.as_session(tests.admin_id(), 'aal1', array['password']);
+    when 'two-step admin (email code only)' then perform tests.as_session(tests.admin_id(), 'aal1', array['otp']);
+    when 'two-step admin (token without aal)' then perform tests.as_user(tests.admin_id());
+  end case;
+end $$;
+
 create or replace function tests.as_owner() returns void language plpgsql as $$
 begin
   perform set_config('request.jwt.claims', '', true);
