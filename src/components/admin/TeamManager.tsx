@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useActionState, useState } from "react";
 import { IDLE, type AdminActionState } from "@/lib/admin/action-state";
 import { buttonClasses } from "@/components/ui/Button";
-import { ConfirmTwoStepButton } from "./TwoStepForms";
+import { ConfirmTwoStepButton, ConfirmTwoStepDialog } from "./TwoStepForms";
 import { Input, Notice, cardClass, linkClass } from "./ui";
 
 type Action = (prev: AdminActionState, fd: FormData) => Promise<AdminActionState>;
@@ -49,6 +49,41 @@ function RemoveButton({ row, run, pending }: { row: TeamRow; run: (fd: FormData)
   );
 }
 
+/** One admin: who, since when, their two-step sign-in, and the buttons. The confirm step opens under the text below lg. */
+function AdminRow({ r, runRemove, removing, runConfirm, confirming }: { r: TeamRow; runRemove: (fd: FormData) => void; removing: boolean; runConfirm: (fd: FormData) => void; confirming: boolean }) {
+  const [confirmingTwoStep, setConfirmingTwoStep] = useState(false);
+  return (
+    <li className={`${cardClass} flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between`} data-testid="admin-row">
+      <div className="min-w-0">
+        <p className="font-heading font-semibold break-all text-ink">{r.label}</p>
+        <p className="text-small text-ink-soft">Admin since {r.since}</p>
+        {r.twoStep && (
+          <p className="text-small text-ink-soft" data-testid="admin-two-step">
+            {r.twoStep}
+            {r.canSetUpTwoStep && (
+              <>
+                .{" "}
+                <Link href="/admin/two-step" className={`${linkClass} inline-flex min-h-11 items-center`}>
+                  Set up two-step sign-in
+                </Link>
+              </>
+            )}
+          </p>
+        )}
+      </div>
+      {r.canConfirmTwoStep && confirmingTwoStep && (
+        <div className="order-last basis-full lg:order-none lg:max-w-md lg:basis-auto">
+          <ConfirmTwoStepDialog userId={r.userId} email={r.email} run={runConfirm} pending={confirming} onNo={() => setConfirmingTwoStep(false)} />
+        </div>
+      )}
+      <div className="flex flex-col gap-2 sm:items-end">
+        {r.canConfirmTwoStep && !confirmingTwoStep && <ConfirmTwoStepButton email={r.email} onAsk={() => setConfirmingTwoStep(true)} />}
+        <RemoveButton row={r} run={runRemove} pending={removing} />
+      </div>
+    </li>
+  );
+}
+
 export function TeamManager({ rows, add, remove, confirmTwoStep }: { rows: TeamRow[]; add: Action; remove: Action; confirmTwoStep: Action }) {
   const [addState, runAdd, adding] = useActionState(add, IDLE);
   const [removeState, runRemove, removing] = useActionState(remove, IDLE);
@@ -63,29 +98,7 @@ export function TeamManager({ rows, add, remove, confirmTwoStep }: { rows: TeamR
       </div>
       <ul className="space-y-3" aria-label="Admins">
         {rows.map((r) => (
-          <li key={r.userId} className={`${cardClass} flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between`} data-testid="admin-row">
-            <div className="min-w-0">
-              <p className="font-heading font-semibold break-all text-ink">{r.label}</p>
-              <p className="text-small text-ink-soft">Admin since {r.since}</p>
-              {r.twoStep && (
-                <p className="text-small text-ink-soft" data-testid="admin-two-step">
-                  {r.twoStep}
-                  {r.canSetUpTwoStep && (
-                    <>
-                      .{" "}
-                      <Link href="/admin/two-step" className={linkClass}>
-                        Set up two-step sign-in
-                      </Link>
-                    </>
-                  )}
-                </p>
-              )}
-            </div>
-            <div className="flex flex-col gap-2 sm:items-end">
-              {r.canConfirmTwoStep && <ConfirmTwoStepButton userId={r.userId} email={r.email} run={runConfirm} pending={confirming} />}
-              <RemoveButton row={r} run={runRemove} pending={removing} />
-            </div>
-          </li>
+          <AdminRow key={r.userId} r={r} runRemove={runRemove} removing={removing} runConfirm={runConfirm} confirming={confirming} />
         ))}
       </ul>
 

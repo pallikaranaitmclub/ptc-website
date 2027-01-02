@@ -690,7 +690,10 @@ describe("setting up with Supabase Auth", () => {
 
   it("removes unfinished apps, starts a new authenticator app and returns its key and address", async () => {
     const sbClient = client({ factors: [{ id: "old-try", status: "unverified", factor_type: "totp" }] });
-    expect(await startSecondStepSetup()).toEqual({ ok: true, key: "NEWKEYNEWKEYNEWK", uri: "otpauth://totp/x?secret=NEWKEYNEWKEYNEWK" });
+    // replaced: an unfinished app was removed, so the key is a new one
+    expect(await startSecondStepSetup()).toEqual({ ok: true, key: "NEWKEYNEWKEYNEWK", uri: "otpauth://totp/x?secret=NEWKEYNEWKEYNEWK", replaced: true });
+    client({ factors: [] });
+    expect(await startSecondStepSetup()).toMatchObject({ ok: true, replaced: false });
     expect(sbClient.auth.mfa.unenroll).toHaveBeenCalledExactlyOnceWith({ factorId: "old-try" });
     // the entry in the admin's app is named after the website
     expect(sbClient.auth.mfa.enroll).toHaveBeenCalledExactlyOnceWith({ factorType: "totp", issuer: "PTC website admin" });

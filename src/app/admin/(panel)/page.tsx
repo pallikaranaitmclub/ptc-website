@@ -66,7 +66,7 @@ export default async function DashboardPage() {
       {askTwoStep && (
         <div data-testid="two-step-notice">
           <Notice tone="info">
-            <Link href="/admin/two-step" className={linkClass}>
+            <Link href="/admin/two-step" className={`${linkClass} inline-flex min-h-11 items-center`}>
               {ADMIN_MESSAGES.setUpLink}
             </Link>
             . {ADMIN_MESSAGES.setUpNotice}

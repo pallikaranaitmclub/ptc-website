@@ -81,7 +81,10 @@ first admin as `docs/database.md` describes. After that, admins add each other b
 - Two-step sign-in: an admin can add an authenticator app to their login at `/admin/two-step` (Supabase Auth MFA,
   TOTP). After the password, `/admin/login/code` asks for the app's 6 digit code, and the admin pages and every Server
   Action open only in a session that has passed it (`src/lib/admin/auth.ts` reads `admin_second_step_state()`, then
-  `is_admin()`; `src/lib/admin/second-step.ts` holds the code and setup steps). The Team screen shows each admin's
+  `is_admin()`; `src/lib/admin/second-step.ts` holds the code and setup steps). Each code check is counted in the
+  database first (`admin_second_step_begin_try`, 5 in 15 minutes per login) and recorded after
+  (`admin_second_step_passed`), both called with `FORMS_GATE_SECRET`; a device enters the code again after 30 days.
+  The Team screen shows each admin's
   status and lets an admin confirm another admin's app; Settings has the switch "Require two-step sign-in for all
   admins", which the website can turn on and not off. `/admin/reset` and `/members/password` ask a login that has an
   app for its code before the new password form. The QR picture is drawn on the server (`qrcode`) and it and the key
@@ -121,7 +124,7 @@ and signs in with the new password. A signed-in admin who wants a new password u
 Two-step sign-in needs nothing else set up in Supabase: authenticator apps (TOTP) are on by default for a project.
 Keep phone, WebAuthn and recovery-code MFA off. Optional: Authentication, Hooks, "MFA verification attempt", choose
 `public.hook_mfa_verification_attempt`, which holds an app for 15 minutes after 5 wrong codes (only where the Supabase
-plan offers that hook; read the note in `docs/admin-guide.md` first).
+plan offers that hook).
 
 To try the admin pages locally, add `PTC_ADMIN_AUTH=fake` to the fake-backend settings above and sign in as
 `admin.test@example.com` with `test-admin-password` (a non-admin login, a second login and an invited login that never

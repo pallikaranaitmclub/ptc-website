@@ -12,10 +12,15 @@ import { TWO_STEP_PORT, TWO_STEP_URL } from "./two-step-seed";
  * store seeded by e2e/two-step-seed.ts, clock fixed at T_BEFORE so the
  * authenticator codes are known). The tests run in order on a small phone
  * (375x667): they set an admin up, confirm another and turn the requirement
- * on, and each step builds on the one before.
+ * on, and each step builds on the one before. The code and setup screens are
+ * also checked on a phone held sideways (915x412). The clock does not move,
+ * so every wrong code a login enters stays counted to the end of the file.
  */
 
 const VIEW = { width: 375, height: 667 };
+const SIDEWAYS = { width: 915, height: 412 };
+const LOST_PHONE = "Lost or changed your phone? Ask the website owner to reset your two-step sign-in.";
+const WRONG_CODE = "That code is not right. Check the app and try again.";
 test.use({ baseURL: TWO_STEP_URL, viewport: VIEW });
 test.describe.configure({ mode: "serial" });
 
@@ -59,10 +64,12 @@ async function enterCode(page: Page, code: string, button: string | RegExp = "Co
  * sideways, no "undefined", "null" or "NaN" is shown, and axe finds nothing serious.
  */
 async function expectPhoneScreen(page: Page, mainButton: string | RegExp | null): Promise<void> {
+  const view = page.viewportSize() ?? VIEW;
+  await page.evaluate(() => window.scrollTo(0, 0));
   if (mainButton) {
     const box = await page.getByRole("button", { name: mainButton }).first().boundingBox();
     expect(box, `the "${mainButton}" button is on the page`).not.toBeNull();
-    expect(box!.y + box!.height, `the "${mainButton}" button is on the first screen`).toBeLessThanOrEqual(VIEW.height);
+    expect(box!.y + box!.height, `the "${mainButton}" button is on the first screen (${view.width}x${view.height})`).toBeLessThanOrEqual(view.height);
     expect(box!.height).toBeGreaterThanOrEqual(48);
   }
   const primaries = await page.evaluate((height) => {
@@ -71,11 +78,25 @@ async function expectPhoneScreen(page: Page, mainButton: string | RegExp | null)
       const r = el.getBoundingClientRect();
       return r.width > 0 && r.bottom > 0 && r.top < height;
     }).length;
-  }, VIEW.height);
+  }, view.height);
   expect(primaries, "primary buttons on the first screen").toBeLessThanOrEqual(1);
   expect(await hasSidewaysScroll(page)).toBe(false);
   expect(await page.locator("body").innerText()).not.toMatch(/\b(undefined|null|NaN)\b/);
   expect(await seriousAxe(page)).toEqual([]);
+}
+
+/** The same checks with the phone held sideways, then upright again. */
+async function expectSidewaysScreen(page: Page, mainButton: string | RegExp | null): Promise<void> {
+  await page.setViewportSize(SIDEWAYS);
+  await expectPhoneScreen(page, mainButton);
+  await page.setViewportSize(VIEW);
+}
+
+/** The message under the code field, with the cursor back in the field and no notice above the form. */
+async function expectCodeError(page: Page, text: string): Promise<void> {
+  await expect(page.locator("#app-code-error")).toContainText(text);
+  await expect(page.getByLabel(CODE_LABEL)).toBeFocused();
+  await expect(page.getByRole("alert").filter({ hasText: text })).toHaveCount(0);
 }
 
 /** An error notice (role "alert"). */
@@ -102,7 +123,8 @@ test("S9: a member who is not an admin is told the setup page is for admins, and
   const page = await phoneOf(browser, FAKE_MEMBER);
   await password(page, FAKE_MEMBER);
   await page.goto("/admin/two-step");
-  await expectError(page, "This page is for admins.");
+  await expectNotice(page, "This page is for admins. Go to the member pages.");
+  await expect(page.getByRole("link", { name: "Go to the member pages" })).toHaveAttribute("href", "/members");
   await expect(page.getByRole("button", { name: "Set up two-step sign-in" })).toHaveCount(0);
   await expect(page.getByLabel(CODE_LABEL)).toHaveCount(0);
   await expectPhoneScreen(page, null);
@@ -114,14 +136,18 @@ test("S2: after the password an admin with two-step sign-in is asked for the cod
   await password(page, FAKE_STEP_ADMIN);
   await page.waitForURL((url) => url.pathname === "/admin/login/code");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Two-step sign-in");
+  await expect(page.getByText(LOST_PHONE)).toBeVisible();
   await expectPhoneScreen(page, "Continue");
+  await expectSidewaysScreen(page, "Continue");
   // no admin page shows before the code
   for (const target of ["/admin", "/admin/team", "/admin/settings", "/admin/guests"]) {
     await page.goto(target);
     await page.waitForURL((url) => url.pathname === "/admin/login/code");
   }
   await enterCode(page, wrongCodeFor(FAKE_STEP_ADMIN_KEY));
-  await expectError(page, "That code is not right. Check the app and try again.");
+  await expectCodeError(page, WRONG_CODE);
+  await expectPhoneScreen(page, "Continue");
+  await expectSidewaysScreen(page, "Continue");
   await page.goto("/admin");
   await page.waitForURL((url) => url.pathname === "/admin/login/code");
 
@@ -147,15 +173,39 @@ test("S5: with one admin set up, the switch in Settings cannot be turned on yet"
 
 test("S1: an admin sets up with the key, sees it is on, stays signed in, and the Team page shows the date", async ({ browser }) => {
   const page = await phoneOf(browser, FAKE_ADMIN);
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/admin/two-step");
+  await expect(page.getByText("Install one first.")).toBeVisible();
   await submit(page, page.getByRole("button", { name: "Set up two-step sign-in" }));
   await expect(page.getByTestId("two-step-qr").locator("svg")).toBeVisible();
+  await expect(page.getByText("This is a new key.")).toHaveCount(0);
+  const firstKey = (await page.getByTestId("two-step-key").innerText()).replace(/\s+/g, "");
+
+  // starting again gives a new key and says so
+  await page.reload();
+  await submit(page, page.getByRole("button", { name: "Set up two-step sign-in" }));
+  await expectNotice(page, "This is a new key. Delete the earlier entry in your app.");
   const key = (await page.getByTestId("two-step-key").innerText()).replace(/\s+/g, "");
   expect(key).toMatch(/^[A-Z2-7]{16,}$/);
+  expect(key).not.toBe(firstKey);
+  // the cursor is in the code field, the picture is about 200px, and the key can be copied on this phone
+  await expect(page.getByLabel(CODE_LABEL)).toBeFocused();
+  const qr = (await page.getByTestId("two-step-qr").boundingBox())!;
+  expect(qr.width).toBeGreaterThanOrEqual(190);
+  expect(qr.width).toBeLessThanOrEqual(224);
+  await expect(page.getByText("On this phone? Copy the key, then in your app choose 'Enter a setup key' and paste it.")).toBeVisible();
+  const copy = page.getByRole("button", { name: "Copy key" });
+  expect((await copy.boundingBox())!.height).toBeGreaterThanOrEqual(48);
+  await copy.click();
+  await expectNotice(page, "Key copied.");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(key);
   await expectPhoneScreen(page, "Turn on two-step sign-in");
+  await expectSidewaysScreen(page, "Turn on two-step sign-in");
 
   await enterCode(page, wrongCodeFor(key), "Turn on two-step sign-in");
-  await expectError(page, "That code is not right. Check the app and try again.");
+  await expectCodeError(page, WRONG_CODE);
+  await expectPhoneScreen(page, "Turn on two-step sign-in");
+  await expectSidewaysScreen(page, "Turn on two-step sign-in");
   await page.getByLabel(CODE_LABEL).fill(codeFor(key));
   await page.getByRole("button", { name: "Turn on two-step sign-in" }).click();
   await expectNotice(page, "Two-step sign-in is on for your login");
@@ -181,9 +231,10 @@ test("S8: a reset link for a login with two-step sign-in asks for the app code b
   expect(path(page)).toBe("/admin/reset");
   await expectNotice(page, "Enter the code from your authenticator app first.");
   await expect(page.getByLabel("New password", { exact: true })).toHaveCount(0);
+  await expect(page.getByText(LOST_PHONE)).toBeVisible();
   await expectPhoneScreen(page, "Continue");
   await enterCode(page, wrongCodeFor(FAKE_WAITING_ADMIN_KEY));
-  await expectError(page, "That code is not right. Check the app and try again.");
+  await expectCodeError(page, WRONG_CODE);
   await expect(page.getByLabel("New password", { exact: true })).toHaveCount(0);
 
   await page.getByLabel(CODE_LABEL).fill(codeFor(FAKE_WAITING_ADMIN_KEY));
@@ -206,6 +257,7 @@ test("S8: the member page 'Set or reset your password' asks for the app code aft
   await page.getByRole("button", { name: "Continue" }).click();
   await expectNotice(page, "Enter the code from your authenticator app first.");
   await expect(page.getByLabel("New password", { exact: true })).toHaveCount(0);
+  await expect(page.getByText(LOST_PHONE)).toBeVisible();
   await expectPhoneScreen(page, "Continue");
 
   await page.getByLabel(CODE_LABEL).fill(codeFor(FAKE_WAITING_ADMIN_KEY));
@@ -222,6 +274,8 @@ test("an admin whose new app waits for another admin sees only the waiting page,
   await waiting.getByRole("button", { name: "Continue" }).click();
   await waiting.waitForURL((url) => url.pathname === "/admin/two-step");
   await expectNotice(waiting, "Ask another admin to confirm your two-step sign-in");
+  await expect(waiting.getByText("Ask another admin to open Team and tap Confirm two-step beside your name. Then tap Check again.")).toBeVisible();
+  await expect(waiting.getByRole("link", { name: "Check again" })).toHaveAttribute("href", "/admin/two-step");
   await expectPhoneScreen(waiting, null);
   await waiting.goto("/admin/team");
   await waiting.waitForURL((url) => url.pathname === "/admin/two-step");
@@ -234,12 +288,22 @@ test("an admin whose new app waits for another admin sees only the waiting page,
   await expect(teamRow(page, FAKE_STEP_ADMIN.email).getByRole("button", { name: /Confirm two-step/ })).toHaveCount(0);
   await row.getByRole("button", { name: /Confirm two-step/ }).click();
   await expect(row).toContainText(`Confirm two-step for ${FAKE_WAITING_ADMIN.email}? Check with them first, in person or by phone, that they set it up just now.`);
+  await expect(row.getByRole("button", { name: "No, not yet" })).toBeFocused();
   await expectPhoneScreen(page, null);
+  // sideways, the confirm step sits under the row's text at the row's full width, so the email stays on one line
+  await page.setViewportSize(SIDEWAYS);
+  const dialog = (await row.getByTestId("confirm-two-step").boundingBox())!;
+  const card = (await row.boundingBox())!;
+  expect(dialog.width).toBeGreaterThan(card.width * 0.8);
+  expect(await hasSidewaysScroll(page)).toBe(false);
+  await page.setViewportSize(VIEW);
   await submit(page, row.getByRole("button", { name: "Yes, confirm" }));
   await expectNotice(page, "Confirmed. They can use the admin pages now.");
   await expect(row.getByTestId("admin-two-step")).toHaveText("Two-step sign-in: set up 1 Dec 2026, 9:30 AM");
 
-  // on the next page load the admin pages open
+  // "Check again" opens the admin pages
+  await waiting.getByRole("link", { name: "Check again" }).click();
+  await expectNotice(waiting, "Two-step sign-in is on for your login");
   await waiting.goto("/admin");
   expect(path(waiting)).toBe("/admin");
   await expect(waiting.getByRole("heading", { level: 1 })).toBeVisible();
@@ -250,8 +314,12 @@ test("S5: with enough admins set up, an admin turns the switch on after a confir
   await page.goto("/admin/settings");
   const card = page.getByTestId("two-step-switch");
   await card.scrollIntoViewIfNeeded();
+  await expect(card).toContainText("3 of 3 admins have two-step sign-in.");
   await card.getByRole("button", { name: "Turn on" }).click();
-  await expect(card).toContainText("This cannot be turned off from the website");
+  await expect(card).toContainText(
+    "Require two-step sign-in for all admins? Admins who have not set it up will see only the setup page until they do and another admin confirms them. This cannot be turned off from the website. Only the website owner can turn it off.",
+  );
+  await expect(card.getByRole("button", { name: "No, not yet" })).toBeFocused();
   // "No, not yet" changes nothing
   await card.getByRole("button", { name: "No, not yet" }).click();
   await expect(card).toContainText("Require two-step sign-in for all admins: Off");
@@ -283,6 +351,7 @@ test("S6: with the switch on, a new admin sees only the setup page, then waits, 
     await helper.goto(target);
     await helper.waitForURL((url) => url.pathname === "/admin/two-step");
   }
+  await expectNotice(helper, "Set up two-step sign-in to use the admin pages. After that, another admin confirms you on the Team page.");
   await expectPhoneScreen(helper, "Set up two-step sign-in");
   await submit(helper, helper.getByRole("button", { name: "Set up two-step sign-in" }));
   const key = (await helper.getByTestId("two-step-key").innerText()).replace(/\s+/g, "");
@@ -301,4 +370,28 @@ test("S6: with the switch on, a new admin sees only the setup page, then waits, 
   await helper.goto("/admin");
   expect(path(helper)).toBe("/admin");
   await expect(helper.getByTestId("two-step-notice")).toHaveCount(0);
+});
+
+test("a login has 5 code checks in 15 minutes: the 6th shows 'Too many tries', even with the right code", async ({ browser }) => {
+  const context = await browser.newContext({ baseURL: TWO_STEP_URL, viewport: VIEW });
+  const page = await context.newPage();
+  await password(page, FAKE_WAITING_ADMIN);
+  await page.waitForURL((url) => url.pathname === "/admin/login/code");
+  // the wrong codes this login entered earlier in the file still count
+  const counted = readStore(TWO_STEP_PORT).second_step_site_tries.filter((t) => t.user_id === FAKE_WAITING_ADMIN.id).length;
+  expect(counted).toBeLessThan(5);
+  for (let i = counted; i < 5; i++) {
+    await enterCode(page, wrongCodeFor(FAKE_WAITING_ADMIN_KEY));
+    await expectCodeError(page, WRONG_CODE);
+  }
+  await enterCode(page, wrongCodeFor(FAKE_WAITING_ADMIN_KEY));
+  await expectError(page, "Too many tries. Please wait a few minutes and try again.");
+  await expect(page.getByLabel(CODE_LABEL)).toBeFocused();
+  await expectPhoneScreen(page, "Continue");
+  await enterCode(page, codeFor(FAKE_WAITING_ADMIN_KEY));
+  await expectError(page, "Too many tries. Please wait a few minutes and try again.");
+  await page.goto("/admin");
+  await page.waitForURL((url) => url.pathname === "/admin/login/code");
+  expect(readStore(TWO_STEP_PORT).second_step_site_tries.filter((t) => t.user_id === FAKE_WAITING_ADMIN.id)).toHaveLength(5);
+  await context.close();
 });

@@ -56,7 +56,10 @@ export default async function TwoStepPage() {
       <h1 className="text-h2 font-bold text-loyal-blue">Two-step sign-in</h1>
       <div className="mt-4 space-y-4">
         {view === "set_up" ? (
-          <TwoStepSetup start={startTwoStepAction} finish={finishTwoStepAction} />
+          <>
+            {access.ctx.state === "needs_setup" && <Notice tone="info">{ADMIN_MESSAGES.needsSetupFirst}</Notice>}
+            <TwoStepSetup start={startTwoStepAction} finish={finishTwoStepAction} />
+          </>
         ) : view === "on" ? (
           <>
             <Notice tone="ok">{ADMIN_MESSAGES.twoStepOn}</Notice>
@@ -69,25 +72,32 @@ export default async function TwoStepPage() {
         ) : view === "awaiting" ? (
           <>
             <Notice tone="info">{ADMIN_MESSAGES.awaitingConfirmation}</Notice>
-            <p className="text-small text-ink-soft">They do it on the Team page. After that, open the admin pages again.</p>
+            <p className="text-small text-ink-soft">Ask another admin to open Team and tap Confirm two-step beside your name. Then tap Check again.</p>
             <p>
-              <Link href="/admin" className={linkClass}>
+              <Link href="/admin/two-step" className={`${linkClass} inline-flex min-h-11 items-center`}>
+                Check again
+              </Link>
+            </p>
+          </>
+        ) : view === "not_admin" ? (
+          <Notice tone="info">
+            {ADMIN_MESSAGES.adminsOnly}{" "}
+            <Link href="/members" className={linkClass}>
+              Go to the member pages
+            </Link>
+            .
+          </Notice>
+        ) : view === "not_available" ? (
+          <>
+            <Notice tone="info">{ADMIN_MESSAGES.twoStepNotAvailable}</Notice>
+            <p>
+              <Link href="/admin" className={`${linkClass} inline-flex min-h-11 items-center`}>
                 Go to the admin dashboard
               </Link>
             </p>
           </>
         ) : (
-          <Notice tone="error">
-            {view === "not_admin"
-              ? ADMIN_MESSAGES.adminsOnly
-              : view === "needs_password"
-                ? ADMIN_MESSAGES.needsPassword
-                : view === "not_available"
-                  ? ADMIN_MESSAGES.twoStepNotAvailable
-                  : view === "not_configured"
-                    ? ADMIN_MESSAGES.notConfigured
-                    : ADMIN_MESSAGES.unavailable}
-          </Notice>
+          <Notice tone="error">{view === "needs_password" ? ADMIN_MESSAGES.needsPassword : view === "not_configured" ? ADMIN_MESSAGES.notConfigured : ADMIN_MESSAGES.unavailable}</Notice>
         )}
         {signedInAs && view !== "on" && (
           <form action={signOutAction} className="text-small text-ink-soft">

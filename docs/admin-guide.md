@@ -205,27 +205,32 @@ Two-step sign-in adds a second step to your admin sign-in: after your password y
 ### Set it up
 1. Install an authenticator app on your phone.
 2. Sign in to the admin pages. On the **Dashboard**, tap **Set up two-step sign-in** (or open the website address followed by `/admin/two-step`).
-3. Tap **Set up two-step sign-in**. Scan the picture with the app, or type the key into it.
-4. Enter the 6 digit code the app shows and tap **Turn on two-step sign-in**. You see "Two-step sign-in is on for your login" and you stay signed in.
-5. **Team** now shows your login as set up, with the date and time.
+3. Tap **Set up two-step sign-in**. Scan the picture with the app, or type the key into it. The entry in your app is named "PTC website admin".
+4. Is the app on the same phone you are setting up on? Tap **Copy key**, then in your app choose "Enter a setup key" and paste it.
+5. Enter the 6 digit code the app shows and tap **Turn on two-step sign-in**. You see "Two-step sign-in is on for your login" and you stay signed in.
+6. If you start setting up again, the page says "This is a new key. Delete the earlier entry in your app." Delete the earlier entry, then add the new one.
+7. **Team** now shows your login as set up, with the date and time.
 
 ### Sign in after that
 1. Enter your email and password as before.
 2. Enter the 6 digit code from the app and tap **Continue**. "That code is not right" means the code was mistyped or has changed: check the app and try again.
-3. Signing in to the admin pages signs your login out on other devices that have not entered the code. Sign in there again when you need them.
-4. Want a new password? **Forgot your password?** and the member page **Set or reset my password** both ask for the app code before the new password form.
+3. If the code is refused again and again, set your phone's date and time to automatic.
+4. After 5 wrong codes in 15 minutes you see "Too many tries". The code step for your login is held for up to 15 minutes. Wait, then try again.
+5. On each device you enter the code again after 30 days.
+6. Signing in to the admin pages signs your login out on other devices that have not entered the code. Sign in there again when you need them.
+7. Want a new password? **Forgot your password?** and the member page **Set or reset my password** both ask for the app code before the new password form.
 
 ### Confirm another admin
 Sometimes an admin sees "Ask another admin to confirm your two-step sign-in" after setting up: when two-step sign-in is required for everyone, or when they set up again after losing their phone.
 1. Check with them first, in person or by phone, that they set it up just now.
 2. Open **Team**. Their row says "waiting for an admin to confirm". Check the date and time shown there with them.
-3. Tap **Confirm two-step**, then **Yes, confirm**. The admin pages open for them on their next page load.
+3. Tap **Confirm two-step**, then **Yes, confirm**. They tap **Check again** on their page and the admin pages open for them.
 
 You can never confirm your own login.
 
 ### Require it for all admins
-1. Open **Settings**, then **Two-step sign-in**. The button works once at least 2 admins have two-step sign-in, and your own login is one of them.
-2. Tap **Turn on**, then **Yes, turn on**. This cannot be turned off from the website.
+1. Open **Settings**, then **Two-step sign-in**. The button works once at least 2 admins have two-step sign-in, and your own login is one of them. The card shows how many admins have it.
+2. Tap **Turn on**, then **Yes, turn on**. This cannot be turned off from the website. Only the website owner can turn it off.
 3. From then on an admin without two-step sign-in sees only the setup page, and another admin confirms them on **Team**. The last admin with two-step sign-in cannot be removed.
 
 ### Lost or new phone
@@ -239,9 +244,10 @@ Do not remove your own authenticator app from your login in any other way. If yo
 ### For the website owner
 - Before applying the migration, check in Supabase that no admin already has a verified factor (Authentication, Users, the user, Factors). Such a login cannot use the admin pages from the moment the migration lands until the new website is live and they set up.
 - After each admin sets up, check that **Team** shows a date they recognise and that their login has exactly one verified factor in Supabase. Keep phone, WebAuthn and recovery-code MFA off for the project.
-- The optional Auth hook (README, "Supabase setup for the admin pages") holds an authenticator app for 15 minutes after 5 wrong codes. It needs a Supabase plan that offers the "MFA verification attempt" hook. While an app is held, Supabase Auth also signs that login out everywhere on each refused try.
+- The optional Auth hook (README, "Supabase setup for the admin pages") holds an authenticator app for 15 minutes after 5 wrong codes. It needs a Supabase plan that offers the "MFA verification attempt" hook.
+- The code step needs `FORMS_GATE_SECRET` on the deploy (the same value the public forms use). Without it no code is checked and the page says to try again.
 - Turning the requirement off, and clearing one admin's two-step record, are owner SQL only: see `docs/database.md` ("Two-step sign-in for admins").
-- Going back: the website works with or without the database change. To stop using two-step sign-in, turn the requirement off with that SQL, clear each admin's record the same way, and delete their factors in the Supabase dashboard.
+- Going back: the website works with or without the database change. To stop using two-step sign-in, turn the requirement off with that SQL, clear each admin's record the same way, and delete their factors in the Supabase dashboard. Run that SQL before putting an older website build live: an older build has no code step, so admins with two-step sign-in cannot open the admin pages until then.
 
 ## Never do this
 - Never share your password or a code from your authenticator app, or sign in for someone else. Each admin has their own login.

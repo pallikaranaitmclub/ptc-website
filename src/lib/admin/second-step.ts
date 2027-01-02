@@ -162,7 +162,8 @@ function maySetUp(access: AdminAccess): boolean {
 }
 
 export type SetupStart =
-  | { ok: true; key: string; uri: string }
+  /** replaced: an unfinished app from an earlier start was removed, so this key is a new one. */
+  | { ok: true; key: string; uri: string; replaced: boolean }
   | { ok: false; reason: "not_allowed" | "not_available" | "signed_out" | "unavailable" };
 
 /**
@@ -184,22 +185,24 @@ export async function startSecondStepSetup(): Promise<SetupStart> {
     const store = fakeStore();
     const session = fakeSession(cfg.signingKey, (await cookies()).get(FAKE_SESSION_COOKIE)?.value);
     if (!store || !session) return { ok: false, reason: "unavailable" };
-    for (const f of fakeFactors(store.state, session.user.id).filter((f) => f.status === "unverified")) fakeUnenrollFactor(store, session, f.id);
+    const unfinished = fakeFactors(store.state, session.user.id).filter((f) => f.status === "unverified");
+    for (const f of unfinished) fakeUnenrollFactor(store, session, f.id);
     const made = fakeEnrollFactor(store, session, serverNow());
     if ("error" in made) return { ok: false, reason: "unavailable" };
-    return { ok: true, key: made.factor.secret, uri: fakeOtpauthUri(session.user.email, made.factor.secret, SECOND_STEP_ISSUER) };
+    return { ok: true, key: made.factor.secret, uri: fakeOtpauthUri(session.user.email, made.factor.secret, SECOND_STEP_ISSUER), replaced: unfinished.length > 0 };
   }
   try {
     const supabase = await supabaseForRequest(cfg);
     const { data: factors, error: listError } = await supabase.auth.mfa.listFactors();
     if (listError || !factors) return { ok: false, reason: "unavailable" };
-    for (const f of factors.all.filter((f) => f.status === "unverified")) {
+    const unfinished = factors.all.filter((f) => f.status === "unverified");
+    for (const f of unfinished) {
       const { error } = await supabase.auth.mfa.unenroll({ factorId: f.id });
       if (error) return { ok: false, reason: "unavailable" };
     }
     const { data, error } = await supabase.auth.mfa.enroll({ factorType: "totp", issuer: SECOND_STEP_ISSUER });
     if (error || !data || data.type !== "totp" || !data.totp?.secret || !data.totp?.uri) return { ok: false, reason: "unavailable" };
-    return { ok: true, key: data.totp.secret, uri: data.totp.uri };
+    return { ok: true, key: data.totp.secret, uri: data.totp.uri, replaced: unfinished.length > 0 };
   } catch {
     formLog("warn", "admin_two_step_start_failed", {});
     return { ok: false, reason: "unavailable" };

@@ -10,7 +10,7 @@ const ctx = vi.hoisted(() => ({ current: { state: "signed_out" } as AdminContext
 vi.mock("@/lib/admin/auth", () => ({ getAdminContextForAction: async () => ctx.current }));
 const step = vi.hoisted(() => ({
   verifySecondStepCode: vi.fn<(code: string, options: { markSession: boolean }) => Promise<string>>(async () => "ok"),
-  startSecondStepSetup: vi.fn<() => Promise<unknown>>(async () => ({ ok: true, key: "TESTKEYTESTKEY23", uri: "otpauth://totp/Test:someone@example.com?secret=TESTKEYTESTKEY23" })),
+  startSecondStepSetup: vi.fn<() => Promise<unknown>>(async () => ({ ok: true, key: "TESTKEYTESTKEY23", uri: "otpauth://totp/Test:someone@example.com?secret=TESTKEYTESTKEY23", replaced: false })),
   finishSecondStepSetup: vi.fn<(code: string) => Promise<string>>(async () => "on"),
 }));
 vi.mock("@/lib/admin/second-step", () => step);
@@ -29,6 +29,8 @@ const form = (values: Record<string, string>) => {
   return fd;
 };
 const error = (message: string, fieldErrors: Record<string, string> = {}) => ({ status: "error", message, fieldErrors });
+/** A message shown under the code field, with no notice above the form. */
+const underTheField = (message: string) => error("", { code: message });
 const USER = { id: "00000000-0000-4000-8000-000000000001", email: "admin@example.com" };
 const OTHER = "00000000-0000-4000-8000-000000000002";
 
@@ -47,14 +49,14 @@ describe("the code step after the password", () => {
     expect(step.verifySecondStepCode).toHaveBeenCalledExactlyOnceWith("123456", { markSession: true });
   });
 
-  it("a wrong code says so and opens nothing", async () => {
+  it("a wrong code says so under the code field and opens nothing", async () => {
     step.verifySecondStepCode.mockResolvedValueOnce("wrong");
-    expect(await verifySignInCodeAction(IDLE, form({ code: "000000" }))).toEqual(error("That code is not right. Check the app and try again."));
+    expect(await verifySignInCodeAction(IDLE, form({ code: "000000" }))).toEqual(underTheField("That code is not right. Check the app and try again."));
   });
 
   it("anything that is not 6 digits is not sent on", async () => {
     for (const code of ["", "12345", "1234567", "abcdef"]) {
-      expect(await verifySignInCodeAction(IDLE, form({ code }))).toEqual(error(ADMIN_MESSAGES.checkForm, { code: ADMIN_MESSAGES.enterCode }));
+      expect(await verifySignInCodeAction(IDLE, form({ code }))).toEqual(underTheField(ADMIN_MESSAGES.enterCode));
     }
     expect(step.verifySecondStepCode).not.toHaveBeenCalled();
   });
@@ -74,7 +76,7 @@ describe("the code step after the password", () => {
     // this code step never records the session as checked for the admin pages
     expect(step.verifySecondStepCode).toHaveBeenCalledExactlyOnceWith("123456", { markSession: false });
     step.verifySecondStepCode.mockResolvedValueOnce("wrong");
-    expect(await verifyResetCodeAction(IDLE, form({ code: "123456" }))).toEqual(error(ADMIN_MESSAGES.wrongCode));
+    expect(await verifyResetCodeAction(IDLE, form({ code: "123456" }))).toEqual(underTheField(ADMIN_MESSAGES.wrongCode));
   });
 });
 
@@ -96,7 +98,7 @@ describe("setting up", () => {
     ["unavailable", ADMIN_MESSAGES.unavailable],
   ])("start refused (%s) shows its plain message and no picture or key", async (reason, message) => {
     step.startSecondStepSetup.mockResolvedValueOnce({ ok: false, reason });
-    expect(await startTwoStepAction()).toEqual({ status: "error", message, qr: "", key: "" });
+    expect(await startTwoStepAction()).toEqual({ status: "error", message, qr: "", key: "", replaced: false });
   });
 
   it("a right first code goes to the page that shows where the login stands", async () => {
@@ -106,7 +108,6 @@ describe("setting up", () => {
   });
 
   it.each([
-    ["wrong", ADMIN_MESSAGES.wrongCode],
     ["try_again", ADMIN_MESSAGES.unavailable],
     ["too_many", ADMIN_MESSAGES.tooManyTries],
     ["start_again", ADMIN_MESSAGES.startAgain],
@@ -117,8 +118,19 @@ describe("setting up", () => {
     expect(await finishTwoStepAction(IDLE, form({ code: "123456" }))).toEqual(error(message));
   });
 
+  it("a wrong first code shows under the code field", async () => {
+    step.finishSecondStepSetup.mockResolvedValueOnce("wrong");
+    expect(await finishTwoStepAction(IDLE, form({ code: "123456" }))).toEqual(underTheField(ADMIN_MESSAGES.wrongCode));
+  });
+
+  it("starting again after an unfinished start says the key is a new one", async () => {
+    step.startSecondStepSetup.mockResolvedValueOnce({ ok: true, key: "TESTKEYTESTKEY23", uri: "otpauth://totp/Test:someone@example.com?secret=TESTKEYTESTKEY23", replaced: true });
+    expect((await startTwoStepAction()).replaced).toBe(true);
+    expect((await startTwoStepAction()).replaced).toBe(false);
+  });
+
   it("a first code that is not 6 digits is not sent on", async () => {
-    expect(await finishTwoStepAction(IDLE, form({ code: "12 34" }))).toEqual(error(ADMIN_MESSAGES.checkForm, { code: ADMIN_MESSAGES.enterCode }));
+    expect(await finishTwoStepAction(IDLE, form({ code: "12 34" }))).toEqual(underTheField(ADMIN_MESSAGES.enterCode));
     expect(step.finishSecondStepSetup).not.toHaveBeenCalled();
   });
 });

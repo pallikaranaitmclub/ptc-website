@@ -85,7 +85,8 @@ Spec: "PTC role board: spec" (Claude Doc, approved by Suresh 11 Dec). Plan: "PTC
 - Open: does $HOME persist between scheduled runs (two-failure alert); does the T360 agenda link take a member to booking.
 
 ## Two-step sign-in for admins, started 2 Jan 2027
-- status: building
+- status: in review
 - branch: crew/admin-two-step (no PR yet)
-- Slices: database (migration 20270102090000_admin_second_step.sql, not applied anywhere) done; website (sign-in code step, setup page, Team, Settings, password pages, docs) built, reviews pending.
+- Slices: database (migration 20270102090000_admin_second_step.sql, not applied anywhere) done; website (sign-in code step, setup page, Team, Settings, password pages, docs) built; review round 1 applied to the website (each code check is counted and recorded through the database, the authenticator entry is named "PTC website admin", reviewers' wording on the screens).
+- Checks on the website slice, 2 Jan: 2405 unit tests (0 skipped, Postgres on 54329), lint, typecheck, build; e2e admin-two-step 11 passed, admin-flows, member-login, admin-a11y passed, admin-auth passed with one worker (its reset-link test fails when it runs beside another test that sets the same test login's password).
 - lessons: pending

@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { AppCodeForm } from "@/components/admin/TwoStepForms";
 import { getAdminContext } from "@/lib/admin/auth";
-import { ADMIN_MESSAGES } from "@/lib/admin/messages";
 import { signOutAction } from "../../../_actions/auth";
 import { verifySignInCodeAction } from "../../../_actions/two-step";
 
@@ -21,8 +20,7 @@ export default async function LoginCodePage() {
   return (
     <>
       <h1 className="text-h2 font-bold text-loyal-blue">Two-step sign-in</h1>
-      <p className="mt-2 text-ink-soft">{ADMIN_MESSAGES.enterCode}</p>
-      <div className="mt-6 space-y-4">
+      <div className="mt-4 space-y-4">
         <AppCodeForm action={verifySignInCodeAction} />
         <form action={signOutAction}>
           <button type="submit" className="min-h-12 font-semibold text-loyal-blue underline underline-offset-4 hover:no-underline">

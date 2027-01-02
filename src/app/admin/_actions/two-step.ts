@@ -22,15 +22,17 @@ function codeFrom(fd: FormData): string | null {
   return /^\d{6}$/.test(code) ? code : null;
 }
 
-const badCode = () => failed(ADMIN_MESSAGES.checkForm, { code: ADMIN_MESSAGES.enterCode });
+/** Shown under the code field, not as a notice above the form. */
+const badCode = () => failed("", { code: ADMIN_MESSAGES.enterCode });
+const wrongCode = () => failed("", { code: ADMIN_MESSAGES.wrongCode });
 
 /** What a code check that did not pass says, in plain words. */
-function codeMessage(result: Exclude<CodeResult, "ok">): string {
-  if (result === "wrong") return ADMIN_MESSAGES.wrongCode;
-  if (result === "too_many") return ADMIN_MESSAGES.tooManyTries;
-  if (result === "signed_out") return ADMIN_MESSAGES.signedOut;
+function codeFailed(result: Exclude<CodeResult, "ok">): AdminActionState {
+  if (result === "wrong") return wrongCode();
+  if (result === "too_many") return failed(ADMIN_MESSAGES.tooManyTries);
+  if (result === "signed_out") return failed(ADMIN_MESSAGES.signedOut);
   // try_again and unavailable
-  return ADMIN_MESSAGES.unavailable;
+  return failed(ADMIN_MESSAGES.unavailable);
 }
 
 /** /admin/login/code: the code after the password. A right code opens the admin pages. */
@@ -38,7 +40,7 @@ export async function verifySignInCodeAction(_prev: AdminActionState, fd: FormDa
   const code = codeFrom(fd);
   if (!code) return badCode();
   const result = await verifySecondStepCode(code, { markSession: true });
-  if (result !== "ok") return failed(codeMessage(result));
+  if (result !== "ok") return codeFailed(result);
   redirect("/admin");
 }
 
@@ -47,14 +49,14 @@ export async function verifyResetCodeAction(_prev: AdminActionState, fd: FormDat
   const code = codeFrom(fd);
   if (!code) return badCode();
   const result = await verifySecondStepCode(code, { markSession: false });
-  if (result !== "ok") return failed(codeMessage(result));
+  if (result !== "ok") return codeFailed(result);
   redirect("/admin/reset");
 }
 
 /** What the setup form holds after "start": the QR picture (SVG) and the key, for this admin's own login only. */
-export type TwoStepSetupState = { status: "idle" | "ready" | "error"; message: string; qr: string; key: string };
+export type TwoStepSetupState = { status: "idle" | "ready" | "error"; message: string; qr: string; key: string; replaced: boolean };
 
-const setupFailed = (message: string): TwoStepSetupState => ({ status: "error", message, qr: "", key: "" });
+const setupFailed = (message: string): TwoStepSetupState => ({ status: "error", message, qr: "", key: "", replaced: false });
 
 /** /admin/two-step, step 1: start a new authenticator app and show its QR picture and key. */
 export async function startTwoStepAction(): Promise<TwoStepSetupState> {
@@ -67,7 +69,7 @@ export async function startTwoStepAction(): Promise<TwoStepSetupState> {
   }
   // Drawn here on the server; the picture and the key go only into this answer.
   const qr = await qrSvg(start.uri, "QR code for your authenticator app");
-  return { status: "ready", message: "", qr, key: start.key };
+  return { status: "ready", message: "", qr, key: start.key, replaced: start.replaced };
 }
 
 /** /admin/two-step, step 2: the first code from the new app. */
@@ -77,7 +79,7 @@ export async function finishTwoStepAction(_prev: AdminActionState, fd: FormData)
   const result = await finishSecondStepSetup(code);
   // The page now shows where this login stands.
   if (result === "on" || result === "awaiting") redirect("/admin/two-step");
-  if (result === "wrong" || result === "try_again" || result === "too_many" || result === "signed_out") return failed(codeMessage(result));
+  if (result === "wrong" || result === "try_again" || result === "too_many" || result === "signed_out") return codeFailed(result);
   if (result === "start_again") return failed(ADMIN_MESSAGES.startAgain);
   if (result === "not_allowed") return failed(ADMIN_MESSAGES.adminsOnly);
   return failed(ADMIN_MESSAGES.unavailable);

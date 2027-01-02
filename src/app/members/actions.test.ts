@@ -318,9 +318,9 @@ describe("a login with an authenticator app sets a new password after its code",
     expect(step.verifySecondStepCode).toHaveBeenCalledExactlyOnceWith("123456", { markSession: false });
   });
 
-  it("a wrong code says so; anything that is not 6 digits is not sent on", async () => {
+  it("a wrong code says so under the code field; anything that is not 6 digits is not sent on", async () => {
     step.verifySecondStepCode.mockResolvedValueOnce("wrong");
-    expect((await verifyAppCodeAction(IDLE, form({ code: "000000" }))).message).toBe("That code is not right. Check the app and try again.");
+    expect(await verifyAppCodeAction(IDLE, form({ code: "000000" }))).toMatchObject({ status: "error", message: "", fieldErrors: { code: "That code is not right. Check the app and try again." } });
     step.verifySecondStepCode.mockClear();
     expect((await verifyAppCodeAction(IDLE, form({ code: "12345" }))).fieldErrors.code).toBeTruthy();
     expect(step.verifySecondStepCode).not.toHaveBeenCalled();
