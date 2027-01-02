@@ -484,7 +484,9 @@ or a gate that is not set up, is `42501` `not_allowed`, with no detail:
 
 Both doors take one call at a time per login (one advisory lock) and work under READ COMMITTED only. The website
 should call `admin_second_step_passed` straight after the code is accepted: until it does, that accepted code counts
-as one the website did not pass, and other code steps for the login wait.
+as one the website did not pass, and other code steps for the login wait. If the website could not report an accepted
+code, or two sign-ins of one login are accepted at the same moment, that login's code step is held for up to 15
+minutes.
 
 `admin_confirm_own_second_step()` does not ask for a checked session (the set-up page marks the session first, then
 calls it). Tries, passed challenges and checked sessions are not written to `audit_log`.

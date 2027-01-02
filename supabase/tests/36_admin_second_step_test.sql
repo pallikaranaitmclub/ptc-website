@@ -482,6 +482,12 @@ begin
   perform tests.ok((select p.prosrc ~ 'transaction_isolation' and p.prosrc ~ 'pg_advisory_xact_lock'
                       from pg_proc p where p.oid = 'public.admin_second_step_begin_try(text)'::regprocedure),
                    'DB36 tries: begin_try takes a lock per login and checks the isolation level');
+  perform tests.ok((select p.prosrc ~ 'transaction_isolation' and p.prosrc ~ 'pg_advisory_xact_lock'
+                           and p.prosrc ~ 'private\.second_step_site_tries:'
+                      from pg_proc p where p.oid = 'public.admin_second_step_passed(text, boolean, uuid)'::regprocedure)
+                   and (select p.prosrc ~ 'private\.second_step_site_tries:'
+                          from pg_proc p where p.oid = 'public.admin_second_step_begin_try(text)'::regprocedure),
+                   'DB36 tries: passed takes the same lock per login and checks the isolation level');
 end $$;
 rollback;
 
@@ -489,6 +495,17 @@ begin isolation level repeatable read;
 select tests.as_session(tests.admin_id(), 'aal1', array['password']);
 select tests.throws(format('select public.admin_second_step_begin_try(%L)', tests.gate()), '42501',
                     'DB36 tries: a try under REPEATABLE READ is refused', 'not_allowed');
+rollback;
+
+begin isolation level repeatable read;
+select tests.add_factor(tests.user_id());
+insert into auth.mfa_challenges (id, factor_id, verified_at)
+select '00000000-0000-4000-a000-0000000005ec', f.id, clock_timestamp() from auth.mfa_factors f where f.user_id = tests.user_id();
+select tests.as_session(tests.user_id(), 'aal2', array['password', 'totp']);
+select tests.throws(format('select public.admin_second_step_passed(%L, false, %L)', tests.gate(), '00000000-0000-4000-a000-0000000005ec'),
+                    '42501', 'DB36 tries: a pass under REPEATABLE READ is refused', 'not_allowed');
+select tests.throws(format('select public.admin_second_step_passed(%L, true, %L)', tests.gate(), '00000000-0000-4000-a000-0000000005ec'),
+                    '42501', 'DB36 tries: a marked pass under REPEATABLE READ is refused', 'not_allowed');
 rollback;
 
 -- Marking a session as checked
@@ -712,7 +729,7 @@ rollback;
 begin;
 do $$
 declare
-  fid uuid; outside uuid; w1 uuid; w2 uuid; r boolean; s record; n bigint; f2 uuid;
+  fid uuid; outside uuid; w1 uuid; w2 uuid; w3 uuid; r boolean; s record; n bigint; f2 uuid;
   dev2 constant uuid := '00000000-0000-4000-a000-0000000005ea';
   gate constant text := tests.gate();
 begin
@@ -770,7 +787,23 @@ begin
   perform tests.as_session(tests.admin_id(), 'aal1', array['password']);
   r := public.admin_second_step_begin_try(gate);
   perform tests.ok(r is false, 'DB36 outside: still waiting 14 minutes after that code');
+  -- the pass door holds to the same 15 minutes by itself, with no begin_try before it
   perform tests.as_owner();
+  delete from auth.mfa_challenges where id = w1;
+  w3 := tests.accepted_challenge(tests.admin_id());
+  perform tests.as_session(tests.admin_id(), 'aal2', array['password', 'totp']);
+  perform tests.throws(format('select public.admin_second_step_passed(%L, true, %L)', gate, w3), '42501',
+                       'DB36 outside: a marked pass 14 minutes after that code is refused by the pass door itself',
+                       'not_allowed');
+  perform tests.as_owner();
+  perform tests.accept_challenge(outside, clock_timestamp() - interval '16 minutes');
+  perform tests.as_session(tests.admin_id(), 'aal2', array['password', 'totp']);
+  perform tests.lives(format('select public.admin_second_step_passed(%L, true, %L)', gate, w3),
+                      'DB36 outside: the same marked pass works once that code is 16 minutes old');
+  perform tests.ok(public.is_admin() is true, 'DB36 outside: and the session is then an admin session');
+  perform tests.as_owner();
+  delete from private.second_step_sessions;
+  w1 := tests.add_challenge(fid);
   perform tests.accept_challenge(outside, clock_timestamp() - interval '16 minutes');
   perform tests.accept_challenge(w1, clock_timestamp() - interval '16 minutes');
   perform tests.as_session(tests.admin_id(), 'aal1', array['password']);

@@ -615,7 +615,9 @@ begin
    where p.passed_at < v_now - interval '24 hours';
 
   -- The challenge: of a verified authenticator app of the caller,
-  -- accepted in the last 2 minutes, not passed before.
+  -- accepted in the last 2 minutes, not passed before. Supabase Auth
+  -- writes the time of acceptance and this door reads the database
+  -- clock, so the rule needs the two clocks to agree within 2 minutes.
   select f.id into v_factor
     from auth.mfa_challenges c
     join auth.mfa_factors f on f.id = c.factor_id
