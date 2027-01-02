@@ -7,7 +7,7 @@ import { PHOTO_KINDS } from "@/lib/forms/backend/types";
 import { MEDIA_LIMITS } from "@/lib/media/files";
 import { fakeSignedReadUrl, fakeUploadUrl, findObject, publicFileAllowed, publicFileExists } from "@/lib/media/fake-storage";
 import { isStoredPath, joinPath } from "@/lib/media/paths";
-import { fakeConfirmSecondStep, fakeIsAdmin, fakeRequireSecondStep, fakeSecondStepConfirmed, fakeSecondStepOf, fakeSecondStepState, type FakeStep } from "./fake-second-step";
+import { ANY_APP, fakeConfirmSecondStep, fakeForgetCheckedSessions, fakeIsAdmin, fakeRequireSecondStep, fakeSecondStepConfirmed, fakeSecondStepOf, fakeSecondStepState, type FakeStep } from "./fake-second-step";
 import { FAKE_USERS } from "./fake-users";
 import { computeVisitorStats } from "./visitors";
 import {
@@ -110,7 +110,7 @@ export class FakeAdminData implements AdminData {
     private readonly newId: () => string = () => crypto.randomUUID(),
     secondStep: FakeStep | boolean = false,
   ) {
-    this.secondStep = typeof secondStep === "boolean" ? { passed: secondStep, checked: secondStep } : secondStep;
+    this.secondStep = typeof secondStep === "boolean" ? { passed: secondStep, checkedWith: secondStep ? ANY_APP : null } : secondStep;
   }
 
   private readonly secondStep: FakeStep;
@@ -1251,6 +1251,7 @@ export class FakeAdminData implements AdminData {
     if (rest.length === 0) throw new AdminError("last_admin");
     if (this.s.admin_security.second_step_required && !rest.some((a) => fakeSecondStepConfirmed(this.s, a.user_id))) throw new AdminError("last_admin", "confirmed");
     this.s.admin_users = rest;
+    fakeForgetCheckedSessions(this.s, userId);
     this.audit("admin_users", userId, "delete", ["user_id", "added_by"]);
     this.save();
   }

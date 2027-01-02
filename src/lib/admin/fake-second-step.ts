@@ -5,38 +5,68 @@
  * same cases against these and against the real SQL functions.
  *
  * `passed` everywhere means: this session passed the authenticator app code
- * (the token's aal is aal2 and its amr lists totp). `checked` means: the
- * website checked that code for this session in the last 30 days
- * (private.session_checked()).
+ * (the token's aal is aal2 and its amr lists totp). `checkedWith` is the app
+ * the website checked that code with for this session in the last 30 days
+ * (the factor_id of its row in private.second_step_sessions), or null.
  */
 import type { FakeAdminRow, FakeState, FakeStore } from "@/lib/forms/backend/fake";
 import { AdminError, type AdminRow, type SecondStepState } from "./types";
 
-/** What a session's token and the checked-session rows say about the caller. */
-export type FakeStep = { passed: boolean; checked: boolean };
+/**
+ * What a session's token and the checked-session rows say about the caller.
+ * checkedWith "any" stands for "checked with whichever app is asked about"
+ * (tests that are not about the code step).
+ */
+export type FakeStep = { passed: boolean; checkedWith: string | null };
+export const ANY_APP = "any";
 
 const MINUTE = 60_000;
 const TRY_WINDOW = 15 * MINUTE;
 const TRIES = 5;
 const CHECKED_FOR = 30 * 24 * 60 * MINUTE;
+const ACCEPTED_FOR = 2 * MINUTE;
+const PASSED_KEPT = 24 * 60 * MINUTE;
 
-/** private.session_checked() */
-export function fakeSessionChecked(s: FakeState, userId: string, sessionId: string | null, at: Date): boolean {
-  if (!sessionId) return false;
-  return s.second_step_sessions.some((c) => c.session_id === sessionId && c.user_id === userId && Date.parse(c.checked_at) > at.getTime() - CHECKED_FOR);
+/** The app of the session's row in private.second_step_sessions, when the row is under 30 days old. */
+export function fakeSessionCheckedWith(s: FakeState, userId: string, sessionId: string | null, at: Date): string | null {
+  if (!sessionId) return null;
+  return s.second_step_sessions.find((c) => c.session_id === sessionId && c.user_id === userId && Date.parse(c.checked_at) > at.getTime() - CHECKED_FOR)?.factor_id ?? null;
 }
 
-/** The FakeStep of a session: `passed` from its token, `checked` from the rows. */
+/** The FakeStep of a session: `passed` from its token, `checkedWith` from the rows. */
 export function fakeStepOf(s: FakeState, userId: string, passed: boolean, sessionId: string | null, at: Date): FakeStep {
-  return { passed, checked: fakeSessionChecked(s, userId, sessionId, at) };
+  return { passed, checkedWith: fakeSessionCheckedWith(s, userId, sessionId, at) };
 }
 
-/** public.admin_second_step_begin_try(): one try counted, or false when the login has 5 in the last 15 minutes. */
+/** private.session_checked(p_factor_id) */
+const checkedWithApp = (step: FakeStep, factorId: string) => step.checkedWith === ANY_APP || step.checkedWith === factorId;
+
+/**
+ * private.second_step_accepted_elsewhere(): was a code accepted for this
+ * login after `since`, in a check the website did not pass (`except` aside)?
+ * Any app of the login counts.
+ */
+function acceptedElsewhere(s: FakeState, userId: string, since: number, except: string | null): boolean {
+  return s.mfa_challenges.some(
+    (c) =>
+      c.verified_at !== null &&
+      Date.parse(c.verified_at) > since &&
+      c.id !== except &&
+      s.mfa_factors.some((f) => f.id === c.factor_id && f.user_id === userId) &&
+      !s.second_step_passed_challenges.some((p) => p.challenge_id === c.id),
+  );
+}
+
+/**
+ * public.admin_second_step_begin_try(): one try counted, or false when the
+ * login has 5 in the last 15 minutes, or when a code was accepted for the
+ * login in the last 15 minutes that the website did not pass.
+ */
 export function fakeBeginSecondStepTry(store: FakeStore, gateOk: boolean, userId: string | null, at: Date): boolean {
   if (!gateOk || !userId) throw new AdminError("not_allowed");
   const s = store.state;
   s.second_step_site_tries = s.second_step_site_tries.filter((t) => t.user_id !== userId || Date.parse(t.tried_at) >= at.getTime() - TRY_WINDOW);
-  if (s.second_step_site_tries.filter((t) => t.user_id === userId).length >= TRIES) {
+  if (s.second_step_site_tries.filter((t) => t.user_id === userId).length >= TRIES || acceptedElsewhere(s, userId, at.getTime() - TRY_WINDOW, null)) {
     store.persist();
     return false;
   }
@@ -45,23 +75,73 @@ export function fakeBeginSecondStepTry(store: FakeStore, gateOk: boolean, userId
   return true;
 }
 
-/** public.admin_second_step_passed(): takes back the newest try; with markSession records the session (needs the app code passed and a session id). */
-export function fakeSecondStepPassed(store: FakeStore, gateOk: boolean, caller: { userId: string | null; passed: boolean; sessionId: string | null }, markSession: boolean, at: Date): void {
+/**
+ * public.admin_second_step_passed(): called after the code was accepted for
+ * the website's own challenge. The challenge must belong to a verified
+ * authenticator app of the caller, be accepted in the last 2 minutes and not
+ * be passed before. It is recorded as passed and the newest try is taken
+ * back. With markSession the session is also recorded as checked, with the
+ * app; that needs the app code passed, a session id, and no other code
+ * accepted for the login in the last 15 minutes unless the website passed it.
+ * A refusal changes nothing (but the 24 hour clean-up), as one transaction does.
+ */
+export function fakeSecondStepPassed(
+  store: FakeStore,
+  gateOk: boolean,
+  caller: { userId: string | null; passed: boolean; sessionId: string | null },
+  markSession: boolean,
+  challengeId: string | null,
+  at: Date,
+): void {
   const { userId } = caller;
   if (!gateOk || !userId) throw new AdminError("not_allowed");
-  // a refusal undoes the whole call, as one transaction does
-  if (markSession && (!caller.sessionId || !caller.passed)) throw new AdminError("not_allowed");
   const s = store.state;
+  const now = at.getTime();
+  const challenge = s.mfa_challenges.find((c) => c.id === challengeId);
+  const app = challenge && s.mfa_factors.find((f) => f.id === challenge.factor_id && f.user_id === userId && f.status === "verified" && f.factor_type === "totp");
+  const passedBefore = (id: string) => s.second_step_passed_challenges.some((p) => p.challenge_id === id && Date.parse(p.passed_at) >= now - PASSED_KEPT);
+  if (!challenge || !app || challenge.verified_at === null || Date.parse(challenge.verified_at) <= now - ACCEPTED_FOR || passedBefore(challenge.id)) throw new AdminError("not_allowed");
+  if (markSession && (!caller.sessionId || !caller.passed)) throw new AdminError("not_allowed");
+  s.second_step_passed_challenges = s.second_step_passed_challenges.filter((p) => Date.parse(p.passed_at) >= now - PASSED_KEPT);
+  if (markSession && acceptedElsewhere(s, userId, now - TRY_WINDOW, challenge.id)) throw new AdminError("not_allowed");
+
+  s.second_step_passed_challenges.push({ challenge_id: challenge.id, user_id: userId, passed_at: at.toISOString() });
   let newest = -1;
   s.second_step_site_tries.forEach((t, i) => {
     if (t.user_id === userId && (newest < 0 || t.tried_at >= s.second_step_site_tries[newest].tried_at)) newest = i;
   });
   if (newest >= 0) s.second_step_site_tries.splice(newest, 1);
   if (markSession) {
-    s.second_step_sessions = s.second_step_sessions.filter((c) => c.user_id !== userId || Date.parse(c.checked_at) > at.getTime() - CHECKED_FOR);
-    if (!s.second_step_sessions.some((c) => c.session_id === caller.sessionId)) s.second_step_sessions.push({ session_id: caller.sessionId!, user_id: userId, checked_at: at.toISOString() });
+    s.second_step_sessions = s.second_step_sessions.filter((c) => c.user_id !== userId || Date.parse(c.checked_at) > now - CHECKED_FOR);
+    const row = s.second_step_sessions.find((c) => c.session_id === caller.sessionId);
+    if (!row) s.second_step_sessions.push({ session_id: caller.sessionId!, user_id: userId, factor_id: app.id, checked_at: at.toISOString() });
+    else if (row.user_id === userId && row.factor_id !== app.id) Object.assign(row, { factor_id: app.id, checked_at: at.toISOString() });
   }
   store.persist();
+}
+
+/** The trigger on public.admin_users: a removed admin's checked sessions go with the row. */
+export function fakeForgetCheckedSessions(s: FakeState, userId: string): void {
+  s.second_step_sessions = s.second_step_sessions.filter((c) => c.user_id !== userId);
+}
+
+/**
+ * TEST HELPER, not part of the sign-in: what the store holds when a code was
+ * accepted for a login's authenticator app somewhere other than this
+ * website's code step. Adds an accepted code check for the login's verified
+ * app (or the given one) that the website has not passed. Returns its id.
+ */
+export function fakeTestCodeAcceptedElsewhere(store: FakeStore, userId: string, at: Date, id: string, factorId?: string): string {
+  const s = store.state;
+  const app = factorId
+    ? s.mfa_factors.find((f) => f.id === factorId)
+    : verifiedFactors(s, userId)
+        .filter((f) => f.factor_type === "totp")
+        .sort((a, b) => b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id))[0];
+  if (!app) throw new Error("test helper: the login has no such authenticator app");
+  s.mfa_challenges.push({ id, factor_id: app.id, created_at: at.toISOString(), verified_at: at.toISOString() });
+  store.persist();
+  return id;
 }
 
 const verifiedFactors = (s: FakeState, userId: string) => s.mfa_factors.filter((f) => f.user_id === userId && f.status === "verified");
@@ -78,7 +158,7 @@ export function fakeSecondStepConfirmed(s: FakeState, userId: string): boolean {
 export function fakeIsAdmin(s: FakeState, userId: string, step: FakeStep): boolean {
   const row = s.admin_users.find((a) => a.user_id === userId);
   if (!row) return false;
-  if (row.second_step_factor_id) return fakeSecondStepConfirmed(s, userId) && step.passed && step.checked;
+  if (row.second_step_factor_id) return fakeSecondStepConfirmed(s, userId) && step.passed && checkedWithApp(step, row.second_step_factor_id);
   return !s.admin_security.second_step_required && verifiedFactors(s, userId).length === 0;
 }
 
@@ -93,7 +173,8 @@ export function fakeSecondStepState(s: FakeState, userId: string, step: FakeStep
     confirmed: fakeSecondStepConfirmed(s, userId),
     aal2: step.passed,
     recorded: Boolean(row.second_step_factor_id),
-    checked: step.checked,
+    // private.session_checked_with_current_app(): the session row names an app the login still has set up
+    checked: step.checkedWith === ANY_APP || verifiedFactors(s, userId).some((f) => f.id === step.checkedWith),
   };
 }
 
@@ -138,6 +219,8 @@ export function fakeConfirmSecondStep(store: FakeStore, userId: string, step: Fa
   const app = onlyVerifiedApp(s, targetId);
   if (Date.parse(app.created_at) < Date.parse(row.created_at)) throw new AdminError("second_step", "second_step_older_than_admin");
   if (row.second_step_factor_id === app.id) return; // already confirmed with this app
+  // sessions checked with an earlier app are of no use now
+  s.second_step_sessions = s.second_step_sessions.filter((c) => c.user_id !== targetId || c.factor_id === app.id);
   record(store, row, app.id, userId, at);
 }
 

@@ -7,7 +7,7 @@ import { serverNow } from "@/lib/test-clock";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getAdminAccessForAction, passedSecondStep, supabaseForRequest, type AdminAccess } from "./auth";
 import { readAdminAuthConfig, type AdminAuthConfig } from "./auth-config";
-import { FAKE_SESSION_COOKIE, fakeEnrollFactor, fakeFactors, fakeOtpauthUri, fakeSession, fakeUnenrollFactor, fakeVerifyFactor, type FakeMfaError } from "./fake-auth";
+import { FAKE_SESSION_COOKIE, fakeEnrollFactor, fakeFactors, fakeOtpauthUri, fakeSession, fakeChallengeFactor, fakeUnenrollFactor, fakeVerifyChallenge, type FakeMfaError } from "./fake-auth";
 import { fakeBeginSecondStepTry, fakeConfirmOwnSecondStep, fakeSecondStepPassed } from "./fake-second-step";
 import { hasPasswordSignIn } from "./recovery";
 import { beginSecondStepTry, confirmOwnSecondStep, secondStepPassed } from "./supabase-data";
@@ -61,6 +61,7 @@ function fakeStore(): FakeStore | null {
 type AuthErr = { code?: string; status?: number };
 
 export type CodeResult = "ok" | "wrong" | "try_again" | "too_many" | "signed_out" | "unavailable";
+type CodeFailure = Exclude<CodeResult, "ok" | "signed_out">;
 
 /**
  * What Supabase Auth answers to a code (error codes:
@@ -84,12 +85,12 @@ async function setFakeSession(value: string): Promise<void> {
   (await cookies()).set(FAKE_SESSION_COOKIE, value, { httpOnly: true, sameSite: "lax", path: "/", secure: false });
 }
 
-/** After Auth accepted a code on the fake: the new session takes back the counted try and, when asked, is recorded as checked. */
-function fakePassed(store: FakeStore, key: string, cookie: string, markSession: boolean): boolean {
+/** After Auth accepted a code on the fake: the website's code check is recorded as passed, the counted try taken back and, when asked, the new session recorded as checked. */
+function fakePassed(store: FakeStore, key: string, cookie: string, markSession: boolean, challengeId: string): boolean {
   const fresh = fakeSession(key, cookie);
   if (!fresh) return false;
   try {
-    fakeSecondStepPassed(store, true, { userId: fresh.user.id, passed: passedSecondStep(fresh), sessionId: fresh.sessionId }, markSession, serverNow());
+    fakeSecondStepPassed(store, true, { userId: fresh.user.id, passed: passedSecondStep(fresh), sessionId: fresh.sessionId }, markSession, challengeId, serverNow());
     return true;
   } catch {
     return false;
@@ -97,9 +98,9 @@ function fakePassed(store: FakeStore, key: string, cookie: string, markSession: 
 }
 
 /** The same on the database, with the session's new token. False: it could not be done, and the session is not treated as checked. */
-async function supabasePassed(supabase: SupabaseClient, gate: string, markSession: boolean): Promise<boolean> {
+async function supabasePassed(supabase: SupabaseClient, gate: string, markSession: boolean, challengeId: string): Promise<boolean> {
   try {
-    await secondStepPassed(supabase, gate, markSession);
+    await secondStepPassed(supabase, gate, markSession, challengeId);
     return true;
   } catch (e) {
     formLog("warn", "admin_code_pass_failed", { code: isAdminError(e) ? e.code : null });
@@ -108,11 +109,38 @@ async function supabasePassed(supabase: SupabaseClient, gate: string, markSessio
 }
 
 /**
+ * One code check for one app, the same on all four code steps: the website
+ * starts its own challenge, Auth checks the code for it, and the moment
+ * Auth accepts, the database is told which challenge passed
+ * (admin_second_step_passed) before anything else is done. "ok" only when
+ * both said yes.
+ */
+async function checkCodeWithSupabase(supabase: SupabaseClient, gate: string, factorId: string, code: string, markSession: boolean): Promise<"ok" | CodeFailure> {
+  const { data: challenge, error: challengeError } = await supabase.auth.mfa.challenge({ factorId });
+  if (challengeError) return codeFailure(challengeError);
+  if (!challenge?.id) return "unavailable";
+  const { error } = await supabase.auth.mfa.verify({ factorId, challengeId: challenge.id, code });
+  if (error) return codeFailure(error);
+  return (await supabasePassed(supabase, gate, markSession, challenge.id)) ? "ok" : "unavailable";
+}
+
+/** The same on the fake sign-in. The new session cookie is set after the database was told. */
+async function checkCodeWithFake(store: FakeStore, key: string, session: NonNullable<ReturnType<typeof fakeSession>>, factorId: string, code: string, markSession: boolean): Promise<"ok" | CodeFailure> {
+  const challenge = fakeChallengeFactor(store, session, factorId, serverNow());
+  if ("error" in challenge) return fakeFailure(challenge.error);
+  const result = fakeVerifyChallenge(store, key, session, factorId, challenge.id, code, serverNow());
+  if ("error" in result) return fakeFailure(result.error);
+  const told = fakePassed(store, key, result.cookie, markSession, challenge.id);
+  await setFakeSession(result.cookie);
+  return told ? "ok" : "unavailable";
+}
+
+/**
  * The code step: checks the 6 digit code against the login's authenticator
- * app. The try is counted first; a login that has used its 5 checks in 15
- * minutes gets "too_many" and Auth is not asked. The challenge and the check
- * run in one Auth call. A right code makes this session one that passed the
- * code (the session cookies are replaced).
+ * app. The try is counted first; when the database says to wait (5 checks
+ * in 15 minutes) the answer is "too_many" and Auth is not asked. A right
+ * code makes this session one that passed the code (the session cookies are
+ * replaced).
  *
  * markSession: true for the admin sign-in, where the session is then
  * recorded as checked by the website (only a session signed in with the
@@ -131,24 +159,19 @@ export async function verifySecondStepCode(code: string, { markSession }: { mark
     if (!fakeBeginSecondStepTry(store, true, session.user.id, serverNow())) return "too_many";
     const app = fakeFactors(store.state, session.user.id).find((f) => f.status === "verified");
     if (!app) return "unavailable";
-    const result = fakeVerifyFactor(store, cfg.signingKey, session, app.id, given, serverNow());
-    if ("error" in result) return fakeFailure(result.error);
-    await setFakeSession(result.cookie);
-    return fakePassed(store, cfg.signingKey, result.cookie, markSession && hasPasswordSignIn(session)) ? "ok" : "unavailable";
+    return checkCodeWithFake(store, cfg.signingKey, session, app.id, given, markSession && hasPasswordSignIn(session));
   }
   try {
     const supabase = await supabaseForRequest(cfg);
     const { data: claims, error: claimsError } = await supabase.auth.getClaims();
     if (claimsError || typeof claims?.claims?.sub !== "string") return "signed_out";
+    const mark = markSession && hasPasswordSignIn(claims.claims as { amr?: unknown });
     if (!(await beginSecondStepTry(supabase, gate))) return "too_many";
     const { data: factors, error: listError } = await supabase.auth.mfa.listFactors();
     if (listError || !factors) return listError?.status === 401 || listError?.status === 403 ? "signed_out" : "unavailable";
     const app = factors.totp[0];
     if (!app) return "unavailable";
-    const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId: app.id, code: given });
-    if (error) return codeFailure(error);
-    const mark = markSession && hasPasswordSignIn(claims.claims as { amr?: unknown });
-    return (await supabasePassed(supabase, gate, mark)) ? "ok" : "unavailable";
+    return await checkCodeWithSupabase(supabase, gate, app.id, given, mark);
   } catch {
     formLog("warn", "admin_code_check_failed", {});
     return "unavailable";
@@ -236,10 +259,8 @@ export async function finishSecondStepSetup(code: string): Promise<SetupFinish> 
     const app = fakeFactors(store.state, session.user.id).find((f) => f.status === "unverified");
     if (!app) return "start_again";
     if (!fakeBeginSecondStepTry(store, true, session.user.id, serverNow())) return "too_many";
-    const result = fakeVerifyFactor(store, cfg.signingKey, session, app.id, given, serverNow());
-    if ("error" in result) return fakeFailure(result.error);
-    await setFakeSession(result.cookie);
-    if (!fakePassed(store, cfg.signingKey, result.cookie, true)) return "unavailable";
+    const checked = await checkCodeWithFake(store, cfg.signingKey, session, app.id, given, true);
+    if (checked !== "ok") return checked;
     return recordFake(store, session.user.id);
   }
   try {
@@ -249,9 +270,8 @@ export async function finishSecondStepSetup(code: string): Promise<SetupFinish> 
     const app = factors.all.find((f) => f.status === "unverified" && f.factor_type === "totp");
     if (!app) return "start_again";
     if (!(await beginSecondStepTry(supabase, gate))) return "too_many";
-    const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId: app.id, code: given });
-    if (error) return codeFailure(error);
-    if (!(await supabasePassed(supabase, gate, true))) return "unavailable";
+    const checked = await checkCodeWithSupabase(supabase, gate, app.id, given, true);
+    if (checked !== "ok") return checked;
     return await recordSupabase(supabase);
   } catch {
     formLog("warn", "admin_two_step_finish_failed", {});

@@ -16,7 +16,8 @@ import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { FakeStore } from "@/lib/forms/backend/fake";
 import { FakeAdminData } from "./fake-data";
-import { fakeBeginSecondStepTry, fakeConfirmOwnSecondStep, fakeSecondStepPassed, fakeSecondStepState, fakeStepOf } from "./fake-second-step";
+import { forgetFactors } from "./fake-auth";
+import { fakeBeginSecondStepTry, fakeConfirmOwnSecondStep, fakeSecondStepPassed, fakeSecondStepState, fakeStepOf, fakeTestCodeAcceptedElsewhere } from "./fake-second-step";
 import { FAKE_ADMIN, FAKE_HELPER, FAKE_MEMBER, FAKE_PROFILE_MEMBER, FAKE_UNCONFIRMED, FAKE_USERS } from "./fake-users";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readSecondStepState, SupabaseAdminData, toAdminError } from "./supabase-data";
@@ -25,9 +26,11 @@ import { isAdminError } from "./types";
 type Who = typeof FAKE_ADMIN;
 /**
  * `code`: the caller's session passed the authenticator app code (token aal2,
- * amr totp). Such a caller's session is also one the website checked the code
- * for (admin_second_step_passed is called for it first), unless `mark` is
- * false. `sid`: the token's session_id; each login has one by default.
+ * amr totp). Such a caller has also just been through the website's code
+ * step, unless `mark` is false: a code is accepted for the login's verified
+ * app and admin_second_step_passed is called for it with marking, before the
+ * call itself (when the login has no such app, or the door refuses, nothing
+ * is recorded). `sid`: the token's session_id; each login has one by default.
  */
 type Caller = { as: Who; code?: boolean; mark?: false; sid?: string };
 type Call =
@@ -38,9 +41,11 @@ type Call =
   | ({ op: "confirm" | "remove"; target: Who } & Caller)
   // the doors of the website's code step; `gate` is the gate secret sent (the right one unless given)
   | ({ op: "beginTry"; gate?: string } & Caller)
-  | ({ op: "passed"; markSession: boolean; gate?: string } & Caller)
-  // time passing: every counted try, or every checked session, becomes this many minutes older
-  | { op: "age"; what: "tries" | "sessions"; minutes: number }
+  | ({ op: "passed"; markSession: boolean; challenge: string | null; gate?: string } & Caller)
+  // time passing: every counted try, checked session or code check becomes this many minutes older
+  | { op: "age"; what: "tries" | "sessions" | "challenges"; minutes: number }
+  // what Supabase Auth holds, set directly: a code check for a login's app (its newest verified one unless `factor` is given), accepted just now or not accepted
+  | { op: "accept"; id: string; of: Who; factor?: string; accepted: boolean }
   // what Supabase Auth holds, set directly: an authenticator app of a login, and taking it away
   | { op: "factor"; id: string; of: Who; status: "verified" | "unverified"; createdAt: string }
   | { op: "dropFactor"; id: string };
@@ -89,8 +94,12 @@ const pw = (as: Who): Caller => ({ as });
 /** A session that passed the app code and that the website has not checked the code for. */
 const codeOnly = (as: Who, sid?: string): Caller => ({ as, code: true, mark: false, sid });
 const beginTry = (c: Caller, gate?: string): Call => ({ op: "beginTry", gate, ...c });
-const passed = (c: Caller, markSession: boolean, gate?: string): Call => ({ op: "passed", markSession, gate, ...c });
-const age = (what: "tries" | "sessions", minutes: number): Call => ({ op: "age", what, minutes });
+const passed = (c: Caller, markSession: boolean, challenge: string | null, gate?: string): Call => ({ op: "passed", markSession, challenge, gate, ...c });
+const age = (what: "tries" | "sessions" | "challenges", minutes: number): Call => ({ op: "age", what, minutes });
+/** A code accepted by Supabase Auth for a login's app, which the website has not passed (yet). */
+const accept = (id: string, of: Who, options: { factor?: string; accepted?: boolean } = {}): Call => ({ op: "accept", id, of, factor: options.factor, accepted: options.accepted ?? true });
+const [C1, C2, C3, C4, C5] = [1, 2, 3, 4, 5].map((n) => `c0de0000-0000-4000-8000-00000000000${n}`);
+const UNKNOWN_CHALLENGE = "c0de0000-0000-4000-8000-0000000000ee";
 const OTHER_SESSION = "5e550000-0000-4000-8000-0000000000ff";
 const DAY = 24 * 60;
 
@@ -129,7 +138,7 @@ const SECOND_STEP_CASES: { name: string; calls: Call[]; expected: Outcome[] }[] 
   {
     name: "an app that is not finished setting up counts for nothing",
     calls: [factor(F1, FAKE_ADMIN, "unverified"), isAdmin(pw(FAKE_ADMIN)), confirmOwn(withCode(FAKE_ADMIN)), state(pw(FAKE_ADMIN))],
-    expected: ["ok", YES, "error:second_step second_step_not_set_up", st(true, false, false, false, false, false, true)],
+    expected: ["ok", YES, "error:second_step second_step_not_set_up", st(true, false, false, false, false, false, false)],
   },
   {
     name: "recording one's own app works once",
@@ -162,7 +171,8 @@ const SECOND_STEP_CASES: { name: string; calls: Call[]; expected: Outcome[] }[] 
       ...TWO_OK,
       "ok",
       NO,
-      st(true, false, false, false, false, true, true),
+      // the session was checked with the app that is gone
+      st(true, false, false, false, false, true, false),
       "ok",
       "error:second_step second_step_already_recorded",
       NO,
@@ -272,27 +282,29 @@ const SECOND_STEP_CASES: { name: string; calls: Call[]; expected: Outcome[] }[] 
       isAdmin(codeOnly(FAKE_ADMIN, OTHER_SESSION)),
       state(codeOnly(FAKE_ADMIN, OTHER_SESSION)),
       list(FAKE_ADMIN),
-      passed(codeOnly(FAKE_ADMIN, OTHER_SESSION), true),
+      accept(C1, FAKE_ADMIN),
+      passed(codeOnly(FAKE_ADMIN, OTHER_SESSION), true, C1),
       isAdmin(codeOnly(FAKE_ADMIN, OTHER_SESSION)),
       state(codeOnly(FAKE_ADMIN, OTHER_SESSION)),
     ],
-    expected: ["ok", "ok", NO, st(true, false, true, true, true, true, false), "error:not_allowed", "ok", YES, st(true, false, true, true, true, true, true)],
+    expected: ["ok", "ok", NO, st(true, false, true, true, true, true, false), "error:not_allowed", "ok", "ok", YES, st(true, false, true, true, true, true, true)],
   },
   {
     name: "a session is recorded as checked only with the app code passed, a session id and the gate",
     calls: [
       factor(F1, FAKE_ADMIN),
       confirmOwn(withCode(FAKE_ADMIN)),
-      passed({ as: FAKE_ADMIN, sid: OTHER_SESSION }, true),
-      passed(codeOnly(FAKE_ADMIN, "not-a-session-id"), true),
-      passed(codeOnly(FAKE_ADMIN, OTHER_SESSION), true, "not the gate"),
-      passed(codeOnly(FAKE_ADMIN, OTHER_SESSION), true, ""),
+      accept(C1, FAKE_ADMIN),
+      passed({ as: FAKE_ADMIN, sid: OTHER_SESSION }, true, C1),
+      passed(codeOnly(FAKE_ADMIN, "not-a-session-id"), true, C1),
+      passed(codeOnly(FAKE_ADMIN, OTHER_SESSION), true, C1, "not the gate"),
+      passed(codeOnly(FAKE_ADMIN, OTHER_SESSION), true, C1, ""),
       isAdmin(codeOnly(FAKE_ADMIN, OTHER_SESSION)),
       // without recording, a pass is fine from any signed-in session
-      passed({ as: FAKE_ADMIN, sid: OTHER_SESSION }, false),
+      passed({ as: FAKE_ADMIN, sid: OTHER_SESSION }, false, C1),
       isAdmin(codeOnly(FAKE_ADMIN, OTHER_SESSION)),
     ],
-    expected: ["ok", "ok", "error:not_allowed", "error:not_allowed", "error:not_allowed", "error:not_allowed", NO, "ok", NO],
+    expected: ["ok", "ok", "ok", "error:not_allowed", "error:not_allowed", "error:not_allowed", "error:not_allowed", NO, "ok", NO],
   },
   {
     name: "a login has 5 code checks in 15 minutes; the next is refused and not counted; another login has its own",
@@ -305,8 +317,16 @@ const SECOND_STEP_CASES: { name: string; calls: Call[]; expected: Outcome[] }[] 
   },
   {
     name: "a code that passes takes back one check",
-    calls: [...[1, 2, 3, 4, 5].map(() => beginTry(pw(FAKE_ADMIN))), beginTry(pw(FAKE_ADMIN)), passed(pw(FAKE_ADMIN), false), beginTry(pw(FAKE_ADMIN)), beginTry(pw(FAKE_ADMIN))],
-    expected: [YES, YES, YES, YES, YES, NO, "ok", YES, NO],
+    calls: [
+      factor(F1, FAKE_ADMIN),
+      ...[1, 2, 3, 4, 5].map(() => beginTry(pw(FAKE_ADMIN))),
+      beginTry(pw(FAKE_ADMIN)),
+      accept(C1, FAKE_ADMIN),
+      passed(pw(FAKE_ADMIN), false, C1),
+      beginTry(pw(FAKE_ADMIN)),
+      beginTry(pw(FAKE_ADMIN)),
+    ],
+    expected: ["ok", YES, YES, YES, YES, YES, NO, "ok", "ok", YES, NO],
   },
   {
     name: "code checks older than 15 minutes no longer count",
@@ -323,10 +343,115 @@ const SECOND_STEP_CASES: { name: string; calls: Call[]; expected: Outcome[] }[] 
       age("sessions", 2 * DAY),
       isAdmin(codeOnly(FAKE_ADMIN)),
       state(codeOnly(FAKE_ADMIN)),
-      passed(codeOnly(FAKE_ADMIN), true),
+      accept(C1, FAKE_ADMIN),
+      passed(codeOnly(FAKE_ADMIN), true, C1),
       isAdmin(codeOnly(FAKE_ADMIN)),
     ],
-    expected: ["ok", "ok", "ok", YES, "ok", NO, st(true, false, true, true, true, true, false), "ok", YES],
+    expected: ["ok", "ok", "ok", YES, "ok", NO, st(true, false, true, true, true, true, false), "ok", "ok", YES],
+  },
+  // The website's own code check ----------------------------------------------
+  {
+    name: "a code accepted for the login that the website did not pass: for 15 minutes no try is counted and no session is recorded; after that the code step works",
+    calls: [
+      factor(F1, FAKE_ADMIN),
+      confirmOwn(withCode(FAKE_ADMIN)),
+      accept(C1, FAKE_ADMIN),
+      beginTry(pw(FAKE_ADMIN)),
+      accept(C2, FAKE_ADMIN),
+      passed(codeOnly(FAKE_ADMIN, OTHER_SESSION), true, C2),
+      isAdmin(codeOnly(FAKE_ADMIN, OTHER_SESSION)),
+      state(codeOnly(FAKE_ADMIN, OTHER_SESSION)),
+      // the step before a new password records no session, so it only needs its own code check
+      passed(codeOnly(FAKE_ADMIN, OTHER_SESSION), false, C2),
+      isAdmin(codeOnly(FAKE_ADMIN, OTHER_SESSION)),
+      age("challenges", 14),
+      beginTry(pw(FAKE_ADMIN)),
+      age("challenges", 2),
+      beginTry(pw(FAKE_ADMIN)),
+      accept(C3, FAKE_ADMIN),
+      passed(codeOnly(FAKE_ADMIN, OTHER_SESSION), true, C3),
+      isAdmin(codeOnly(FAKE_ADMIN, OTHER_SESSION)),
+    ],
+    expected: ["ok", "ok", "ok", NO, "ok", "error:not_allowed", NO, st(true, false, true, true, true, true, false), "ok", NO, "ok", NO, "ok", YES, "ok", "ok", YES],
+  },
+  {
+    name: "a refused pass keeps its try counted",
+    calls: [
+      factor(F1, FAKE_ADMIN),
+      confirmOwn(withCode(FAKE_ADMIN)),
+      ...[1, 2, 3, 4, 5].map(() => beginTry(pw(FAKE_ADMIN))),
+      accept(C1, FAKE_ADMIN),
+      accept(C2, FAKE_ADMIN),
+      passed(codeOnly(FAKE_ADMIN), true, C2),
+      age("challenges", 16),
+      beginTry(pw(FAKE_ADMIN)),
+    ],
+    expected: ["ok", "ok", YES, YES, YES, YES, YES, "ok", "ok", "error:not_allowed", "ok", NO],
+  },
+  {
+    name: "the code step on two devices within 15 minutes: both sessions are recorded",
+    calls: [
+      factor(F1, FAKE_ADMIN),
+      confirmOwn(withCode(FAKE_ADMIN)),
+      accept(C1, FAKE_ADMIN),
+      passed(codeOnly(FAKE_ADMIN, OTHER_SESSION), true, C1),
+      isAdmin(codeOnly(FAKE_ADMIN, OTHER_SESSION)),
+      isAdmin(codeOnly(FAKE_ADMIN)),
+      beginTry(pw(FAKE_ADMIN)),
+    ],
+    expected: ["ok", "ok", "ok", "ok", YES, YES, YES],
+  },
+  {
+    name: "a pass needs the website's own code check: the login's own, for a set-up app, accepted in the last 2 minutes, and used once",
+    calls: [
+      factor(F1, FAKE_ADMIN),
+      factor(F2, FAKE_HELPER),
+      factor(F3, FAKE_ADMIN, "unverified"),
+      accept(C1, FAKE_HELPER),
+      passed(pw(FAKE_ADMIN), false, C1),
+      accept(C2, FAKE_ADMIN, { accepted: false }),
+      passed(pw(FAKE_ADMIN), false, C2),
+      passed(pw(FAKE_ADMIN), false, null),
+      passed(pw(FAKE_ADMIN), false, UNKNOWN_CHALLENGE),
+      accept(C5, FAKE_ADMIN, { factor: F3 }),
+      passed(pw(FAKE_ADMIN), false, C5),
+      accept(C3, FAKE_ADMIN),
+      age("challenges", 3),
+      passed(pw(FAKE_ADMIN), false, C3),
+      accept(C4, FAKE_ADMIN),
+      passed(pw(FAKE_ADMIN), false, C4),
+      passed(pw(FAKE_ADMIN), false, C4),
+      passed(codeOnly(FAKE_ADMIN), true, C4),
+    ],
+    expected: ["ok", "ok", "ok", "ok", "error:not_allowed", "ok", "error:not_allowed", "error:not_allowed", "error:not_allowed", "ok", "error:not_allowed", "ok", "ok", "error:not_allowed", "ok", "ok", "error:not_allowed", "error:not_allowed"],
+  },
+  {
+    name: "after a new app is confirmed, a session checked with the earlier app is asked for the code again",
+    calls: [
+      ...TWO_CONFIRMED,
+      isAdmin(codeOnly(FAKE_ADMIN)),
+      drop(F1),
+      factor(F3, FAKE_ADMIN),
+      state(codeOnly(FAKE_ADMIN)),
+      confirm(withCode(FAKE_HELPER), FAKE_ADMIN),
+      isAdmin(codeOnly(FAKE_ADMIN)),
+      state(codeOnly(FAKE_ADMIN)),
+      accept(C1, FAKE_ADMIN),
+      passed(codeOnly(FAKE_ADMIN), true, C1),
+      isAdmin(codeOnly(FAKE_ADMIN)),
+    ],
+    expected: [...TWO_OK, YES, "ok", "ok", st(true, false, true, false, true, true, false), "ok", NO, st(true, false, true, true, true, true, false), "ok", "ok", YES],
+  },
+  {
+    name: "a removed admin's checked sessions go with the row",
+    calls: [
+      ...TWO_CONFIRMED,
+      state(codeOnly(FAKE_ADMIN)),
+      remove(withCode(FAKE_HELPER), FAKE_ADMIN),
+      addAs(withCode(FAKE_HELPER), FAKE_ADMIN.email),
+      state(codeOnly(FAKE_ADMIN)),
+    ],
+    expected: [...TWO_OK, st(true, false, true, true, true, true, true), "ok", "ok", st(true, false, true, false, true, false, false)],
   },
 ];
 CASES.push(...SECOND_STEP_CASES);
@@ -345,6 +470,16 @@ function errorOutcome(e: unknown): Outcome {
 
 const SEEDED_AT = "2026-12-01T00:00:00.000Z";
 
+/** The login's newest verified authenticator app, as the SQL half picks it. */
+function newestApp(store: FakeStore, userId: string): string | null {
+  return (
+    store.state.mfa_factors
+      .filter((f) => f.user_id === userId && f.status === "verified" && f.factor_type === "totp")
+      .sort((a, b) => b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id))[0]?.id ?? null
+  );
+}
+let autoChallenges = 0;
+
 async function runFakeCase(calls: Call[]): Promise<Outcome[]> {
   const store = new FakeStore(null, { admin_users: [{ user_id: FAKE_ADMIN.id, added_by: null, created_at: SEEDED_AT }] });
   const out: Outcome[] = [];
@@ -355,15 +490,22 @@ async function runFakeCase(calls: Call[]): Promise<Outcome[]> {
       continue;
     }
     if (call.op === "dropFactor") {
-      store.state.mfa_factors = store.state.mfa_factors.filter((f) => f.id !== call.id);
+      forgetFactors(store.state, new Set([call.id]));
       out.push("ok");
       continue;
     }
     const now = () => new Date("2026-12-02T00:00:00.000Z");
+    if (call.op === "accept") {
+      if (call.accepted) fakeTestCodeAcceptedElsewhere(store, call.of.id, now(), call.id, call.factor);
+      else store.state.mfa_challenges.push({ id: call.id, factor_id: newestApp(store, call.of.id)!, created_at: now().toISOString(), verified_at: null });
+      out.push("ok");
+      continue;
+    }
     if (call.op === "age") {
       const older = (iso: string) => new Date(Date.parse(iso) - call.minutes * 60_000).toISOString();
       if (call.what === "tries") for (const t of store.state.second_step_site_tries) t.tried_at = older(t.tried_at);
-      else for (const c of store.state.second_step_sessions) c.checked_at = older(c.checked_at);
+      else if (call.what === "sessions") for (const c of store.state.second_step_sessions) c.checked_at = older(c.checked_at);
+      else for (const c of store.state.mfa_challenges) if (c.verified_at) c.verified_at = older(c.verified_at);
       out.push("ok");
       continue;
     }
@@ -371,7 +513,16 @@ async function runFakeCase(calls: Call[]): Promise<Outcome[]> {
     // the token's session_id, as private.token_session_id() reads it
     const sessionId = UUID.test(sidOf(call)) ? sidOf(call) : null;
     const session = { userId: call.as.id, passed: code, sessionId };
-    if (code && call.mark !== false) fakeSecondStepPassed(store, true, session, true, now());
+    // the website's code step, just before the call
+    const app = code && call.mark !== false ? newestApp(store, call.as.id) : null;
+    if (app) {
+      const id = fakeTestCodeAcceptedElsewhere(store, call.as.id, now(), `c0de${String(++autoChallenges).padStart(4, "0")}-0000-4000-8000-0000000000aa`, app);
+      try {
+        fakeSecondStepPassed(store, true, session, true, id, now());
+      } catch (e) {
+        errorOutcome(e);
+      }
+    }
     const step = fakeStepOf(store.state, call.as.id, code, sessionId, now());
     const data = new FakeAdminData(store, call.as.id, now, undefined, step);
     try {
@@ -390,7 +541,7 @@ async function runFakeCase(calls: Call[]): Promise<Outcome[]> {
       } else if (call.op === "beginTry") {
         out.push(`ok:${fakeBeginSecondStepTry(store, (call.gate ?? GATE) === GATE, call.as.id, now())}`);
       } else if (call.op === "passed") {
-        fakeSecondStepPassed(store, (call.gate ?? GATE) === GATE, session, call.markSession, now());
+        fakeSecondStepPassed(store, (call.gate ?? GATE) === GATE, session, call.markSession, call.challenge, now());
         out.push("ok");
       } else if (call.op === "confirmOwn") {
         fakeConfirmOwnSecondStep(store, call.as.id, code, now());
@@ -449,6 +600,10 @@ function psql(db: string, args: string[]): string {
 
 const q = (v: string | null) => (v === null ? "null" : `'${v.replace(/'/g, "''")}'`);
 
+/** The login's newest verified authenticator app. */
+const newestAppSql = (userId: string) =>
+  `(select f.id from auth.mfa_factors f where f.user_id = ${q(userId)} and f.status = 'verified' and f.factor_type = 'totp' order by f.created_at desc, f.id limit 1)`;
+
 /** One case in its own transaction (rolled back), each call as its caller. */
 function caseSql(c: { calls: Call[] }, i: number): string {
   const steps = c.calls.map((call, j) => {
@@ -463,9 +618,15 @@ function caseSql(c: { calls: Call[] }, i: number): string {
       return `delete from auth.mfa_factors where id = ${q(call.id)};
         do $$ begin raise notice 'RESULT|${tag}|ok'; end $$;`;
     }
+    if (call.op === "accept") {
+      const app = call.factor ? q(call.factor) : newestAppSql(call.of.id);
+      return `insert into auth.mfa_challenges (id, factor_id, verified_at) values (${q(call.id)}, ${app}, ${call.accepted ? "clock_timestamp()" : "null"});
+        do $$ begin raise notice 'RESULT|${tag}|ok'; end $$;`;
+    }
     if (call.op === "age") {
-      const [table, column] = call.what === "tries" ? ["second_step_site_tries", "tried_at"] : ["second_step_sessions", "checked_at"];
-      return `update private.${table} set ${column} = ${column} - interval '${call.minutes} minutes';
+      const [table, column] =
+        call.what === "tries" ? ["private.second_step_site_tries", "tried_at"] : call.what === "sessions" ? ["private.second_step_sessions", "checked_at"] : ["auth.mfa_challenges", "verified_at"];
+      return `update ${table} set ${column} = ${column} - interval '${call.minutes} minutes';
         do $$ begin raise notice 'RESULT|${tag}|ok'; end $$;`;
     }
     const ok = `raise notice 'RESULT|${tag}|ok';`;
@@ -496,7 +657,7 @@ function caseSql(c: { calls: Call[] }, i: number): string {
                       : call.op === "beginTry"
                         ? `select public.admin_second_step_begin_try(${q(call.gate ?? GATE)})::text into v; raise notice 'RESULT|${tag}|ok:%', v;`
                         : call.op === "passed"
-                          ? `perform public.admin_second_step_passed(${q(call.gate ?? GATE)}, ${call.markSession}); ${ok}`
+                          ? `perform public.admin_second_step_passed(${q(call.gate ?? GATE)}, ${call.markSession}, ${q(call.challenge)}); ${ok}`
                           : call.op !== "remove"
                         ? ""
                         : // the data layer's delete: no row removed reads as "not found" (PGRST116)
@@ -507,9 +668,16 @@ function caseSql(c: { calls: Call[] }, i: number): string {
     const claims = call.code
       ? `{"sub":"${call.as.id}","role":"authenticated","aal":"aal2","amr":[{"method":"password","timestamp":1},{"method":"totp","timestamp":2}],${sid}}`
       : `{"sub":"${call.as.id}","role":"authenticated","aal":"aal1","amr":[{"method":"password","timestamp":1}],${sid}}`;
-    // the website has checked the code for this session (its own step, so a refused call below does not undo it)
-    const checked = call.code && call.mark !== false ? `do $$ begin perform public.admin_second_step_passed(${q(GATE)}, true); end $$;` : "";
-    return `select set_config('request.jwt.claims', '${claims}', true);
+    // the website's code step, just before the call: a code accepted for the login's app (as Supabase Auth, the
+    // owner here), then the door as the caller (its own step, so a refused call below does not undo it)
+    const auto = `c0de${String(i).padStart(4, "0")}-${String(j).padStart(4, "0")}-4000-8000-0000000000aa`;
+    const website = call.code && call.mark !== false;
+    const accepted = website
+      ? `insert into auth.mfa_challenges (id, factor_id, verified_at) select ${q(auto)}, ${newestAppSql(call.as.id)}, clock_timestamp() where ${newestAppSql(call.as.id)} is not null;`
+      : "";
+    const checked = website ? `do $$ begin perform public.admin_second_step_passed(${q(GATE)}, true, ${q(auto)}); exception when insufficient_privilege then null; end $$;` : "";
+    return `${accepted}
+      select set_config('request.jwt.claims', '${claims}', true);
       set local role authenticated;
       ${checked}
       do $$ declare v text; st text; msg text; det text; n bigint; begin

@@ -200,31 +200,59 @@ export function fakeEnrollFactor(store: FakeStore, session: FakeSession, now: Da
   return { factor };
 }
 
+/** Removes apps, and with each its code checks (auth.mfa_challenges goes with its factor). */
+export function forgetFactors(state: FakeState, ids: Set<string>): void {
+  state.mfa_factors = state.mfa_factors.filter((f) => !ids.has(f.id));
+  state.mfa_challenges = state.mfa_challenges.filter((c) => !ids.has(c.factor_id));
+}
+
 export function fakeUnenrollFactor(store: FakeStore, session: FakeSession, factorId: string): FakeMfaError | null {
   const factor = fakeFactors(store.state, session.user.id).find((f) => f.id === factorId);
   if (!factor) return "mfa_factor_not_found";
   if (factor.status === "verified" && session.aal !== "aal2") return "insufficient_aal";
-  store.state.mfa_factors = store.state.mfa_factors.filter((f) => f !== factor);
+  forgetFactors(store.state, new Set([factor.id]));
   store.persist();
   return null;
 }
 
+/** Starts a code check for one of the login's apps (Supabase Auth: mfa.challenge). */
+export function fakeChallengeFactor(store: FakeStore, session: FakeSession, factorId: string, now: Date, newId: () => string = randomUUID): { id: string } | { error: FakeMfaError } {
+  if (!fakeFactors(store.state, session.user.id).some((f) => f.id === factorId)) return { error: "mfa_factor_not_found" };
+  const id = newId();
+  store.state.mfa_challenges.push({ id, factor_id: factorId, created_at: now.toISOString(), verified_at: null });
+  store.persist();
+  return { id };
+}
+
 /**
- * Checks a code for one of the login's apps. A right code finishes the app
- * if it was new (and drops the login's other unfinished apps), ends the
- * login's other sessions that have not passed the code, and gives the value
- * of this session's new cookie, which has passed it.
+ * Checks a code for a started code check (Supabase Auth: mfa.verify). A
+ * wrong code writes nothing. A right code is noted on the code check with
+ * its time, finishes the app if it was new (and drops the login's other
+ * unfinished apps), ends the login's other sessions that have not passed
+ * the code, and gives the value of this session's new cookie, which has
+ * passed it.
  */
-export function fakeVerifyFactor(store: FakeStore, key: string, session: FakeSession, factorId: string, code: string, now: Date): { cookie: string } | { error: FakeMfaError } {
+export function fakeVerifyChallenge(
+  store: FakeStore,
+  key: string,
+  session: FakeSession,
+  factorId: string,
+  challengeId: string,
+  code: string,
+  now: Date,
+): { cookie: string } | { error: FakeMfaError } {
   const userId = session.user.id;
   const factor = fakeFactors(store.state, userId).find((f) => f.id === factorId);
-  if (!factor) return { error: "mfa_factor_not_found" };
+  const challenge = store.state.mfa_challenges.find((c) => c.id === challengeId && c.factor_id === factorId);
+  if (!factor || !challenge) return { error: "mfa_factor_not_found" };
   if (!totpMatches(factor.secret, code, now)) return { error: "mfa_verification_failed" };
+  challenge.verified_at = now.toISOString();
   if (factor.status === "unverified") {
     factor.status = "verified";
-    store.state.mfa_factors = store.state.mfa_factors.filter((f) => f === factor || f.user_id !== userId || f.status === "verified");
-    store.persist();
+    const dropped = new Set(store.state.mfa_factors.filter((f) => f !== factor && f.user_id === userId && f.status !== "verified").map((f) => f.id));
+    forgetFactors(store.state, dropped);
   }
+  store.persist();
   sessionEpochs().set(userId, (sessionEpochs().get(userId) ?? 0) + 1);
   const first = session.amr[0];
   return { cookie: fakeSessionValue(key, userId, first.method as FakeSignInMethod, new Date(first.timestamp * 1000), now) };

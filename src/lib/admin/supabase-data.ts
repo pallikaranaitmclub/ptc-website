@@ -165,8 +165,8 @@ export async function beginSecondStepTry(db: Pick<SupabaseClient, "rpc">, gate: 
  * code, with the session's new token. Takes back the counted try; with
  * markSession it also records this session as one the website checked.
  */
-export async function secondStepPassed(db: Pick<SupabaseClient, "rpc">, gate: string, markSession: boolean): Promise<void> {
-  const { error } = await db.rpc("admin_second_step_passed", { p_gate: gate, p_mark_session: markSession });
+export async function secondStepPassed(db: Pick<SupabaseClient, "rpc">, gate: string, markSession: boolean, challengeId: string): Promise<void> {
+  const { error } = await db.rpc("admin_second_step_passed", { p_gate: gate, p_mark_session: markSession, p_challenge_id: challengeId });
   if (error) throw toAdminError(error);
 }
 

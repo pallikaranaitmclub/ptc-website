@@ -215,9 +215,9 @@ Two-step sign-in adds a second step to your admin sign-in: after your password y
 1. Enter your email and password as before.
 2. Enter the 6 digit code from the app and tap **Continue**. "That code is not right" means the code was mistyped or has changed: check the app and try again.
 3. If the code is refused again and again, set your phone's date and time to automatic.
-4. After 5 wrong codes in 15 minutes you see "Too many tries". The code step for your login is held for up to 15 minutes. Wait, then try again.
+4. After 5 wrong codes, or when the code step says "Too many tries", wait 15 minutes and try again.
 5. On each device you enter the code again after 30 days.
-6. Signing in to the admin pages signs your login out on other devices that have not entered the code. Sign in there again when you need them.
+6. When you enter the code, other devices where your login is signed in without the code are signed out. Sign in there again when you need them.
 7. Want a new password? **Forgot your password?** and the member page **Set or reset my password** both ask for the app code before the new password form.
 
 ### Confirm another admin
