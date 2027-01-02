@@ -16,6 +16,8 @@ const auth = vi.hoisted(() => ({
 vi.mock("@/lib/members/auth", () => auth);
 const adminAuth = vi.hoisted(() => ({ signOut: vi.fn(async () => {}) }));
 vi.mock("@/lib/admin/auth", () => adminAuth);
+const step = vi.hoisted(() => ({ verifySecondStepCode: vi.fn<(code: string) => Promise<string>>(async () => "ok") }));
+vi.mock("@/lib/admin/second-step", () => step);
 const refresh = vi.hoisted(() => ({ refreshPublic: vi.fn() }));
 vi.mock("@/lib/admin/revalidate", () => refresh);
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -25,7 +27,7 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
-import { requestCodeAction, saveProfileAction, saveReminderEmailsAction, setPasswordAction, signInMemberAction, signOutMemberAction, verifyCodeAction } from "./actions";
+import { requestCodeAction, saveProfileAction, saveReminderEmailsAction, setPasswordAction, signInMemberAction, signOutMemberAction, verifyAppCodeAction, verifyCodeAction } from "./actions";
 
 const form = (values: Record<string, string>) => {
   const fd = new FormData();
@@ -299,5 +301,37 @@ describe("choosing a password", () => {
   it.each(["same", "weak"])("%s is a field error", async (result) => {
     auth.setMemberPassword.mockResolvedValueOnce(result);
     expect((await setPasswordAction(IDLE, form(good))).fieldErrors.password).toBeTruthy();
+  });
+});
+
+describe("a login with an authenticator app sets a new password after its code", () => {
+  const good = { password: "a-new-password-1", password_again: "a-new-password-1" };
+
+  it("the password is not saved before the code, and the form says what to do", async () => {
+    auth.setMemberPassword.mockResolvedValueOnce("needs_code");
+    expect(await setPasswordAction(IDLE, form(good))).toEqual({ status: "error", message: "Enter the code from your authenticator app first.", fieldErrors: {} });
+  });
+
+  it("a right code goes back to the new password page; spaces are ignored", async () => {
+    await expect(verifyAppCodeAction(IDLE, form({ code: "123 456" }))).rejects.toThrow("redirect:/members/password");
+    expect(step.verifySecondStepCode).toHaveBeenCalledWith("123456");
+  });
+
+  it("a wrong code says so; anything that is not 6 digits is not sent on", async () => {
+    step.verifySecondStepCode.mockResolvedValueOnce("wrong");
+    expect((await verifyAppCodeAction(IDLE, form({ code: "000000" }))).message).toBe("That code is not right. Check the app and try again.");
+    step.verifySecondStepCode.mockClear();
+    expect((await verifyAppCodeAction(IDLE, form({ code: "12345" }))).fieldErrors.code).toBeTruthy();
+    expect(step.verifySecondStepCode).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["too_many", MEMBER_MESSAGES.tooMany],
+    ["signed_out", MEMBER_MESSAGES.signedOut],
+    ["try_again", MEMBER_MESSAGES.unavailable],
+    ["unavailable", MEMBER_MESSAGES.unavailable],
+  ])("%s shows its plain message", async (result, message) => {
+    step.verifySecondStepCode.mockResolvedValueOnce(result);
+    expect((await verifyAppCodeAction(IDLE, form({ code: "123456" }))).message).toBe(message);
   });
 });

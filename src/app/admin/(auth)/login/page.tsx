@@ -12,7 +12,7 @@ export const metadata: Metadata = { title: "Sign in" };
 
 export default async function LoginPage({ searchParams }: PageProps<"/admin/login">) {
   const ctx = await getAdminContext();
-  if (ctx.state === "admin" || ctx.state === "not_admin") redirect("/admin");
+  if (ctx.state === "admin" || ctx.state === "not_admin" || ctx.state === "needs_second_step" || ctx.state === "needs_setup" || ctx.state === "awaiting_confirmation") redirect("/admin");
   const query = await searchParams;
   const notice =
     one(query.password_saved) === "1" ? ADMIN_MESSAGES.passwordSaved : one(query.signed_out) === "1" ? ADMIN_MESSAGES.signedOutDone : undefined;

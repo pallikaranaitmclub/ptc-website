@@ -5,6 +5,7 @@ import { FAILING_TURNSTILE_PORT, FAILING_TURNSTILE_SECRET, TEST_ENV } from "./e2
 import { ADMIN_PORT, writeAdminSeed } from "./e2e/admin-seed";
 import { FEEDBACK_PORT, writeFeedbackSeed } from "./e2e/feedback-seed";
 import { DAY_PORT, writeMeetingDaySeed } from "./e2e/meeting-day-seed";
+import { TWO_STEP_PORT, writeTwoStepSeed } from "./e2e/two-step-seed";
 
 const PORT = 3100;
 const baseURL = `http://localhost:${PORT}`;
@@ -24,6 +25,8 @@ const adminSeed = writeAdminSeed();
 const feedbackSeed = writeFeedbackSeed();
 // A meeting on the fixed clock's day with a Timer, an Ah-Counter and a registered guest, for the meeting-day tools (invented names).
 const daySeed = writeMeetingDaySeed();
+// Three admins (one without an authenticator app, one with, one waiting to be confirmed) for the two-step sign-in tests.
+const twoStepSeed = writeTwoStepSeed();
 
 // Browser tests run against a production build, the same thing visitors get.
 export default defineConfig({
@@ -93,6 +96,14 @@ export default defineConfig({
       timeout: 60_000,
       reuseExistingServer: !process.env.CI,
       env: { ...env, PTC_ADMIN_AUTH: "fake", PTC_TEST_NOW: T_BEFORE, PTC_FAKE_STORE_FILE: store(DAY_PORT), PTC_FAKE_SEED_FILE: daySeed },
+    },
+    {
+      // Two-step sign-in for admins (e2e/admin-two-step.spec.ts): the fake sign-in and its own store and build copy, because the switch it turns on stays on.
+      command: `rm -rf .next-e2e-twostep && cp -r .next .next-e2e-twostep && PTC_E2E_DIST_DIR=.next-e2e-twostep pnpm start --port ${TWO_STEP_PORT}`,
+      url: `http://localhost:${TWO_STEP_PORT}`,
+      timeout: 60_000,
+      reuseExistingServer: !process.env.CI,
+      env: { ...env, PTC_ADMIN_AUTH: "fake", PTC_TEST_NOW: T_BEFORE, PTC_FAKE_STORE_FILE: store(TWO_STEP_PORT), PTC_FAKE_SEED_FILE: twoStepSeed },
     },
   ],
 });

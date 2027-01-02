@@ -14,6 +14,10 @@ export const instant = false;
 export default async function AdminPanelLayout({ children }: { children: React.ReactNode }) {
   const ctx = await getAdminContext();
   if (ctx.state === "signed_out") redirect("/admin/login");
+  // Two-step sign-in: the code step comes before any admin page; an admin who
+  // has to set up, or waits to be confirmed, sees only the setup page.
+  if (ctx.state === "needs_second_step") redirect("/admin/login/code");
+  if (ctx.state === "needs_setup" || ctx.state === "awaiting_confirmation") redirect("/admin/two-step");
 
   if (ctx.state !== "admin") {
     return (

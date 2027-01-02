@@ -1,13 +1,25 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useState } from "react";
 import { IDLE, type AdminActionState } from "@/lib/admin/action-state";
 import { buttonClasses } from "@/components/ui/Button";
-import { Input, Notice, cardClass } from "./ui";
+import { ConfirmTwoStepButton } from "./TwoStepForms";
+import { Input, Notice, cardClass, linkClass } from "./ui";
 
 type Action = (prev: AdminActionState, fd: FormData) => Promise<AdminActionState>;
 
-export type TeamRow = { userId: string; label: string; since: string; isYou: boolean };
+export type TeamRow = {
+  userId: string;
+  label: string;
+  since: string;
+  isYou: boolean;
+  email: string;
+  /** The admin's two-step sign-in in words; null when the website does not have it yet. */
+  twoStep: string | null;
+  canConfirmTwoStep: boolean;
+  canSetUpTwoStep: boolean;
+};
 
 function RemoveButton({ row, run, pending }: { row: TeamRow; run: (fd: FormData) => void; pending: boolean }) {
   const [asking, setAsking] = useState(false);
@@ -37,14 +49,17 @@ function RemoveButton({ row, run, pending }: { row: TeamRow; run: (fd: FormData)
   );
 }
 
-export function TeamManager({ rows, add, remove }: { rows: TeamRow[]; add: Action; remove: Action }) {
+export function TeamManager({ rows, add, remove, confirmTwoStep }: { rows: TeamRow[]; add: Action; remove: Action; confirmTwoStep: Action }) {
   const [addState, runAdd, adding] = useActionState(add, IDLE);
   const [removeState, runRemove, removing] = useActionState(remove, IDLE);
+  const [confirmState, runConfirm, confirming] = useActionState(confirmTwoStep, IDLE);
   return (
     <div className="space-y-8">
       <div aria-live="polite">
         {removeState.status === "error" && <Notice tone="error">{removeState.message}</Notice>}
         {removeState.status === "ok" && <Notice tone="ok">{removeState.message}</Notice>}
+        {confirmState.status === "error" && <Notice tone="error">{confirmState.message}</Notice>}
+        {confirmState.status === "ok" && <Notice tone="ok">{confirmState.message}</Notice>}
       </div>
       <ul className="space-y-3" aria-label="Admins">
         {rows.map((r) => (
@@ -52,8 +67,24 @@ export function TeamManager({ rows, add, remove }: { rows: TeamRow[]; add: Actio
             <div className="min-w-0">
               <p className="font-heading font-semibold break-all text-ink">{r.label}</p>
               <p className="text-small text-ink-soft">Admin since {r.since}</p>
+              {r.twoStep && (
+                <p className="text-small text-ink-soft" data-testid="admin-two-step">
+                  {r.twoStep}
+                  {r.canSetUpTwoStep && (
+                    <>
+                      .{" "}
+                      <Link href="/admin/two-step" className={linkClass}>
+                        Set up two-step sign-in
+                      </Link>
+                    </>
+                  )}
+                </p>
+              )}
             </div>
-            <RemoveButton row={r} run={runRemove} pending={removing} />
+            <div className="flex flex-col gap-2 sm:items-end">
+              {r.canConfirmTwoStep && <ConfirmTwoStepButton userId={r.userId} email={r.email} run={runConfirm} pending={confirming} />}
+              <RemoveButton row={r} run={runRemove} pending={removing} />
+            </div>
           </li>
         ))}
       </ul>
