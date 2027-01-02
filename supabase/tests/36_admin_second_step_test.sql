@@ -5,7 +5,16 @@
 -- tests.admin2_id), a third admin, and a plain user.
 --
 -- Tokens: tests.as_session(uid, aal, methods). 'password' and 'otp' (an
--- email code or link) give aal1; 'totp' (the app code) gives aal2.
+-- email code or link) give aal1; 'totp' (the app code) gives aal2. Each
+-- login has one fixed session (tests.session_of). tests.confirm_admin
+-- also marks that session as checked by the website; where a test
+-- records an app through the functions, it marks the session itself
+-- (tests.check_session, or the door admin_second_step_passed).
+
+insert into private.app_secrets (name, secret_hash)
+values ('form_gate', encode(sha256(convert_to('test-gate-secret-not-real', 'UTF8')), 'hex'));
+create or replace function tests.gate() returns text language sql immutable
+  as $$ select 'test-gate-secret-not-real'::text $$;
 
 insert into auth.users (id, email, email_confirmed_at) values
   ('00000000-0000-4000-a000-00000000a003', 'admin.three@example.test', now());
@@ -32,25 +41,34 @@ select tests.ok((select count(*) from pg_proc p join pg_namespace s on s.oid = p
                   where s.nspname = 'public' and p.prosecdef
                     and p.proname in ('is_admin', 'admin_second_step_state', 'admin_confirm_own_second_step',
                                       'admin_confirm_second_step', 'admin_require_second_step',
-                                      'admin_list_admins', 'hook_mfa_verification_attempt')) = 7,
-                'DB36 the seven functions exist and are SECURITY DEFINER');
+                                      'admin_second_step_begin_try', 'admin_second_step_passed',
+                                      'admin_list_admins', 'hook_mfa_verification_attempt')) = 9,
+                'DB36 the nine functions exist and are SECURITY DEFINER');
 select tests.ok(to_regprocedure('public.admin_second_step_state()') is not null
                 and pg_get_function_result(to_regprocedure('public.admin_second_step_state()'))
-                  = 'TABLE(listed boolean, required boolean, has_verified_factor boolean, confirmed boolean, aal2 boolean, recorded boolean)',
-                'DB36 admin_second_step_state returns listed, required, has_verified_factor, confirmed, aal2, recorded');
+                  = 'TABLE(listed boolean, required boolean, has_verified_factor boolean, confirmed boolean, aal2 boolean, recorded boolean, checked boolean)',
+                'DB36 admin_second_step_state returns listed, required, has_verified_factor, confirmed, aal2, recorded, checked');
 select tests.ok(not exists (
                   select 1 from pg_proc p join pg_namespace s on s.oid = p.pronamespace
                    where s.nspname = 'public'
                      and p.proname in ('admin_second_step_state', 'admin_confirm_own_second_step', 'admin_confirm_second_step',
-                                       'admin_require_second_step', 'hook_mfa_verification_attempt')
+                                       'admin_require_second_step', 'hook_mfa_verification_attempt',
+                                       'admin_second_step_begin_try', 'admin_second_step_passed')
                      and has_function_privilege('anon', p.oid, 'execute')),
                 'DB36 anon has no execute right on the new functions');
 select tests.ok((select count(*) from pg_proc p join pg_namespace s on s.oid = p.pronamespace
                   where s.nspname = 'public'
                     and p.proname in ('admin_second_step_state', 'admin_confirm_own_second_step', 'admin_confirm_second_step',
-                                      'admin_require_second_step')
-                    and has_function_privilege('authenticated', p.oid, 'execute')) = 4,
-                'DB36 authenticated may call the four admin functions (each checks the caller)');
+                                      'admin_require_second_step', 'admin_second_step_begin_try', 'admin_second_step_passed')
+                    and has_function_privilege('authenticated', p.oid, 'execute')) = 6,
+                'DB36 authenticated may call the six functions (each checks the caller)');
+select tests.ok((select bool_and(to_regclass(t) is not null
+                                 and (select relrowsecurity from pg_class where oid = to_regclass(t))
+                                 and not exists (select 1 from pg_policy where polrelid = to_regclass(t))
+                                 and not exists (select 1 from unnest(array['anon', 'authenticated', 'service_role', 'supabase_auth_admin']) r
+                                                  where has_table_privilege(r, t, 'select,insert,update,delete,truncate,references,trigger')))
+                   from unnest(array['private.second_step_sessions', 'private.second_step_site_tries']) t),
+                'DB36 the checked sessions and the website tries: RLS on, no policies, no rights for any API role');
 
 -- A1 An admin with a recorded app is an admin only after the app code ---------
 
@@ -161,6 +179,7 @@ begin
   perform tests.as_owner();
   update public.admin_users set second_step_factor_id = (select id from auth.mfa_factors where user_id = tests.admin_id()),
          second_step_confirmed_at = now() where user_id = tests.admin_id();
+  perform tests.check_session(tests.admin_id());
   perform tests.as_session(tests.admin_id(), 'aal2', array['password', 'totp']);
   perform tests.ok(public.is_admin() is true, 'DB36 A2 switch on, app recorded, app code passed: an admin');
   perform tests.as_session(tests.admin_id(), 'aal1', array['password']);
@@ -185,15 +204,16 @@ begin
   perform tests.as_session(tests.admin_id(), 'aal1', array['password']);
   select * into s from public.admin_second_step_state();
   perform tests.ok(s.listed and not s.required and not s.has_verified_factor and not s.confirmed
-                   and not s.aal2 and not s.recorded,
+                   and not s.aal2 and not s.recorded and not s.checked,
                    'DB36 state: admin with no app, switch off', to_jsonb(s)::text);
 
   perform tests.as_owner();
   fid := tests.add_factor(tests.admin_id());
   perform tests.as_session(tests.admin_id(), 'aal2', array['password', 'totp']);
   select * into s from public.admin_second_step_state();
-  perform tests.ok(s.listed and not s.required and s.has_verified_factor and not s.confirmed and s.aal2 and not s.recorded,
-                   'DB36 state: app set up, not recorded yet, app code passed', to_jsonb(s)::text);
+  perform tests.ok(s.listed and not s.required and s.has_verified_factor and not s.confirmed and s.aal2 and not s.recorded
+                   and not s.checked,
+                   'DB36 state: app set up, not recorded yet, app code passed, session not checked', to_jsonb(s)::text);
 
   perform tests.as_owner();
   update public.admin_users set second_step_factor_id = fid, second_step_confirmed_at = now() where user_id = tests.admin_id();
@@ -203,8 +223,12 @@ begin
                    'DB36 state: app recorded, password only', to_jsonb(s)::text);
   perform tests.as_session(tests.admin_id(), 'aal2', array['password', 'totp']);
   select * into s from public.admin_second_step_state();
-  perform tests.ok(s.listed and s.has_verified_factor and s.confirmed and s.aal2 and s.recorded,
-                   'DB36 state: app recorded, app code passed', to_jsonb(s)::text);
+  perform tests.ok(s.listed and s.has_verified_factor and s.confirmed and s.aal2 and s.recorded and not s.checked,
+                   'DB36 state: app recorded, app code passed, session not checked', to_jsonb(s)::text);
+  perform public.admin_second_step_passed(tests.gate(), true);
+  select * into s from public.admin_second_step_state();
+  perform tests.ok(s.listed and s.has_verified_factor and s.confirmed and s.aal2 and s.recorded and s.checked,
+                   'DB36 state: app recorded, app code passed, session checked by the website', to_jsonb(s)::text);
 
   perform tests.as_owner();
   delete from auth.mfa_factors where id = fid;
@@ -217,6 +241,342 @@ end $$;
 select tests.as_anon();
 select tests.throws('select * from public.admin_second_step_state()', '42501', 'DB36 state: anon cannot call it');
 rollback;
+
+-- Sessions checked through the website ---------------------------------------
+-- With an app recorded, a session is an admin session only when the
+-- website checked the code for it: a row for the token's session_id in
+-- private.second_step_sessions, for this login, in the last 30 days.
+
+begin;
+do $$
+declare
+  other constant uuid := '00000000-0000-4000-a000-0000000005e6';
+  s record;
+begin
+  perform tests.confirm_admin(tests.admin_id());
+
+  perform tests.as_session(tests.admin_id(), 'aal2', array['password', 'totp']);
+  perform tests.ok(public.is_admin() is true, 'DB36 checked: app code passed in a session the website checked: an admin');
+  perform tests.as_session(tests.admin_id(), 'aal2', array['password', 'totp'], other);
+  perform tests.ok(public.is_admin() is false,
+                   'DB36 checked: aal2 and totp in a session the website did not check: not an admin');
+  select * into s from public.admin_second_step_state();
+  perform tests.ok(s.confirmed and s.aal2 and not s.checked, 'DB36 checked: state says aal2 but not checked', to_jsonb(s)::text);
+  perform tests.as_session_raw(tests.admin_id(), 'aal2', array['password', 'totp'], null);
+  perform tests.ok(public.is_admin() is false, 'DB36 checked: a token with no session_id: not an admin');
+  select * into s from public.admin_second_step_state();
+  perform tests.ok(s.checked is false, 'DB36 checked: state says not checked for a token with no session_id');
+  perform tests.as_session_raw(tests.admin_id(), 'aal2', array['password', 'totp'], 'not-a-session-id');
+  perform tests.ok(public.is_admin() is false, 'DB36 checked: a session_id that is not a uuid: not an admin');
+  perform tests.as_session_raw(tests.admin_id(), 'aal2', array['password', 'totp'], '');
+  perform tests.ok(public.is_admin() is false, 'DB36 checked: an empty session_id: not an admin');
+  perform tests.as_session_raw(tests.admin_id(), 'aal2', array['password', 'totp'],
+                               tests.session_of(tests.admin_id())::text || ' ');
+  perform tests.ok(public.is_admin() is false, 'DB36 checked: a session_id with extra characters: not an admin');
+
+  -- a row for the same session id under another login does not count
+  perform tests.as_owner();
+  insert into private.second_step_sessions (session_id, user_id) values (other, tests.user_id());
+  perform tests.as_session(tests.admin_id(), 'aal2', array['password', 'totp'], other);
+  perform tests.ok(public.is_admin() is false, 'DB36 checked: a checked session of another login does not count');
+
+  -- 30 days
+  perform tests.as_owner();
+  update private.second_step_sessions set checked_at = now() - interval '29 days 23 hours' where user_id = tests.admin_id();
+  perform tests.as_session(tests.admin_id(), 'aal2', array['password', 'totp']);
+  perform tests.ok(public.is_admin() is true, 'DB36 checked: a session checked just under 30 days ago still counts');
+  perform tests.as_owner();
+  update private.second_step_sessions set checked_at = now() - interval '30 days 1 minute' where user_id = tests.admin_id();
+  perform tests.as_session(tests.admin_id(), 'aal2', array['password', 'totp']);
+  perform tests.ok(public.is_admin() is false, 'DB36 checked: a session checked more than 30 days ago does not count');
+  select * into s from public.admin_second_step_state();
+  perform tests.ok(s.checked is false, 'DB36 checked: state says not checked after 30 days');
+
+  -- a checked session alone is not enough
+  perform tests.as_owner();
+  update private.second_step_sessions set checked_at = now() where user_id = tests.admin_id();
+  perform tests.as_session(tests.admin_id(), 'aal1', array['password']);
+  perform tests.ok(public.is_admin() is false, 'DB36 checked: a checked session with the password only: not an admin');
+end $$;
+rollback;
+
+-- The doors of the code step: who may call them
+begin;
+select tests.as_anon();
+select tests.throws(format('select public.admin_second_step_begin_try(%L)', tests.gate()), '42501',
+                    'DB36 doors: anon cannot start a try');
+select tests.throws(format('select public.admin_second_step_passed(%L, true)', tests.gate()), '42501',
+                    'DB36 doors: anon cannot report a pass');
+rollback;
+
+begin;
+do $$
+declare
+  st text; msg text; det text; hint text; blob text := ''; i int; secret text; call text;
+  sid constant text := tests.session_of(tests.admin_id())::text;
+begin
+  perform tests.confirm_admin(tests.admin_id());
+  perform tests.as_session(tests.admin_id(), 'aal2', array['password', 'totp']);
+
+  -- wrong, empty and missing gate: one answer, for both doors
+  foreach call in array array['select public.admin_second_step_begin_try(%s)',
+                              'select public.admin_second_step_passed(%s, true)',
+                              'select public.admin_second_step_passed(%s, false)'] loop
+    foreach secret in array array[quote_literal('wrong-gate-value'), quote_literal(''), 'null',
+                                  quote_literal(tests.gate() || 'x')] loop
+      begin
+        execute format(call, secret);
+        st := 'none'; msg := ''; det := ''; hint := '';
+      exception when others then
+        get stacked diagnostics st = returned_sqlstate, msg = message_text, det = pg_exception_detail, hint = pg_exception_hint;
+      end;
+      perform tests.ok(st = '42501' and msg = 'not_allowed' and coalesce(det, '') = '' and coalesce(hint, '') = '',
+                       format('DB36 doors: %s is refused with 42501 not_allowed and no detail', format(call, secret)),
+                       st || ' ' || msg);
+      blob := blob || ' ' || msg || ' ' || coalesce(det, '') || ' ' || coalesce(hint, '');
+    end loop;
+  end loop;
+
+  -- a session that may not be marked gets the same answer
+  perform tests.as_session(tests.admin_id(), 'aal1', array['password']);
+  begin
+    perform public.admin_second_step_passed(tests.gate(), true);
+    st := 'none'; msg := '';
+  exception when others then
+    get stacked diagnostics st = returned_sqlstate, msg = message_text, det = pg_exception_detail, hint = pg_exception_hint;
+  end;
+  perform tests.ok(st = '42501' and msg = 'not_allowed' and coalesce(det, '') = '' and coalesce(hint, '') = '',
+                   'DB36 doors: marking a session that did not pass the app code is refused the same way', st || ' ' || msg);
+  blob := blob || ' ' || msg || ' ' || coalesce(det, '') || ' ' || coalesce(hint, '');
+
+  -- the gate is not set up: the same answer
+  perform tests.as_owner();
+  delete from private.app_secrets where name = 'form_gate';
+  perform tests.as_session(tests.admin_id(), 'aal2', array['password', 'totp']);
+  begin
+    perform public.admin_second_step_begin_try(tests.gate());
+    st := 'none'; msg := '';
+  exception when others then
+    get stacked diagnostics st = returned_sqlstate, msg = message_text, det = pg_exception_detail, hint = pg_exception_hint;
+  end;
+  perform tests.ok(st = '42501' and msg = 'not_allowed' and coalesce(det, '') = '' and coalesce(hint, '') = '',
+                   'DB36 doors: with no gate set up every call is refused the same way', st || ' ' || msg);
+  blob := blob || ' ' || msg || ' ' || coalesce(det, '') || ' ' || coalesce(hint, '');
+
+  perform tests.ok(position(tests.admin_id()::text in blob) = 0 and position(sid in blob) = 0
+                   and position(tests.gate() in blob) = 0 and position('wrong-gate-value' in blob) = 0,
+                   'DB36 doors: no refusal carries a user id, a session id or the gate', blob);
+  perform tests.as_owner();
+  perform tests.ok((select count(*) from private.second_step_site_tries) = 0
+                   and (select count(*) from private.second_step_sessions where checked_at > now() - interval '1 second'
+                          and session_id <> tests.session_of(tests.admin_id())) = 0,
+                   'DB36 doors: the refused calls counted no try and marked no session');
+  perform tests.ok(pg_get_function_result('public.admin_second_step_begin_try(text)'::regprocedure) = 'boolean'
+                   and pg_get_function_result('public.admin_second_step_passed(text, boolean)'::regprocedure) = 'void',
+                   'DB36 doors: begin_try returns only true or false, passed returns nothing');
+end $$;
+rollback;
+
+-- Tries: 5 in 15 minutes per login
+begin;
+do $$
+declare r boolean; i int; n bigint;
+begin
+  perform tests.confirm_admin(tests.admin_id());
+  perform tests.as_session(tests.admin_id(), 'aal1', array['password']);
+  for i in 1..5 loop
+    r := public.admin_second_step_begin_try(tests.gate());
+    perform tests.ok(r is true, format('DB36 tries: try %s of 5 may go ahead', i));
+  end loop;
+  r := public.admin_second_step_begin_try(tests.gate());
+  perform tests.ok(r is false, 'DB36 tries: the sixth try in 15 minutes is told to wait');
+  r := public.admin_second_step_begin_try(tests.gate());
+  perform tests.ok(r is false, 'DB36 tries: and so is the next one');
+  perform tests.as_owner();
+  perform tests.ok((select count(*) from private.second_step_site_tries where user_id = tests.admin_id()) = 5,
+                   'DB36 tries: 5 tries are kept; a try that is told to wait is not counted');
+
+  -- another login has its own count, as a member with a login too
+  perform tests.as_session(tests.user_id(), 'aal1', array['otp']);
+  r := public.admin_second_step_begin_try(tests.gate());
+  perform tests.ok(r is true, 'DB36 tries: another login is not held');
+  perform public.admin_second_step_passed(tests.gate(), false);
+  perform tests.as_owner();
+  perform tests.ok((select count(*) from private.second_step_site_tries where user_id = tests.admin_id()) = 5
+                   and (select count(*) from private.second_step_site_tries where user_id = tests.user_id()) = 0,
+                   'DB36 tries: a pass takes back the caller''s own try, never another login''s');
+
+  -- a pass takes back one try
+  update private.second_step_site_tries set tried_at = tried_at - interval '1 minute'
+   where id = (select min(id) from private.second_step_site_tries where user_id = tests.admin_id());
+  perform tests.as_session(tests.admin_id(), 'aal1', array['password']);
+  perform public.admin_second_step_passed(tests.gate(), false);
+  perform tests.as_owner();
+  perform tests.ok((select count(*) from private.second_step_site_tries where user_id = tests.admin_id()) = 4
+                   and (select count(*) from private.second_step_site_tries
+                         where user_id = tests.admin_id() and tried_at < now() - interval '30 seconds') = 1,
+                   'DB36 tries: a pass takes back one try, the newest');
+  perform tests.ok((select count(*) from private.second_step_sessions where user_id = tests.admin_id()
+                      and session_id <> tests.session_of(tests.admin_id())) = 0
+                   and (select count(*) from private.second_step_sessions where user_id = tests.user_id()) = 0,
+                   'DB36 tries: a pass without marking records no session');
+  perform tests.as_session(tests.admin_id(), 'aal1', array['password']);
+  r := public.admin_second_step_begin_try(tests.gate());
+  perform tests.ok(r is true, 'DB36 tries: after a pass one more try may go ahead');
+  r := public.admin_second_step_begin_try(tests.gate());
+  perform tests.ok(r is false, 'DB36 tries: and then the login waits again');
+  perform tests.lives(format('select public.admin_second_step_passed(%L, false)', tests.gate()),
+                      'DB36 tries: a pass with no try left to take back does not fail (after this one)');
+
+  -- 14 minutes on: still waiting. 16 minutes on: free, old tries gone.
+  perform tests.as_owner();
+  delete from private.second_step_site_tries where user_id = tests.admin_id();
+  insert into private.second_step_site_tries (user_id, tried_at)
+  select tests.admin_id(), now() - interval '14 minutes' from generate_series(1, 5);
+  perform tests.as_session(tests.admin_id(), 'aal1', array['password']);
+  r := public.admin_second_step_begin_try(tests.gate());
+  perform tests.ok(r is false, 'DB36 tries: still waiting 14 minutes after 5 tries');
+  perform tests.as_owner();
+  update private.second_step_site_tries set tried_at = tried_at - interval '2 minutes' where user_id = tests.admin_id();
+  insert into private.second_step_site_tries (user_id, tried_at) values (tests.user_id(), now() - interval '16 minutes');
+  perform tests.as_session(tests.admin_id(), 'aal1', array['password']);
+  r := public.admin_second_step_begin_try(tests.gate());
+  perform tests.ok(r is true, 'DB36 tries: free again once 15 minutes have passed');
+  perform tests.as_owner();
+  perform tests.ok((select count(*) from private.second_step_site_tries where user_id = tests.admin_id()) = 1,
+                   'DB36 tries: the login''s tries older than 15 minutes are removed');
+  perform tests.ok((select count(*) from private.second_step_site_tries where user_id = tests.user_id()) = 1,
+                   'DB36 tries: another login''s rows are left alone');
+
+  -- READ COMMITTED only, as for removing an admin
+  perform tests.ok((select p.prosrc ~ 'transaction_isolation' and p.prosrc ~ 'pg_advisory_xact_lock'
+                      from pg_proc p where p.oid = 'public.admin_second_step_begin_try(text)'::regprocedure),
+                   'DB36 tries: begin_try takes a lock per login and checks the isolation level');
+end $$;
+rollback;
+
+begin isolation level repeatable read;
+select tests.as_session(tests.admin_id(), 'aal1', array['password']);
+select tests.throws(format('select public.admin_second_step_begin_try(%L)', tests.gate()), '42501',
+                    'DB36 tries: a try under REPEATABLE READ is refused', 'not_allowed');
+rollback;
+
+-- Marking a session as checked
+begin;
+do $$
+declare
+  sid constant uuid := tests.session_of(tests.admin_id());
+  old1 constant uuid := '00000000-0000-4000-a000-0000000005e7';
+  old2 constant uuid := '00000000-0000-4000-a000-0000000005e8';
+  t0 timestamptz;
+begin
+  perform tests.add_factor(tests.admin_id());
+  update public.admin_users set second_step_factor_id = (select id from auth.mfa_factors where user_id = tests.admin_id()),
+         second_step_confirmed_at = now() where user_id = tests.admin_id();
+
+  perform tests.as_session(tests.admin_id(), 'aal1', array['password']);
+  perform tests.throws(format('select public.admin_second_step_passed(%L, true)', tests.gate()), '42501',
+                       'DB36 mark: refused at aal1 (password only)', 'not_allowed');
+  perform tests.as_session(tests.admin_id(), 'aal1', array['otp']);
+  perform tests.throws(format('select public.admin_second_step_passed(%L, true)', tests.gate()), '42501',
+                       'DB36 mark: refused at aal1 (email code only)', 'not_allowed');
+  perform tests.as_session(tests.admin_id(), 'aal2', array['password']);
+  perform tests.throws(format('select public.admin_second_step_passed(%L, true)', tests.gate()), '42501',
+                       'DB36 mark: refused when amr has no totp', 'not_allowed');
+  perform tests.as_session_raw(tests.admin_id(), 'aal2', array['password', 'totp'], null);
+  perform tests.throws(format('select public.admin_second_step_passed(%L, true)', tests.gate()), '42501',
+                       'DB36 mark: refused for a token with no session_id', 'not_allowed');
+  perform tests.as_session_raw(tests.admin_id(), 'aal2', array['password', 'totp'], 'not-a-session-id');
+  perform tests.throws(format('select public.admin_second_step_passed(%L, true)', tests.gate()), '42501',
+                       'DB36 mark: refused for a session_id that is not a uuid', 'not_allowed');
+  perform tests.lives(format('select public.admin_second_step_passed(%L, false)', tests.gate()),
+                      'DB36 mark: a pass without marking needs neither aal2 nor a session_id');
+  perform tests.as_owner();
+  perform tests.ok((select count(*) from private.second_step_sessions) = 0, 'DB36 mark: nothing was marked so far');
+
+  -- it works, and only for the caller's own session
+  insert into private.second_step_sessions (session_id, user_id, checked_at) values
+    (old1, tests.admin_id(), now() - interval '31 days'),
+    (old2, tests.user_id(),  now() - interval '31 days');
+  perform tests.as_session(tests.admin_id(), 'aal2', array['password', 'totp']);
+  perform tests.ok(public.is_admin() is false, 'DB36 mark: before the website marks the session, not an admin');
+  perform public.admin_second_step_passed(tests.gate(), true);
+  perform tests.ok(public.is_admin() is true, 'DB36 mark: after the website marks the session, an admin');
+  perform tests.as_owner();
+  perform tests.ok((select count(*) from private.second_step_sessions
+                     where session_id = sid and user_id = tests.admin_id() and checked_at > now() - interval '1 minute') = 1,
+                   'DB36 mark: the row holds the token''s session_id and the caller');
+  perform tests.ok(not exists (select 1 from private.second_step_sessions where session_id = old1)
+                   and exists (select 1 from private.second_step_sessions where session_id = old2),
+                   'DB36 mark: the caller''s rows older than 30 days are removed, other logins'' rows are not');
+  perform tests.ok((select count(*) from public.audit_log where table_name like 'second_step%') = 0,
+                   'DB36 mark: checked sessions and tries are not admin changes and stay out of audit_log');
+
+  -- again: nothing new, the time is kept
+  select checked_at into t0 from private.second_step_sessions where session_id = sid;
+  perform tests.as_session(tests.admin_id(), 'aal2', array['password', 'totp']);
+  perform tests.lives(format('select public.admin_second_step_passed(%L, true)', tests.gate()),
+                      'DB36 mark: marking the same session again does not fail');
+  perform tests.as_owner();
+  perform tests.ok((select count(*) from private.second_step_sessions where user_id = tests.admin_id()) = 1
+                   and (select checked_at from private.second_step_sessions where session_id = sid) = t0,
+                   'DB36 mark: marking again adds no row and keeps the first time');
+
+  -- a row past 30 days is replaced by a fresh one
+  update private.second_step_sessions set checked_at = now() - interval '31 days' where session_id = sid;
+  perform tests.as_session(tests.admin_id(), 'aal2', array['password', 'totp']);
+  perform tests.ok(public.is_admin() is false, 'DB36 mark: after 30 days the session is not an admin session');
+  perform public.admin_second_step_passed(tests.gate(), true);
+  perform tests.ok(public.is_admin() is true, 'DB36 mark: entering the code again on the website makes it one again');
+
+  -- another login marking its own session does nothing for this one
+  perform tests.as_owner();
+  delete from private.second_step_sessions where user_id = tests.admin_id();
+  perform tests.as_session(tests.user_id(), 'aal2', array['password', 'totp']);
+  perform public.admin_second_step_passed(tests.gate(), true);
+  perform tests.ok(public.is_admin() is false, 'DB36 mark: a login that is not listed is not an admin with a checked session either');
+  perform tests.as_session(tests.admin_id(), 'aal2', array['password', 'totp']);
+  perform tests.ok(public.is_admin() is false, 'DB36 mark: another login''s pass does not mark this login''s session');
+end $$;
+rollback;
+
+-- Tries from several connections at once: never more than 5 go ahead.
+-- Needs the dblink extension and a second connection to this database;
+-- where that is not possible the check is left out.
+do $$
+declare
+  conn text; i int; went int := 0; waited int := 0; r record; n bigint; ready boolean := true;
+begin
+  begin
+    create extension if not exists dblink with schema extensions;
+    for i in 1..8 loop
+      perform extensions.dblink_connect('try' || i, format('host=%s port=%s dbname=%L user=%L',
+        coalesce(host(inet_server_addr()), 'localhost'), current_setting('port'), current_database(), current_user));
+    end loop;
+  exception when others then
+    ready := false;
+    raise notice '# DB36 tries from several connections: left out (%)', sqlerrm;
+  end;
+  if ready then
+    for i in 1..8 loop
+      perform extensions.dblink_send_query('try' || i, format(
+        $q$with s as materialized (select tests.as_session(%L, 'aal1', array['password']))
+           select public.admin_second_step_begin_try(%L) as went, pg_sleep(0.15) from s$q$,
+        tests.admin_id(), tests.gate()));
+    end loop;
+    for i in 1..8 loop
+      for r in select * from extensions.dblink_get_result('try' || i) as t(went boolean, slept text) loop
+        if r.went then went := went + 1; else waited := waited + 1; end if;
+      end loop;
+      perform extensions.dblink_disconnect('try' || i);
+    end loop;
+    select count(*) into n from private.second_step_site_tries where user_id = tests.admin_id();
+    perform tests.ok(went = 5 and waited = 3 and n = 5,
+                     'DB36 tries: of 8 tries sent at once from 8 connections, 5 go ahead and 3 wait',
+                     format('%s went ahead, %s waited, %s rows', went, waited, n));
+    delete from private.second_step_site_tries;
+  end if;
+end $$;
 
 -- A6 Recording your own app (switch off only) ---------------------------------
 
@@ -241,6 +601,7 @@ begin
 
   perform tests.as_session(tests.admin_id(), 'aal2', array['password', 'totp']);
   perform tests.ok(public.is_admin() is false, 'DB36 A6 own: before recording, not an admin');
+  perform public.admin_second_step_passed(tests.gate(), true);   -- the set-up page marks the session first
   perform public.admin_confirm_own_second_step();
   perform tests.ok(public.is_admin() is true, 'DB36 A6 own: after recording at aal2 with the switch off, an admin');
   perform tests.as_owner();
@@ -385,7 +746,11 @@ begin
   perform tests.ok(public.is_admin() is false, 'DB36 A6 other: before being confirmed, not an admin');
   perform tests.as_session(tests.admin_id(), 'aal2', array['password', 'totp']);
   perform public.admin_confirm_second_step(tests.admin2_id());
+  perform tests.as_session(tests.admin2_id(), 'aal2', array['password', 'totp']);
+  perform tests.ok(public.is_admin() is false,
+                   'DB36 A6 other: confirmed, but the website has not checked the code for this session: not an admin yet');
   perform tests.as_owner();
+  perform tests.check_session(tests.admin2_id());
   perform tests.ok((select second_step_factor_id = f2 and second_step_confirmed_by = tests.admin_id()
                            and second_step_confirmed_at is not null
                       from public.admin_users where user_id = tests.admin2_id()),
@@ -422,6 +787,7 @@ begin
   perform tests.as_owner();
   update private.admin_security set second_step_required = true;
   perform tests.add_factor(tests.admin3_id());
+  perform tests.check_session(tests.admin3_id());
   perform tests.as_session(tests.admin3_id(), 'aal2', array['password', 'totp']);
   perform tests.ok(public.is_admin() is false, 'DB36 A6 other: switch on, set up but not confirmed: not an admin');
   perform tests.as_session(tests.admin2_id(), 'aal2', array['password', 'totp']);
@@ -460,6 +826,8 @@ begin
                        'DB36 A7 an app that is set up but not recorded does not count towards the two',
                        'needs_two_confirmed_admins');
   perform public.admin_confirm_second_step(tests.admin2_id());
+  perform tests.as_owner();
+  perform tests.check_session(tests.admin2_id());
 
   perform tests.as_session(tests.admin_id(), 'aal1', array['password']);
   perform tests.throws('select public.admin_require_second_step()', '42501',

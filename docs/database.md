@@ -430,12 +430,18 @@ app (`auth.mfa_factors`) and writes into each token how the session signed in (`
 - `admin_users.second_step_factor_id`, `second_step_confirmed_at`, `second_step_confirmed_by`: the app recorded for
   the admin, when, and by whom. Only the functions below write them; the API roles cannot.
 - `private.admin_security`: one row. `second_step_required` is the switch "Require two-step sign-in for all admins".
+- `private.second_step_sessions` (`session_id`, `user_id`, `checked_at`): the sessions the website checked the app
+  code for. A row counts for 30 days, so an admin enters the code again after 30 days on a device.
+- `private.second_step_site_tries` (`user_id`, `tried_at`): code checks on the website in the last 15 minutes, per
+  login. After 5 the website holds that login's code step for up to 15 minutes.
 
 `public.is_admin()` has three cases, so every table policy, storage policy and admin function follows them:
 
 1. Nothing recorded, no app set up, switch off: an admin, as before.
-2. An app recorded: an admin only in a session that passed the app code (`aal` = `aal2` and `amr` has `totp`), while
-   that app is still set up, is an authenticator app and is the login's only verified second step.
+2. An app recorded: an admin only in a session that passed the app code (`aal` = `aal2` and `amr` has `totp`) and that
+   the website checked the code for in the last 30 days (a row in `private.second_step_sessions` for the token's
+   `session_id` and this login; a token with no `session_id`, or one that is not a uuid, has none), while that app is
+   still set up, is an authenticator app and is the login's only verified second step.
 3. Anything else: not an admin. That covers the switch being on with nothing recorded, an app that is set up but not
    recorded, and a recorded app that was deleted.
 
@@ -443,13 +449,31 @@ Functions (SECURITY DEFINER, empty `search_path`, no rights for anon, execute fo
 
 - `admin_second_step_state()`: one row about the caller: `listed`, `required`, `has_verified_factor`, `confirmed`
   (an app is recorded and still in place), `aal2` (this session passed the app code), `recorded` (an app was recorded
-  at some time). A caller who is not in `admin_users` gets `listed` = false and nulls.
+  at some time), `checked` (the website checked the code for this session in the last 30 days). A caller who is not
+  in `admin_users` gets `listed` = false and nulls.
 - `admin_confirm_own_second_step()`: records the caller's own app. Only for a listed admin, in a session that passed
   the app code, while the switch is off and nothing is recorded yet, and the login has exactly one verified app.
 - `admin_confirm_second_step(p_user_id)`: an admin with two-step sign-in records another admin's app, with the switch
   on or off. Never for oneself. The other admin must have exactly one verified app, set up after they became an admin.
 - `admin_require_second_step()`: turns the switch on. The caller must be an admin with two-step sign-in and at least
   two admins must be confirmed. Calling it again changes nothing. No function turns the switch off.
+
+Doors for the website's code step (same kind of function; any logged-in user, acting on their own login only). Each
+takes the gate secret of the write doors as `p_gate` (see "Setting the gate secret"). A wrong, empty or missing gate,
+or a gate that is not set up, is `42501` `not_allowed`, with no detail:
+
+- `admin_second_step_begin_try(p_gate)` returns boolean. The website calls it before every code check. It removes
+  the login's tries older than 15 minutes, then returns false if 5 remain, or counts one try and returns true. On
+  false the website shows "Too many tries" without asking Supabase Auth. One call at a time per login (advisory
+  lock); READ COMMITTED only.
+- `admin_second_step_passed(p_gate, p_mark_session)` returns nothing. The website calls it after Supabase Auth
+  accepted the code, with the new session. It takes back the login's newest try. With `p_mark_session` = true it also
+  records the session as checked (`private.second_step_sessions`) and removes the login's rows older than 30 days;
+  that needs a token with `aal2`, `amr` `totp` and a `session_id`, else `42501` `not_allowed`. The admin sign-in code
+  step and the first code at set-up pass true; the password pages pass false.
+
+`admin_confirm_own_second_step()` does not ask for a checked session (the set-up page marks the session first, then
+calls it). Tries and checked sessions are not written to `audit_log`.
 
 Errors: `42501` `not_allowed`; `PT400` `invalid_input` (no login given, or your own); `PT404` `not_an_admin`; `PT409`
 `second_step_already_recorded`, `second_step_required`, `second_step_not_set_up`, `second_step_older_than_admin`,
@@ -466,6 +490,12 @@ update private.admin_security set second_step_required = false, required_at = nu
 -- Clear one admin's two-step record, so they can set up as new.
 update public.admin_users
    set second_step_factor_id = null, second_step_confirmed_at = null, second_step_confirmed_by = null
+ where user_id = (select id from auth.users where email = 'their-address@example.com');
+
+-- Clear one login's checked sessions (they enter the code again) and its tries on the website.
+delete from private.second_step_sessions
+ where user_id = (select id from auth.users where email = 'their-address@example.com');
+delete from private.second_step_site_tries
  where user_id = (select id from auth.users where email = 'their-address@example.com');
 ```
 
@@ -541,7 +571,7 @@ Needs `psql` and any Postgres 15 or newer where you are a superuser (no Supabase
 PGHOST=127.0.0.1 PGPORT=5432 PGUSER=postgres supabase/tests/run.sh
 ```
 
-Optional: `PGPASSWORD`, `PGDATABASE` (default `postgres`), `PTC_TEST_DB_PREFIX` (default `ptc_test`), `PTC_TEST_KEEP=1` to keep the test databases. The runner builds two fresh databases with `shim.sql` (a small Supabase look-alike) and all migrations, applied as a non-superuser role, then runs each `*_test.sql` in its own copy with `fixtures.sql` (invented people, fake numbers). The shim's `auth.users` has only `id`, `email` and `email_confirmed_at`. Its `auth.mfa_factors` has only `id`, `user_id`, `status`, `factor_type` and `created_at`; `tests.as_session(uid, aal, methods)` sets `aal` and `amr` in the test token. It also checks a database with only the first migration (`first_migration_only.sql`), the retention schedule with and without a pg_cron stand-in (`cron_stub.sql`), and that the two-step migration refuses a role that cannot see rows of `auth.mfa_factors`. It prints one `ok` or `not ok` line per check and exits non-zero on any failure. Never apply `shim.sql` to a real Supabase project.
+Optional: `PGPASSWORD`, `PGDATABASE` (default `postgres`), `PTC_TEST_DB_PREFIX` (default `ptc_test`), `PTC_TEST_KEEP=1` to keep the test databases. The runner builds two fresh databases with `shim.sql` (a small Supabase look-alike) and all migrations, applied as a non-superuser role, then runs each `*_test.sql` in its own copy with `fixtures.sql` (invented people, fake numbers). The shim's `auth.users` has only `id`, `email` and `email_confirmed_at`. Its `auth.mfa_factors` has only `id`, `user_id`, `status`, `factor_type` and `created_at`; `tests.as_session(uid, aal, methods)` sets `aal`, `amr` and `session_id` in the test token. One check sends tries from 8 connections at once; it needs the `dblink` extension and is left out where a second connection cannot be made. It also checks a database with only the first migration (`first_migration_only.sql`), the retention schedule with and without a pg_cron stand-in (`cron_stub.sql`), and that the two-step migration refuses a role that cannot see rows of `auth.mfa_factors`. It prints one `ok` or `not ok` line per check and exits non-zero on any failure. Never apply `shim.sql` to a real Supabase project.
 
 ## Phase 2: how it fits
 

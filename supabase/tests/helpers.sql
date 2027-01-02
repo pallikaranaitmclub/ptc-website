@@ -81,17 +81,37 @@ begin
 end $$;
 
 -- A logged-in user whose token says how they signed in, as Supabase
--- Auth writes it: aal ('aal1' or 'aal2') and amr, one entry per method
+-- Auth writes it: aal ('aal1' or 'aal2'), amr, one entry per method
 -- ('password', 'otp' for an email code or link, 'totp' for an
--- authenticator app).
-create or replace function tests.as_session(uid uuid, aal text, methods text[]) returns void language plpgsql as $$
+-- authenticator app), and session_id. as_session gives each login one
+-- fixed session (tests.session_of) unless told otherwise;
+-- as_session_raw takes the session_id as text, or null to leave it out.
+create or replace function tests.session_of(uid uuid) returns uuid language sql immutable
+  as $$ select md5('session of ' || uid::text)::uuid $$;
+
+create or replace function tests.as_session_raw(uid uuid, aal text, methods text[], sid text) returns void language plpgsql as $$
 begin
   perform set_config('request.jwt.claims',
-    json_build_object(
+    (jsonb_build_object(
       'sub', uid, 'role', 'authenticated', 'aal', aal,
-      'amr', coalesce((select json_agg(json_build_object('method', m, 'timestamp', 1798848000 + o) order by o)
-                         from unnest(methods) with ordinality as u(m, o)), '[]'::json))::text, true);
+      'amr', coalesce((select jsonb_agg(jsonb_build_object('method', m, 'timestamp', 1798848000 + o) order by o)
+                         from unnest(methods) with ordinality as u(m, o)), '[]'::jsonb))
+     || case when sid is null then '{}'::jsonb else jsonb_build_object('session_id', sid) end)::text, true);
   perform set_config('role', 'authenticated', true);
+end $$;
+
+create or replace function tests.as_session(uid uuid, aal text, methods text[], sid uuid default null) returns void
+language plpgsql as $$
+begin
+  perform tests.as_session_raw(uid, aal, methods, coalesce(sid, tests.session_of(uid))::text);
+end $$;
+
+-- check_session: the website checked the app code for this login's
+-- session (tests.session_of unless told otherwise). Call as the owner.
+create or replace function tests.check_session(uid uuid, sid uuid default null) returns void language plpgsql as $$
+begin
+  insert into private.second_step_sessions (session_id, user_id) values (coalesce(sid, tests.session_of(uid)), uid)
+  on conflict (session_id) do nothing;
 end $$;
 
 -- Two-step sign-in set-up for tests. Call these as the owner.
@@ -104,13 +124,15 @@ returns uuid language sql as $$
   values (uid, kind::auth.factor_type, state::auth.factor_status, made) returning id
 $$;
 
--- confirm_admin: the admin has an authenticator app and it is recorded.
+-- confirm_admin: the admin has an authenticator app, it is recorded, and
+-- the website checked the code for the login's session.
 create or replace function tests.confirm_admin(uid uuid) returns uuid language plpgsql as $$
 declare fid uuid := tests.add_factor(uid);
 begin
   update public.admin_users
      set second_step_factor_id = fid, second_step_confirmed_at = now(), second_step_confirmed_by = uid
    where user_id = uid;
+  perform tests.check_session(uid);
   return fid;
 end $$;
 
@@ -123,6 +145,8 @@ begin
     when 'two-step admin (password only)' then perform tests.as_session(tests.admin_id(), 'aal1', array['password']);
     when 'two-step admin (email code only)' then perform tests.as_session(tests.admin_id(), 'aal1', array['otp']);
     when 'two-step admin (token without aal)' then perform tests.as_user(tests.admin_id());
+    when 'two-step admin (app code passed, session not checked by the website)' then
+      perform tests.as_session(tests.admin_id(), 'aal2', array['password', 'totp'], '00000000-0000-4000-a000-0000000005e5');
   end case;
 end $$;
 

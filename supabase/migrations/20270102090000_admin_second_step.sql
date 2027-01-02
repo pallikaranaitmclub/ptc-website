@@ -13,16 +13,18 @@
 -- public.is_admin() has three cases:
 --   * no app recorded, no app set up, switch off: an admin, as before;
 --   * an app recorded: an admin only in a session that passed the app
---     code (token aal = aal2 and amr has totp), while that app is still
---     set up, is an authenticator app and is the login's only one;
+--     code (token aal = aal2 and amr has totp) and that the website
+--     checked the code for in the last 30 days (a row for the token's
+--     session_id in private.second_step_sessions), while that app is
+--     still set up, is an authenticator app and is the login's only one;
 --   * anything else: not an admin.
 -- Every table policy, storage policy and admin function already asks
 -- is_admin(), so they all follow.
 --
 -- Functions for a logged-in user (authenticated):
 --   admin_second_step_state(): one row about the caller: listed,
---     required, has_verified_factor, confirmed, aal2, recorded. A caller
---     who is not in admin_users gets listed = false and nulls.
+--     required, has_verified_factor, confirmed, aal2, recorded, checked.
+--     A caller who is not in admin_users gets listed = false and nulls.
 --   admin_confirm_own_second_step(): records the caller's own app. Only
 --     while the switch is off and nothing is recorded yet.
 --   admin_confirm_second_step(p_user_id): an admin with two-step sign-in
@@ -31,6 +33,20 @@
 --     with two-step sign-in. No function turns it off.
 --   admin_list_admins(): now also second_step ('none', 'waiting',
 --     'confirmed'), second_step_confirmed_at and second_step_set_up_at.
+-- Doors for the website's code step (authenticated, SECURITY DEFINER).
+-- Each takes the gate secret of the write doors (private.check_gate,
+-- private.app_secrets 'form_gate'); anything wrong with the gate or the
+-- caller is 42501 not_allowed:
+--   admin_second_step_begin_try(p_gate): called before each code check.
+--     True, and one try is counted, unless the login already has 5 tries
+--     in the last 15 minutes; then false.
+--   admin_second_step_passed(p_gate, p_mark_session): called after
+--     Supabase Auth accepted the code. Takes back the newest try. With
+--     p_mark_session it also records the session as checked; that needs
+--     a token with aal2, amr totp and a session_id.
+--   private.second_step_site_tries and private.second_step_sessions
+--     hold the tries and the checked sessions.
+--
 -- Errors: 42501 not_allowed; PT400 invalid_input; PT404 not_an_admin;
 --   PT409 second_step_already_recorded | second_step_required |
 --   second_step_not_set_up | second_step_older_than_admin |
@@ -125,6 +141,28 @@ create index if not exists second_step_tries_factor_idx on private.second_step_t
 comment on table private.second_step_tries is
   'Wrong authenticator codes in the last 15 minutes, per app. Written by hook_mfa_verification_attempt.';
 
+create table if not exists private.second_step_sessions (
+  session_id  uuid primary key,
+  user_id     uuid not null,
+  checked_at  timestamptz not null default now()
+);
+revoke all on table private.second_step_sessions from public, anon, authenticated;
+alter table private.second_step_sessions enable row level security;
+create index if not exists second_step_sessions_user_idx on private.second_step_sessions (user_id, checked_at);
+comment on table private.second_step_sessions is
+  'Sessions the website checked the authenticator code for. Counted for 30 days. Written by admin_second_step_passed.';
+
+create table if not exists private.second_step_site_tries (
+  id        bigint generated always as identity primary key,
+  user_id   uuid not null,
+  tried_at  timestamptz not null default now()
+);
+revoke all on table private.second_step_site_tries from public, anon, authenticated;
+alter table private.second_step_site_tries enable row level security;
+create index if not exists second_step_site_tries_user_idx on private.second_step_site_tries (user_id, tried_at);
+comment on table private.second_step_site_tries is
+  'Code checks on the website in the last 15 minutes, per login. Written by admin_second_step_begin_try.';
+
 -- admin_users: a logged-in admin adds a row with user_id and added_by
 -- only. The second_step_* columns are written by the functions below.
 revoke insert, update on table public.admin_users from authenticated;
@@ -176,6 +214,52 @@ as $$
 $$;
 revoke all on function private.session_passed_second_step() from public;
 
+-- The session id in the caller's token, or null when it is missing or
+-- not a uuid.
+create or replace function private.token_session_id()
+returns uuid
+language sql
+stable
+set search_path = ''
+as $$
+  select case when j.sid ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+              then j.sid::uuid end
+    from (select auth.jwt() ->> 'session_id' as sid) j;
+$$;
+revoke all on function private.token_session_id() from public;
+
+-- Did the website check the authenticator code for this session, for
+-- this login, in the last 30 days?
+create or replace function private.session_checked()
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+  select exists (
+    select 1 from private.second_step_sessions c
+     where c.session_id = private.token_session_id()
+       and c.user_id = (select auth.uid())
+       and c.checked_at > pg_catalog.now() - interval '30 days');
+$$;
+revoke all on function private.session_checked() from public;
+
+-- The gate of the code-step doors: the write doors' gate secret, with
+-- one answer for anything that is wrong.
+create or replace function private.second_step_gate(p_gate text)
+returns void
+language plpgsql
+stable
+set search_path = ''
+as $$
+begin
+  perform private.check_gate(p_gate);
+exception when sqlstate 'PT403' then
+  raise exception 'not_allowed' using errcode = '42501';
+end;
+$$;
+revoke all on function private.second_step_gate(text) from public;
+
 -- Is the caller an admin? Same name, arguments and grants as before.
 create or replace function public.is_admin()
 returns boolean
@@ -192,6 +276,7 @@ as $$
              when a.second_step_factor_id is not null then
                private.admin_second_step_confirmed(a.user_id)
                and private.session_passed_second_step()
+               and private.session_checked()
              else
                coalesce((select not s.second_step_required from private.admin_security s), false)
                and not exists (
@@ -204,9 +289,11 @@ grant execute on function public.is_admin() to authenticated, service_role;
 
 -- Functions for the admin pages ----------------------------------------------
 
-create or replace function public.admin_second_step_state()
+-- (Dropped first: a return type cannot be changed in place.)
+drop function if exists public.admin_second_step_state();
+create function public.admin_second_step_state()
 returns table (listed boolean, required boolean, has_verified_factor boolean,
-               confirmed boolean, aal2 boolean, recorded boolean)
+               confirmed boolean, aal2 boolean, recorded boolean, checked boolean)
 language plpgsql
 stable
 security definer
@@ -219,7 +306,8 @@ begin
   select a.second_step_factor_id is not null into v_recorded
     from public.admin_users a where a.user_id = v_uid;
   if not found then
-    return query select false, null::boolean, null::boolean, null::boolean, null::boolean, null::boolean;
+    return query select false, null::boolean, null::boolean, null::boolean, null::boolean, null::boolean,
+                        null::boolean;
     return;
   end if;
 
@@ -229,7 +317,8 @@ begin
            exists (select 1 from auth.mfa_factors f where f.user_id = v_uid and f.status::text = 'verified'),
            private.admin_second_step_confirmed(v_uid),
            private.session_passed_second_step(),
-           v_recorded;
+           v_recorded,
+           private.session_checked();
 end;
 $$;
 revoke all on function public.admin_second_step_state() from public, anon, authenticated;
@@ -376,6 +465,77 @@ $$;
 revoke all on function public.admin_require_second_step() from public, anon, authenticated;
 grant execute on function public.admin_require_second_step() to authenticated;
 
+-- Doors for the website's code step ------------------------------------------
+
+create or replace function public.admin_second_step_begin_try(p_gate text)
+returns boolean
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := auth.uid();
+begin
+  perform private.second_step_gate(p_gate);
+  if v_uid is null then
+    raise exception 'not_allowed' using errcode = '42501';
+  end if;
+  -- One try at a time per login. The count below is read after the
+  -- lock, which holds under READ COMMITTED (the default) only.
+  if pg_catalog.current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'not_allowed' using errcode = '42501';
+  end if;
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('private.second_step_site_tries:' || v_uid::text, 0));
+
+  delete from private.second_step_site_tries t
+   where t.user_id = v_uid and t.tried_at < pg_catalog.now() - interval '15 minutes';
+  if (select pg_catalog.count(*) from private.second_step_site_tries t where t.user_id = v_uid) >= 5 then
+    return false;
+  end if;
+  insert into private.second_step_site_tries (user_id) values (v_uid);
+  return true;
+end;
+$$;
+revoke all on function public.admin_second_step_begin_try(text) from public, anon, authenticated;
+grant execute on function public.admin_second_step_begin_try(text) to authenticated;
+
+create or replace function public.admin_second_step_passed(p_gate text, p_mark_session boolean)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_sid uuid;
+begin
+  perform private.second_step_gate(p_gate);
+  if v_uid is null then
+    raise exception 'not_allowed' using errcode = '42501';
+  end if;
+
+  delete from private.second_step_site_tries t
+   where t.id = (select n.id from private.second_step_site_tries n
+                  where n.user_id = v_uid order by n.tried_at desc, n.id desc limit 1);
+
+  if coalesce(p_mark_session, false) then
+    v_sid := private.token_session_id();
+    if v_sid is null or not private.session_passed_second_step() then
+      raise exception 'not_allowed' using errcode = '42501';
+    end if;
+    delete from private.second_step_sessions c
+     where c.user_id = v_uid and c.checked_at <= pg_catalog.now() - interval '30 days';
+    insert into private.second_step_sessions (session_id, user_id) values (v_sid, v_uid)
+    on conflict (session_id) do nothing;
+  end if;
+end;
+$$;
+revoke all on function public.admin_second_step_passed(text, boolean) from public, anon, authenticated;
+grant execute on function public.admin_second_step_passed(text, boolean) to authenticated;
+
 -- The list gains three columns, so the function is dropped and made
 -- again (a return type cannot be changed in place).
 drop function if exists public.admin_list_admins();
@@ -519,7 +679,8 @@ begin
     raise exception 'admin_second_step_assert: private.admin_security must hold exactly one row';
   end if;
 
-  foreach f in array array['private.admin_security', 'private.second_step_tries'] loop
+  foreach f in array array['private.admin_security', 'private.second_step_tries',
+                           'private.second_step_sessions', 'private.second_step_site_tries'] loop
     if not (select c.relrowsecurity from pg_catalog.pg_class c where c.oid = f::regclass) then
       raise exception 'admin_second_step_assert: RLS is off on %', f;
     end if;
@@ -552,6 +713,7 @@ begin
   foreach f in array array[
     'public.is_admin()', 'public.admin_second_step_state()', 'public.admin_confirm_own_second_step()',
     'public.admin_confirm_second_step(uuid)', 'public.admin_require_second_step()',
+    'public.admin_second_step_begin_try(text)', 'public.admin_second_step_passed(text, boolean)',
     'public.admin_list_admins()', 'public.hook_mfa_verification_attempt(jsonb)'] loop
     if not (select p.prosecdef and coalesce(p.proconfig @> array['search_path=""'], false)
               from pg_catalog.pg_proc p where p.oid = f::regprocedure) then
