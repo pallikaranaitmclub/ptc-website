@@ -14,9 +14,10 @@
 --   * no app recorded, no app set up, switch off: an admin, as before;
 --   * an app recorded: an admin only in a session that passed the app
 --     code (token aal = aal2 and amr has totp) and that the website
---     checked the code for in the last 30 days (a row for the token's
---     session_id in private.second_step_sessions), while that app is
---     still set up, is an authenticator app and is the login's only one;
+--     checked the code for in the last 30 days, with that same app (a
+--     row for the token's session_id in private.second_step_sessions),
+--     while that app is still set up, is an authenticator app and is the
+--     login's only one;
 --   * anything else: not an admin.
 -- Every table policy, storage policy and admin function already asks
 -- is_admin(), so they all follow.
@@ -39,13 +40,21 @@
 -- caller is 42501 not_allowed:
 --   admin_second_step_begin_try(p_gate): called before each code check.
 --     True, and one try is counted, unless the login already has 5 tries
---     in the last 15 minutes; then false.
---   admin_second_step_passed(p_gate, p_mark_session): called after
---     Supabase Auth accepted the code. Takes back the newest try. With
---     p_mark_session it also records the session as checked; that needs
---     a token with aal2, amr totp and a session_id.
---   private.second_step_site_tries and private.second_step_sessions
---     hold the tries and the checked sessions.
+--     in the last 15 minutes, or Supabase Auth accepted a code for the
+--     login in the last 15 minutes that the website did not pass; then
+--     false.
+--   admin_second_step_passed(p_gate, p_mark_session, p_challenge_id):
+--     called after Supabase Auth accepted the code for the website's own
+--     challenge (auth.mfa_challenges). The challenge must belong to a
+--     verified authenticator app of the caller, be accepted in the last
+--     2 minutes and not be passed before. It is recorded as passed and
+--     the newest try is taken back. With p_mark_session the session is
+--     also recorded as checked, with the app; that needs a token with
+--     aal2, amr totp and a session_id, and no other code accepted for
+--     the login in the last 15 minutes unless the website passed it.
+--   private.second_step_site_tries, private.second_step_passed_challenges
+--     and private.second_step_sessions hold the tries, the passed
+--     challenges (24 hours) and the checked sessions.
 --
 -- Errors: 42501 not_allowed; PT400 invalid_input; PT404 not_an_admin;
 --   PT409 second_step_already_recorded | second_step_required |
@@ -91,6 +100,21 @@ begin
        where a.attrelid = 'auth.mfa_factors'::regclass and not a.attisdropped
          and a.attname in ('id', 'user_id', 'status', 'factor_type', 'created_at')) <> 5 then
     raise exception 'admin_second_step: auth.mfa_factors lacks a column this migration reads';
+  end if;
+  -- The same for the code checks Supabase Auth keeps.
+  if pg_catalog.to_regclass('auth.mfa_challenges') is null then
+    raise exception 'admin_second_step: auth.mfa_challenges does not exist';
+  end if;
+  if not pg_catalog.has_table_privilege(current_user, 'auth.mfa_challenges', 'select') then
+    raise exception 'admin_second_step: role % cannot read auth.mfa_challenges', current_user;
+  end if;
+  if pg_catalog.row_security_active('auth.mfa_challenges'::regclass) then
+    raise exception 'admin_second_step: role % cannot see rows of auth.mfa_challenges', current_user;
+  end if;
+  if (select pg_catalog.count(*) from pg_catalog.pg_attribute a
+       where a.attrelid = 'auth.mfa_challenges'::regclass and not a.attisdropped
+         and a.attname in ('id', 'factor_id', 'verified_at')) <> 3 then
+    raise exception 'admin_second_step: auth.mfa_challenges lacks a column this migration reads';
   end if;
   if not exists (select 1 from pg_catalog.pg_roles r where r.rolname = 'supabase_auth_admin') then
     raise exception 'admin_second_step: role supabase_auth_admin does not exist';
@@ -144,13 +168,25 @@ comment on table private.second_step_tries is
 create table if not exists private.second_step_sessions (
   session_id  uuid primary key,
   user_id     uuid not null,
+  factor_id   uuid not null,
   checked_at  timestamptz not null default now()
 );
 revoke all on table private.second_step_sessions from public, anon, authenticated;
 alter table private.second_step_sessions enable row level security;
 create index if not exists second_step_sessions_user_idx on private.second_step_sessions (user_id, checked_at);
 comment on table private.second_step_sessions is
-  'Sessions the website checked the authenticator code for. Counted for 30 days. Written by admin_second_step_passed.';
+  'Sessions the website checked the authenticator code for, and with which app. Counted for 30 days. Written by admin_second_step_passed.';
+
+create table if not exists private.second_step_passed_challenges (
+  challenge_id  uuid primary key,
+  user_id       uuid not null,
+  passed_at     timestamptz not null default now()
+);
+revoke all on table private.second_step_passed_challenges from public, anon, authenticated;
+alter table private.second_step_passed_challenges enable row level security;
+create index if not exists second_step_passed_challenges_passed_idx on private.second_step_passed_challenges (passed_at);
+comment on table private.second_step_passed_challenges is
+  'Code checks (auth.mfa_challenges.id) the website passed. Kept 24 hours. Written by admin_second_step_passed.';
 
 create table if not exists private.second_step_site_tries (
   id        bigint generated always as identity primary key,
@@ -229,8 +265,9 @@ $$;
 revoke all on function private.token_session_id() from public;
 
 -- Did the website check the authenticator code for this session, for
--- this login, in the last 30 days?
-create or replace function private.session_checked()
+-- this login, in the last 30 days, with this app?
+drop function if exists private.session_checked();
+create or replace function private.session_checked(p_factor_id uuid)
 returns boolean
 language sql
 stable
@@ -240,9 +277,49 @@ as $$
     select 1 from private.second_step_sessions c
      where c.session_id = private.token_session_id()
        and c.user_id = (select auth.uid())
+       and c.factor_id = p_factor_id
        and c.checked_at > pg_catalog.now() - interval '30 days');
 $$;
-revoke all on function private.session_checked() from public;
+revoke all on function private.session_checked(uuid) from public;
+
+-- The same, with any app the login has set up now (for the state the
+-- website reads before an app is recorded).
+create or replace function private.session_checked_with_current_app()
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+  select exists (
+    select 1
+      from private.second_step_sessions c
+      join auth.mfa_factors f on f.id = c.factor_id and f.user_id = c.user_id
+     where c.session_id = private.token_session_id()
+       and c.user_id = (select auth.uid())
+       and f.status::text = 'verified'
+       and c.checked_at > pg_catalog.now() - interval '30 days');
+$$;
+revoke all on function private.session_checked_with_current_app() from public;
+
+-- Did Supabase Auth accept a code for this login after p_since, in a
+-- check the website did not pass (p_except aside)? Any app of the login
+-- counts.
+create or replace function private.second_step_accepted_elsewhere(p_user_id uuid, p_since timestamptz, p_except uuid)
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+  select exists (
+    select 1
+      from auth.mfa_challenges c
+      join auth.mfa_factors f on f.id = c.factor_id
+     where f.user_id = p_user_id
+       and c.verified_at > p_since
+       and c.id is distinct from p_except
+       and not exists (select 1 from private.second_step_passed_challenges p where p.challenge_id = c.id));
+$$;
+revoke all on function private.second_step_accepted_elsewhere(uuid, timestamptz, uuid) from public;
 
 -- The gate of the code-step doors: the write doors' gate secret, with
 -- one answer for anything that is wrong.
@@ -276,7 +353,7 @@ as $$
              when a.second_step_factor_id is not null then
                private.admin_second_step_confirmed(a.user_id)
                and private.session_passed_second_step()
-               and private.session_checked()
+               and private.session_checked(a.second_step_factor_id)
              else
                coalesce((select not s.second_step_required from private.admin_security s), false)
                and not exists (
@@ -318,7 +395,7 @@ begin
            private.admin_second_step_confirmed(v_uid),
            private.session_passed_second_step(),
            v_recorded,
-           private.session_checked();
+           private.session_checked_with_current_app();
 end;
 $$;
 revoke all on function public.admin_second_step_state() from public, anon, authenticated;
@@ -422,6 +499,9 @@ begin
          second_step_confirmed_at = pg_catalog.now(),
          second_step_confirmed_by = v_uid
    where a.user_id = p_user_id;
+  -- Sessions checked with an earlier app are of no use now.
+  delete from private.second_step_sessions c
+   where c.user_id = p_user_id and c.factor_id <> v_ids[1];
 end;
 $$;
 revoke all on function public.admin_confirm_second_step(uuid) from public, anon, authenticated;
@@ -481,8 +561,9 @@ begin
   if v_uid is null then
     raise exception 'not_allowed' using errcode = '42501';
   end if;
-  -- One try at a time per login. The count below is read after the
-  -- lock, which holds under READ COMMITTED (the default) only.
+  -- One call at a time per login (this door and admin_second_step_passed
+  -- share the lock). What is read below is read after the lock, which
+  -- holds under READ COMMITTED (the default) only.
   if pg_catalog.current_setting('transaction_isolation') <> 'read committed' then
     raise exception 'not_allowed' using errcode = '42501';
   end if;
@@ -494,6 +575,9 @@ begin
   if (select pg_catalog.count(*) from private.second_step_site_tries t where t.user_id = v_uid) >= 5 then
     return false;
   end if;
+  if private.second_step_accepted_elsewhere(v_uid, pg_catalog.clock_timestamp() - interval '15 minutes', null) then
+    return false;
+  end if;
   insert into private.second_step_site_tries (user_id) values (v_uid);
   return true;
 end;
@@ -501,7 +585,9 @@ $$;
 revoke all on function public.admin_second_step_begin_try(text) from public, anon, authenticated;
 grant execute on function public.admin_second_step_begin_try(text) to authenticated;
 
-create or replace function public.admin_second_step_passed(p_gate text, p_mark_session boolean)
+-- (The earlier two-argument form is not kept.)
+drop function if exists public.admin_second_step_passed(text, boolean);
+create or replace function public.admin_second_step_passed(p_gate text, p_mark_session boolean, p_challenge_id uuid)
 returns void
 language plpgsql
 volatile
@@ -509,32 +595,74 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_uid uuid := auth.uid();
-  v_sid uuid;
+  v_uid    uuid := auth.uid();
+  v_mark   boolean := coalesce(p_mark_session, false);
+  v_sid    uuid;
+  v_factor uuid;
+  v_now    timestamptz;
 begin
   perform private.second_step_gate(p_gate);
-  if v_uid is null then
+  if v_uid is null or pg_catalog.current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'not_allowed' using errcode = '42501';
+  end if;
+  -- One call at a time per login: the checks and the writes below are
+  -- one step. The time is read after the lock.
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('private.second_step_site_tries:' || v_uid::text, 0));
+  v_now := pg_catalog.clock_timestamp();
+
+  delete from private.second_step_passed_challenges p
+   where p.passed_at < v_now - interval '24 hours';
+
+  -- The challenge: of a verified authenticator app of the caller,
+  -- accepted in the last 2 minutes, not passed before.
+  select f.id into v_factor
+    from auth.mfa_challenges c
+    join auth.mfa_factors f on f.id = c.factor_id
+   where c.id = p_challenge_id
+     and f.user_id = v_uid
+     and f.status::text = 'verified'
+     and f.factor_type::text = 'totp'
+     and c.verified_at > v_now - interval '2 minutes'
+     and not exists (select 1 from private.second_step_passed_challenges p where p.challenge_id = c.id);
+  if v_factor is null then
     raise exception 'not_allowed' using errcode = '42501';
   end if;
 
-  delete from private.second_step_site_tries t
-   where t.id = (select n.id from private.second_step_site_tries n
-                  where n.user_id = v_uid order by n.tried_at desc, n.id desc limit 1);
-
-  if coalesce(p_mark_session, false) then
+  if v_mark then
     v_sid := private.token_session_id();
     if v_sid is null or not private.session_passed_second_step() then
       raise exception 'not_allowed' using errcode = '42501';
     end if;
+    -- No other code accepted for the login in the last 15 minutes,
+    -- unless the website passed it. (A refusal undoes this call, so the
+    -- try stays counted.)
+    if private.second_step_accepted_elsewhere(v_uid, v_now - interval '15 minutes', p_challenge_id) then
+      raise exception 'not_allowed' using errcode = '42501';
+    end if;
+  end if;
+
+  insert into private.second_step_passed_challenges (challenge_id, user_id) values (p_challenge_id, v_uid)
+  on conflict (challenge_id) do nothing;
+  if not found then
+    raise exception 'not_allowed' using errcode = '42501';
+  end if;
+  delete from private.second_step_site_tries t
+   where t.id = (select n.id from private.second_step_site_tries n
+                  where n.user_id = v_uid order by n.tried_at desc, n.id desc limit 1);
+
+  if v_mark then
     delete from private.second_step_sessions c
      where c.user_id = v_uid and c.checked_at <= pg_catalog.now() - interval '30 days';
-    insert into private.second_step_sessions (session_id, user_id) values (v_sid, v_uid)
-    on conflict (session_id) do nothing;
+    insert into private.second_step_sessions as c (session_id, user_id, factor_id) values (v_sid, v_uid, v_factor)
+    on conflict (session_id) do update
+       set factor_id = excluded.factor_id, checked_at = pg_catalog.now()
+     where c.user_id = excluded.user_id and c.factor_id <> excluded.factor_id;
   end if;
 end;
 $$;
-revoke all on function public.admin_second_step_passed(text, boolean) from public, anon, authenticated;
-grant execute on function public.admin_second_step_passed(text, boolean) to authenticated;
+revoke all on function public.admin_second_step_passed(text, boolean, uuid) from public, anon, authenticated;
+grant execute on function public.admin_second_step_passed(text, boolean, uuid) to authenticated;
 
 -- The list gains three columns, so the function is dropped and made
 -- again (a return type cannot be changed in place).
@@ -596,6 +724,24 @@ begin
 end;
 $$;
 revoke all on function private.admin_users_keep_one() from public;
+
+-- A removed admin's checked sessions go with the row.
+create or replace function private.admin_users_forget_sessions()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  delete from private.second_step_sessions c where c.user_id = old.user_id;
+  return null;
+end;
+$$;
+revoke all on function private.admin_users_forget_sessions() from public;
+
+drop trigger if exists admin_users_forget_sessions on public.admin_users;
+create trigger admin_users_forget_sessions after delete on public.admin_users
+  for each row execute function private.admin_users_forget_sessions();
 
 -- Optional Supabase Auth hook: MFA verification attempt -----------------------
 -- Input (from Supabase Auth): { factor_id, factor_type, user_id, valid }.
@@ -668,6 +814,18 @@ begin
   if pg_catalog.row_security_active('auth.mfa_factors'::regclass) then
     raise exception 'admin_second_step_assert: the owner cannot see rows of auth.mfa_factors';
   end if;
+  if not pg_catalog.has_table_privilege(current_user, 'auth.mfa_challenges', 'select')
+     or pg_catalog.row_security_active('auth.mfa_challenges'::regclass) then
+    raise exception 'admin_second_step_assert: the owner cannot read auth.mfa_challenges';
+  end if;
+  if pg_catalog.to_regprocedure('public.admin_second_step_passed(text, boolean)') is not null then
+    raise exception 'admin_second_step_assert: the two-argument admin_second_step_passed is still there';
+  end if;
+  if not exists (select 1 from pg_catalog.pg_attribute a
+                  where a.attrelid = 'private.second_step_sessions'::regclass and a.attname = 'factor_id'
+                    and a.attnotnull and not a.attisdropped) then
+    raise exception 'admin_second_step_assert: private.second_step_sessions lacks factor_id';
+  end if;
 
   if (select pg_catalog.count(*) from pg_catalog.pg_attribute a
        where a.attrelid = 'public.admin_users'::regclass and not a.attisdropped
@@ -680,7 +838,8 @@ begin
   end if;
 
   foreach f in array array['private.admin_security', 'private.second_step_tries',
-                           'private.second_step_sessions', 'private.second_step_site_tries'] loop
+                           'private.second_step_sessions', 'private.second_step_site_tries',
+                           'private.second_step_passed_challenges'] loop
     if not (select c.relrowsecurity from pg_catalog.pg_class c where c.oid = f::regclass) then
       raise exception 'admin_second_step_assert: RLS is off on %', f;
     end if;
@@ -713,7 +872,7 @@ begin
   foreach f in array array[
     'public.is_admin()', 'public.admin_second_step_state()', 'public.admin_confirm_own_second_step()',
     'public.admin_confirm_second_step(uuid)', 'public.admin_require_second_step()',
-    'public.admin_second_step_begin_try(text)', 'public.admin_second_step_passed(text, boolean)',
+    'public.admin_second_step_begin_try(text)', 'public.admin_second_step_passed(text, boolean, uuid)',
     'public.admin_list_admins()', 'public.hook_mfa_verification_attempt(jsonb)'] loop
     if not (select p.prosecdef and coalesce(p.proconfig @> array['search_path=""'], false)
               from pg_catalog.pg_proc p where p.oid = f::regprocedure) then

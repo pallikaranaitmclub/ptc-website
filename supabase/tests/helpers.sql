@@ -107,11 +107,51 @@ begin
 end $$;
 
 -- check_session: the website checked the app code for this login's
--- session (tests.session_of unless told otherwise). Call as the owner.
+-- session (tests.session_of unless told otherwise), with the app the
+-- login has set up or, when it has none, the app recorded for it. Call
+-- as the owner.
 create or replace function tests.check_session(uid uuid, sid uuid default null) returns void language plpgsql as $$
 begin
-  insert into private.second_step_sessions (session_id, user_id) values (coalesce(sid, tests.session_of(uid)), uid)
-  on conflict (session_id) do nothing;
+  insert into private.second_step_sessions as c (session_id, user_id, factor_id)
+  values (coalesce(sid, tests.session_of(uid)), uid,
+          coalesce((select f.id from auth.mfa_factors f where f.user_id = uid and f.status = 'verified'
+                     order by f.created_at desc, f.id limit 1),
+                   (select a.second_step_factor_id from public.admin_users a where a.user_id = uid)))
+  on conflict (session_id) do update set factor_id = excluded.factor_id, checked_at = now();
+end $$;
+
+-- Code checks as Supabase Auth keeps them. Call as the owner.
+-- add_challenge: a code check for an app; accepted at `verified`, or not
+-- accepted when that is null. accept_challenge sets or moves that time.
+create or replace function tests.add_challenge(fid uuid, verified timestamptz default null) returns uuid language sql as $$
+  insert into auth.mfa_challenges (factor_id, verified_at) values (fid, verified) returning id
+$$;
+create or replace function tests.accept_challenge(cid uuid, at timestamptz default clock_timestamp()) returns void
+language sql as $$
+  update auth.mfa_challenges set verified_at = at where id = cid
+$$;
+-- accepted_challenge: a code check just accepted for the login's verified
+-- authenticator app.
+create or replace function tests.accepted_challenge(uid uuid) returns uuid language sql as $$
+  select tests.add_challenge((select f.id from auth.mfa_factors f
+                               where f.user_id = uid and f.status = 'verified' and f.factor_type = 'totp'
+                               order by f.created_at desc, f.id limit 1), clock_timestamp())
+$$;
+
+-- website_pass: the whole code step on the website in one call. A code
+-- is accepted for the login's app, then the website reports it through
+-- admin_second_step_passed in a session that passed the app code. The
+-- caller is left in that session. Returns the challenge id.
+create or replace function tests.website_pass(uid uuid, mark boolean default true, sid uuid default null,
+                                              gate text default 'test-gate-secret-not-real')
+returns uuid language plpgsql as $$
+declare cid uuid;
+begin
+  perform tests.as_owner();
+  cid := tests.accepted_challenge(uid);
+  perform tests.as_session(uid, 'aal2', array['password', 'totp'], sid);
+  perform public.admin_second_step_passed(gate, mark, cid);
+  return cid;
 end $$;
 
 -- Two-step sign-in set-up for tests. Call these as the owner.

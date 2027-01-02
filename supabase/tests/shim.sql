@@ -3,7 +3,8 @@
 -- already has every object below.
 --
 -- It provides: roles anon, authenticated, service_role, authenticator;
--- schemas auth, storage, extensions; auth.users; auth.mfa_factors (the
+-- schemas auth, storage, extensions; auth.users; auth.mfa_factors and
+-- auth.mfa_challenges (the
 -- authenticator apps a login has set up); the role supabase_auth_admin
 -- (Supabase Auth runs its hooks as it); auth.uid(); auth.jwt();
 -- pgcrypto in schema extensions; minimal storage.buckets (with the real
@@ -110,6 +111,18 @@ grant select on auth.mfa_factors to ptc_migrator;
 -- them because it bypasses row level security (it is still not a
 -- superuser).
 alter table auth.mfa_factors enable row level security;
+
+-- Code checks per app, as Supabase Auth keeps them: verified_at is set
+-- when a code is accepted.
+create table if not exists auth.mfa_challenges (
+  id          uuid primary key default gen_random_uuid(),
+  factor_id   uuid not null references auth.mfa_factors (id) on delete cascade,
+  created_at  timestamptz not null default now(),
+  verified_at timestamptz,
+  ip_address  inet
+);
+grant select on auth.mfa_challenges to ptc_migrator;
+alter table auth.mfa_challenges enable row level security;
 alter role ptc_migrator bypassrls;
 
 create or replace function auth.jwt() returns jsonb
